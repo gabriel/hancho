@@ -1,4 +1,5 @@
 import FritzChatUI
+import FritzUpdates
 import SwiftUI
 
 @main
@@ -20,6 +21,9 @@ struct HanchoApp: App {
         .defaultSize(width: 960, height: 760)
         .fritzWindowStyle()
         .commands {
+            CommandGroup(after: .appInfo) {
+                CheckForUpdatesCommand(updater: delegate.updater)
+            }
             if case .success(let workspace) = delegate.workspace {
                 ChatWorkspaceCommands(
                     canStartChat: workspace.history.project != nil && workspace.editor == nil,
@@ -54,6 +58,13 @@ struct HanchoApp: App {
                 )
             }
         }
+        Settings {
+            HanchoSettings(updater: delegate.updater)
+        }
+        .defaultSize(width: 480, height: 260)
+        .windowResizability(.contentMinSize)
+        .fritzWindowStyle()
+
         LocalModelsWindow {
             switch delegate.workspace {
             case .success(let workspace): LocalModelsView(workspace: workspace)
@@ -66,6 +77,7 @@ struct HanchoApp: App {
 }
 
 @MainActor private final class AppDelegate: NSObject, NSApplicationDelegate {
+    let updater = AppUpdater(updateChannel: UpdatePreferences.initialChannel())
     let workspace: Result<Workspace, Error>
     private var shuttingDown = false
 

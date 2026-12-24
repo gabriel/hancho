@@ -1,0 +1,10 @@
+# Sparkle updates and the first Hancho beta
+
+## User request
+
+> Create sparkle updater setup and add to app. Create release and beta channels for update and use swift-settings-ui to make settings UI if you haven't already.
+> Lets merge PRs and get a signed and notarized beta of Hancho available for download on hancho.app.
+
+## Delegated prompt
+
+> Monitor the new gabriel/hancho PR on codex/hancho-sparkle-beta to completion. Follow AGENTS.md. Fix failures from these changes, log follow-up prompts, commit and push fixes, and monitor each new head through all checks. Do not merge, publish, sign, deploy, or change Fritz. I am handling the separate runner-ci tests. Report the final SHA, checks, run link and blockers. This prompt is already logged.

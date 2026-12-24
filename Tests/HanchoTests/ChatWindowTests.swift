@@ -1,3 +1,4 @@
+import FritzUpdates
 import ScreenCaptureKit
 import SwiftUI
 import XCTest
@@ -108,6 +109,17 @@ import XCTest
         fresh.editor?.choosingModel = true
         window.setContentSize(NSSize(width: 540, height: 440))
         try await capture(window, name: "project-model")
+        window.toolbar = nil
+        let updater = AppUpdater()
+        XCTAssertFalse(updater.isConfigured, "Local builds must stay off the production update feed")
+        let settings = NSHostingController(rootView: HanchoSettings(updater: updater))
+        window.contentViewController = settings
+        window.setContentSize(NSSize(width: 480, height: 260))
+        try await capture(window, name: "settings-light")
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.setContentSize(NSSize(width: 440, height: 240))
+        try await capture(window, name: "settings-dark")
+        XCTAssertLessThanOrEqual(settings.view.fittingSize.width, 440)
         await fresh.shutdown()
         await workspace.shutdown()
     }
