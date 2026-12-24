@@ -37,10 +37,13 @@ import XCTest
         let controller = NSHostingController(rootView: ChatWindow(workspace: workspace))
         controller.sizingOptions = []
         let host = controller.view
+        // Match the app scene so the transcript can scroll beneath the unified toolbar.
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 700),
-                              styleMask: [.titled, .resizable, .closable, .miniaturizable],
+                              styleMask: [.titled, .resizable, .closable, .miniaturizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.toolbarStyle = .unified
+        window.titleVisibility = .hidden
         window.contentViewController = controller
         window.setContentSize(NSSize(width: 940, height: 700))
         window.center()
@@ -49,7 +52,7 @@ import XCTest
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         try await capture(window, name: "empty")
-        let split = try XCTUnwrap(findSplit(in: host))
+        let split = try XCTUnwrap(find(NSSplitView.self, in: host))
         let sidebar = try XCTUnwrap(split.arrangedSubviews.first)
         let detail = try XCTUnwrap(split.arrangedSubviews.last)
         workspace.selectProject(try XCTUnwrap(workspace.history.projects.last?.id))
@@ -75,12 +78,18 @@ import XCTest
             try await capture(window, name: "chat-\(Int(width))")
             let left = sidebar.convert(sidebar.bounds, to: host)
             let right = detail.convert(detail.bounds, to: host)
+            let transcript = try XCTUnwrap(find(NSScrollView.self, in: detail))
+            let viewport = transcript.convert(transcript.bounds, to: nil)
+            XCTAssertEqual(viewport.maxY, window.frame.height, accuracy: 1)
+            XCTAssertEqual(viewport.maxX, width, accuracy: 1)
+            XCTAssertEqual(viewport.minY, 0, accuracy: 1)
             XCTAssertGreaterThan(left.width, 0)
             XCTAssertGreaterThanOrEqual(left.minX, 0)
             XCTAssertLessThanOrEqual(right.maxX, width)
             XCTAssertGreaterThanOrEqual(min(width, right.maxX) - max(left.maxX, right.minX), 320)
         }
         window.appearance = NSAppearance(named: .aqua)
+        window.styleMask.remove(.fullSizeContentView)
         let models = NSHostingController(rootView: LocalModelsView(workspace: workspace))
         window.contentViewController = models
         window.setContentSize(NSSize(width: 900, height: 620))
@@ -124,10 +133,10 @@ import XCTest
         await workspace.shutdown()
     }
 
-    private func findSplit(in view: NSView) -> NSSplitView? {
-        if let split = view as? NSSplitView { return split }
+    private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+        if let match = view as? T { return match }
         for child in view.subviews {
-            if let split = findSplit(in: child) { return split }
+            if let match = find(type, in: child) { return match }
         }
         return nil
     }

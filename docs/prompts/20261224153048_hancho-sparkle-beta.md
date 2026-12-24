@@ -8,3 +8,7 @@
 ## Delegated prompt
 
 > Monitor the new gabriel/hancho PR on codex/hancho-sparkle-beta to completion. Follow AGENTS.md. Fix failures from these changes, log follow-up prompts, commit and push fixes, and monitor each new head through all checks. Do not merge, publish, sign, deploy, or change Fritz. I am handling the separate runner-ci tests. Report the final SHA, checks, run link and blockers. This prompt is already logged.
+
+## Delegated follow-up
+
+> Continue monitoring gabriel/hancho PR #3 after merging the now-landed chat header fix from #2 into the branch. Follow the new head through all automatic checks, including any subsequent website capture-only change. Handle any regressions as before. Keep merging, signing, release publication, and the separate Mac mini workflow with me. This follow-up prompt is already logged.
