@@ -80,3 +80,27 @@ Only in-process chat weights appear in its catalog. No model files ship in the a
 
 Hancho is licensed under [AGPL-3.0-only](LICENSE). Model publishers set the terms
 for their weights. The staged application includes dependency notices.
+
+## Website
+
+[hancho.app](https://hancho.app) uses Cloudflare Workers Static Assets. The
+site serves its own images, fonts and model list. Search and filtering happen
+in the browser. The app works independently of the website.
+
+Run `mise site-catalog` after changing the Fritz pin and commit any changes to
+`website/public/models.json`. It contains only the names, sizes, memory
+recommendations and context limits exported from the app's chat catalog.
+CI checks the generated file. The GitHub and archive links in
+`website/public/index.html` point to a verified app source revision. Update
+both after verifying an app change. Use the synthetic `models` and `conversation` captures from the
+hosted tests for the two WebP previews.
+
+Use Node 24 in `website/`. Run `npm ci --ignore-scripts`, `npm test` and
+`npm run build` to check the guide and package the static assets. An authorized
+maintainer can run `npm run deploy` with Wrangler signed in to the account
+for hancho.app. The configuration binds only the apex domain and disables
+public preview URLs. Keep credentials outside the checkout.
+
+The self-hosted DM Sans and Fraunces files come from Fontsource variable
+packages 5.3.1 and 5.3.2 respectively. Their SIL Open Font Licenses are in
+`website/public/fonts/`.

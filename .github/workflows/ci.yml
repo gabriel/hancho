@@ -43,6 +43,18 @@ jobs:
           mise setup
           git diff --exit-code -- Hancho.xcodeproj Resources/Info.plist Cargo.lock
       - run: mise check
+      - name: Check the site's catalog against the pinned app library
+        run: |
+          mise site-catalog
+          git diff --exit-code -- website/public/models.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.22.2
+      - name: Package the Cloudflare static assets without credentials
+        working-directory: website
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit
+          npm run build
       - name: Stage and inspect Hancho
         run: |
           mise build

@@ -1,0 +1,13 @@
+{
+  "name": "hancho-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy --keep-vars",
+    "build": "wrangler deploy --dry-run --outdir ../dist/site-build",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "wrangler": "4.166.0"
+  }
+}
