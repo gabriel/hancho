@@ -49,3 +49,18 @@ mkdir -p dist
 scripts/with-build.sh cargo run --quiet --locked --example site_catalog >dist/models.json
 mv dist/models.json website/public/models.json
 '''
+
+[tasks.beta]
+description = "Build and notarize an Apple silicon beta and sign the Sparkle feed"
+tools = { python = "3.12.14" }
+run = "scripts/with-build.sh python3 -u scripts/release.py beta"
+
+[tasks.release]
+description = "Build and notarize a stable release and sign the Sparkle feed"
+tools = { python = "3.12.14" }
+run = "scripts/with-build.sh python3 -u scripts/release.py release"
+
+[tasks.publish]
+description = "Publish a verified release to GitHub and hancho.app"
+tools = { python = "3.12.14", node = "24.22.2" }
+run = "scripts/with-build.sh python3 -u scripts/release.py publish"

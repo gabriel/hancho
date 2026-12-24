@@ -36,13 +36,14 @@ case "${1:-}" in
     # Keep test plug-ins out of the staged application.
     action=build-for-testing
     if [[ "$1" == --test ]]; then
+      python3 -B -m unittest discover -s scripts -p 'test_*.py'
       cargo test --locked
       action=test
     fi
     exec "${xcode[@]}" SYMROOT="$HANCHO_DERIVED_DATA/Build/TestProducts" \
       OBJROOT="$HANCHO_DERIVED_DATA/Build/TestIntermediates.noindex" \
       CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO "$action" ;;
-  ""|--open) "${xcode[@]}" -quiet CODE_SIGNING_ALLOWED=NO build ;;
+  ""|--open|--distribution) "${xcode[@]}" -quiet CODE_SIGNING_ALLOWED=NO build ;;
   *) echo "Unknown option: $1" >&2; exit 1 ;;
 esac
 
@@ -60,15 +61,40 @@ mkdir -p "$licenses"
 cp LICENSE "$licenses/AGPL-3.0.txt"
 cp "$packages/fritz/Packages/Bonsplit/LICENSE" "$licenses/Bonsplit.txt"
 cp "$packages/fritz"/resources/licenses/llama.cpp-*.txt "$licenses/"
-for package in textual swiftui-math swift-concurrency-extras swift-forms-ui; do
+for package in textual swiftui-math swift-concurrency-extras swift-forms-ui swift-settings-ui; do
   cp "$packages/$package/LICENSE" "$licenses/$package.txt"
 done
+cp "$HANCHO_DERIVED_DATA/SourcePackages/artifacts/sparkle/Sparkle/LICENSE" "$licenses/Sparkle.txt"
 cp "$packages/textual/LICENSE-3rdparty.csv" "$licenses/"
 cp "$packages/swiftui-math/Sources/SwiftUIMath/mathFonts.bundle/LICENSE" "$licenses/math-fonts.txt"
 
 identity="${HANCHO_CODE_SIGN_IDENTITY:--}"
 options=(--sign "$identity")
 if [[ "$identity" != - ]]; then options+=(--options runtime); fi
+if [[ "${1:-}" == --distribution ]]; then
+  [[ "$config" == Release && "$identity" == "Developer ID Application: "* ]]
+  [[ "$HANCHO_CHANNEL" == beta || "$HANCHO_CHANNEL" == release ]]
+  options+=(--timestamp)
+  if [[ -n "${HANCHO_SIGNING_KEYCHAIN:-}" ]]; then options+=(--keychain "$HANCHO_SIGNING_KEYCHAIN"); fi
+  info="$stage/Hancho.app/Contents/Info.plist"
+  plutil -replace CFBundleVersion -string "$HANCHO_BUILD_NUMBER" "$info"
+  plutil -replace CFBundleShortVersionString -string "$HANCHO_VERSION" "$info"
+  plutil -insert HanchoUpdateChannel -string "$HANCHO_CHANNEL" "$info"
+  plutil -insert SUFeedURL -string "https://hancho.app/appcast.xml" "$info"
+  plutil -insert SUPublicEDKey -string "$HANCHO_SPARKLE_PUBLIC_KEY" "$info"
+  plutil -insert SUEnableAutomaticChecks -bool true "$info"
+  plutil -insert SUVerifyUpdateBeforeExtraction -bool true "$info"
+  plutil -insert SUAllowsPackageUpdates -bool false "$info"
+  plutil -insert SURequireSignedFeed -bool true "$info"
+  plutil -insert SURequireFeedBundleIdentifier -bool true "$info"
+fi
+
+# Sign nested XPC services and executables before their containers.
+framework="$stage/Hancho.app/Contents/Frameworks/Sparkle.framework"
+for nested in XPCServices/Downloader.xpc XPCServices/Installer.xpc Updater.app Autoupdate; do
+  codesign --force "${options[@]}" "$framework/Versions/Current/$nested"
+done
+codesign --force "${options[@]}" "$framework"
 codesign --force "${options[@]}" "$stage/Hancho.app"
 codesign --verify --deep --strict "$stage/Hancho.app"
 if [[ -d "$app" ]]; then mv "$app" "$stage/previous.app"; fi

@@ -1,0 +1,78 @@
+# Publishing Hancho
+
+Use the Apple silicon release Mac and a clean checkout of the reviewed commit
+at the tip of `origin/main`. Run `mise setup` to resolve the pinned Sparkle tools.
+Ordinary debug and optimized builds omit the update feed. Only distribution
+builds add the trusted public key and `https://hancho.app/appcast.xml`.
+
+## Release Mac
+
+- Install Xcode, mise, librsvg (for `rsvg-convert`) and GitHub CLI. Use the
+  Apple Developer ID Application identity for team `U2622K69A6`. For a separate
+  unlocked signing keychain, set `HANCHO_SIGNING_KEYCHAIN` to its absolute path.
+- Use a Keychain profile for Apple notarization. The default name is `REL`.
+  `HANCHO_NOTARY_PROFILE` selects another stored profile.
+- The existing Sparkle Ed25519 key belongs to Keychain account `hancho`.
+  The release task checks its public half against `PUBLIC_KEY` in
+  `scripts/release.py`. If it is missing, unlock or restore the original
+  Keychain entry. A new key would strand existing installations.
+- Sign in to GitHub CLI with release access to `gabriel/hancho`. Sign in to
+  Wrangler with access to the `hancho` Worker, the private `hancho-updates`
+  bucket and the hancho.app domain. Keep all credentials outside the checkout.
+
+## Prepare and inspect
+
+Commit release notes at `docs/releases/<version>.md`. Use a unique version
+and a build number greater than every previous build across both channels.
+Build 1 is reserved for source builds. A beta version ends in `-beta.N`.
+
+For example, the commands for the first beta are
+
+```sh
+mise beta 0.1.0-beta.1 2
+mise publish 0.1.0-beta.1 2
+```
+
+For a later stable release, use a new build number and stable version.
+
+```sh
+mise release 0.1.0 3
+mise publish 0.1.0 3
+```
+
+Run the prepare command first. It signs the nested Sparkle helpers and the app
+with the hardened runtime, submits the app and disk image separately to Apple,
+staples the tickets, mounts the disk image read-only and checks Gatekeeper,
+the app identity, version, update configuration and architecture. It produces
+the DMG, `SHA256SUMS.txt` and signed `appcast.xml` under
+`dist/releases/<version>/`. Inspect these before publishing. If notarization is
+interrupted, rerun the same prepare command from the same commit. Submission
+IDs are retained in the version’s `work/` folder.
+
+## Publish
+
+The publish command repeats verification, creates the GitHub release with the
+DMG and checksum, compares the GitHub asset digests, and checks the R2 copy
+before publishing the feed. Beta versions are GitHub prereleases. For the
+first deployment or a change to the site, prefix the publish command with
+`HANCHO_DEPLOY_SITE=1` to deploy the Worker and static assets after uploading
+the objects. For site-only changes use the website commands in the README.
+
+Sparkle’s Release channel sees only untagged items. Beta allows both untagged
+items and items tagged `beta`. The feed is signed and bound to
+`dev.fritz.Hancho`. Sparkle checks the archive signature before extraction.
+Keep old versioned images available. Never replace a published disk image.
+
+- `/appcast.xml` serves the signed feed without caching or modification.
+- `/download/beta` and `/download/release` select the newest disk image of
+  that kind, returning 404 when the requested channel is empty.
+- `/download` prefers the latest stable release and uses the beta until the
+  first stable release. Change the homepage’s beta label and links when the
+  first stable version ships.
+- `/updates/Hancho-<version>.dmg` supports full downloads and byte ranges.
+  The bucket has no public directory listing or write route.
+
+The publish command compares the live feed and full public download with the
+verified local files. If deployment is interrupted after uploading the feed,
+check the signed feed and the existing GitHub release before retrying. Deploy
+the matching site separately if needed. Never revert a feed to an older build.
