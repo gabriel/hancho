@@ -43,6 +43,7 @@ struct ConversationView: View {
                     picker.disabled(isResponding)
                 }
             }
+            .padding([.horizontal, .bottom], 8)
         }
         .onChange(of: workspace.reply?.text) { if isResponding { transcript.followLatest() } }
         .onChange(of: workspace.history.turns.last?.id) { transcript.followLatest() }
