@@ -11,6 +11,7 @@ struct ChatWindow: View {
         Group {
             if let editor = workspace.editor, editor.project == nil {
                 ProjectEditor(workspace: workspace, draft: editor)
+                    .fritzWindowBackground()
             } else {
                 ChatProjectsSplitView(
                     projects: workspace.history.projects.map { ChatProjectItem(id: $0.id, name: $0.name) },
@@ -20,10 +21,11 @@ struct ChatWindow: View {
                 ) {
                     detail
                 }
+                // Leave the toolbar background automatic so macOS blurs the transcript beneath it.
+                .containerBackground(FritzWindowStyle.workspaceBackground, for: .window)
                 .sheet(item: $workspace.editor) { ProjectEditor(workspace: workspace, draft: $0) }
             }
         }
-        .fritzWindowBackground()
         .sheet(item: $selectedStatus) { ModelStatusView(workspace: workspace, model: $0) }
         .sheet(item: $workspace.renamingChat) { RenameChat(workspace: workspace, chat: $0) }
         .alert("Delete Chat?", isPresented: Binding(
@@ -51,7 +53,7 @@ struct ChatWindow: View {
                 ChatNewProjectButton(create: workspace.newProject)
             }
         }
-        .chatDetailSurface()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .toolbar {
             ChatWorkspaceToolbar(
                 projectName: workspace.history.project?.name,
