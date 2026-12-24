@@ -15,10 +15,10 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "62F4788038BD2C702987C144"
-               BuildableName = "Hondo.app"
-               BlueprintName = "Hondo"
-               ReferencedContainer = "container:Hondo.xcodeproj">
+               BlueprintIdentifier = "CFAD9DCB95AEB24D11098A5F"
+               BuildableName = "Hancho.app"
+               BlueprintName = "Hancho"
+               ReferencedContainer = "container:Hancho.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -32,10 +32,10 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "62F4788038BD2C702987C144"
-            BuildableName = "Hondo.app"
-            BlueprintName = "Hondo"
-            ReferencedContainer = "container:Hondo.xcodeproj">
+            BlueprintIdentifier = "CFAD9DCB95AEB24D11098A5F"
+            BuildableName = "Hancho.app"
+            BlueprintName = "Hancho"
+            ReferencedContainer = "container:Hancho.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
       <Testables>
@@ -44,10 +44,10 @@
             parallelizable = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "4344AF4EA7750B2C63D7C17D"
-               BuildableName = "HondoTests.xctest"
-               BlueprintName = "HondoTests"
-               ReferencedContainer = "container:Hondo.xcodeproj">
+               BlueprintIdentifier = "8FDE74335BF950800BE24875"
+               BuildableName = "HanchoTests.xctest"
+               BlueprintName = "HanchoTests"
+               ReferencedContainer = "container:Hancho.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
@@ -55,18 +55,18 @@
       </CommandLineArguments>
       <EnvironmentVariables>
          <EnvironmentVariable
-            key = "HONDO_DATA_DIR"
-            value = "$(PROJECT_DIR)/dist/hondo-tests/Data"
+            key = "HANCHO_DATA_DIR"
+            value = "$(PROJECT_DIR)/dist/hancho-tests/Data"
             isEnabled = "YES">
          </EnvironmentVariable>
          <EnvironmentVariable
-            key = "HONDO_MODELS_DIR"
-            value = "$(PROJECT_DIR)/dist/hondo-tests/Models"
+            key = "HANCHO_MODELS_DIR"
+            value = "$(PROJECT_DIR)/dist/hancho-tests/Models"
             isEnabled = "YES">
          </EnvironmentVariable>
          <EnvironmentVariable
-            key = "HONDO_SNAPSHOTS"
-            value = "$(PROJECT_DIR)/dist/hondo-ui"
+            key = "HANCHO_SNAPSHOTS"
+            value = "$(PROJECT_DIR)/dist/hancho-ui"
             isEnabled = "YES">
          </EnvironmentVariable>
       </EnvironmentVariables>
@@ -85,10 +85,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "62F4788038BD2C702987C144"
-            BuildableName = "Hondo.app"
-            BlueprintName = "Hondo"
-            ReferencedContainer = "container:Hondo.xcodeproj">
+            BlueprintIdentifier = "CFAD9DCB95AEB24D11098A5F"
+            BuildableName = "Hancho.app"
+            BlueprintName = "Hancho"
+            ReferencedContainer = "container:Hancho.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
       <CommandLineArguments>
@@ -104,10 +104,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "62F4788038BD2C702987C144"
-            BuildableName = "Hondo.app"
-            BlueprintName = "Hondo"
-            ReferencedContainer = "container:Hondo.xcodeproj">
+            BlueprintIdentifier = "CFAD9DCB95AEB24D11098A5F"
+            BuildableName = "Hancho.app"
+            BlueprintName = "Hancho"
+            ReferencedContainer = "container:Hancho.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

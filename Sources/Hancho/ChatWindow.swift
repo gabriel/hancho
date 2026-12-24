@@ -34,7 +34,7 @@ struct ChatWindow: View {
         } message: { chat in
             Text("“\(chat.title)” and its chat history and draft will be permanently deleted.")
         }
-        .alert("Hondo", isPresented: Binding(
+        .alert("Hancho", isPresented: Binding(
             get: { workspace.storageError != nil }, set: { if !$0 { workspace.storageError = nil } }
         )) { Button("OK") {} } message: { Text(workspace.storageError ?? "") }
         .localModelMemoryWarning(

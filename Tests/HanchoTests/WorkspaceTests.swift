@@ -1,6 +1,6 @@
 import SQLite3
 import XCTest
-@testable import Hondo
+@testable import Hancho
 
 @MainActor final class WorkspaceTests: XCTestCase {
     private func directory() throws -> URL {
@@ -195,12 +195,16 @@ import XCTest
         await reopened.shutdown()
     }
 
-    func testExistingHondoProjectUpgradesWithoutLosingDraftOrHistory() async throws {
+    func testPreviousDatabaseWithLiveWALUpgradesWithoutLosingDraftOrHistory() async throws {
         let root = try directory()
-        let url = root.appending(path: "chat.sqlite")
+        let legacy = root.appending(path: "Hondo")
+        try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: true)
+        let url = legacy.appending(path: "dev.fritz.Hondo.debug.12345678.sqlite")
         var connection: OpaquePointer?
         XCTAssertEqual(sqlite3_open(url.path, &connection), SQLITE_OK)
+        defer { sqlite3_close(connection) }
         let result = sqlite3_exec(connection, """
+            PRAGMA journal_mode = WAL;
             CREATE TABLE projects(id INTEGER PRIMARY KEY, name TEXT, selected INTEGER, current_chat INTEGER, model TEXT);
             CREATE TABLE chats(id INTEGER PRIMARY KEY, project INTEGER, title TEXT, draft TEXT, model TEXT);
             CREATE TABLE turns(id INTEGER PRIMARY KEY, chat INTEGER, prompt TEXT, response TEXT, outcome TEXT, error TEXT);
@@ -209,14 +213,21 @@ import XCTest
             INSERT INTO turns VALUES (4, 9, 'Hello', 'OK', 'complete', NULL);
             PRAGMA user_version = 1;
             """, nil, nil, nil)
-        sqlite3_close(connection)
         XCTAssertEqual(result, SQLITE_OK)
-        let workspace = try open(root)
+        let id = "dev.fritz.Hancho.debug.87654321"
+        let target = try PreviousChats.database(in: root, bundleID: id)
+        let workspace = try Workspace(database: target, modelsDirectory: root, runtime: NativeRuntime())
         XCTAssertNil(workspace.editor)
         XCTAssertEqual(workspace.history.project?.name, "Research")
         XCTAssertEqual(workspace.history.chat?.title, "Earlier chat")
         XCTAssertEqual(workspace.history.draft, "Follow-up")
         XCTAssertEqual(workspace.history.turns.map(\.response), ["OK"])
+        workspace.editDraft("Updated", chat: 9)
         await workspace.shutdown()
+        let reopened = try PreviousChats.database(in: root, bundleID: id)
+        XCTAssertEqual(try ChatDatabase(url: reopened).history().draft, "Updated")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        let other = try PreviousChats.database(in: root, bundleID: "dev.fritz.Hancho.debug.00000000")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: other.path))
     }
 }

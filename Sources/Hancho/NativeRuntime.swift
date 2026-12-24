@@ -5,18 +5,18 @@ import Synchronization
 /// Joining a cancelled native worker never blocks the main actor.
 final class NativeRuntime: @unchecked Sendable {
     let catalog: [LocalModel]
-    private let queue = DispatchQueue(label: "dev.fritz.Hondo.inference", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "dev.fritz.Hancho.inference", qos: .userInitiated)
     private var session: OpaquePointer?
 
     init() throws {
-        let data = Data(String(cString: hondo_catalog()).utf8)
+        let data = Data(String(cString: hancho_catalog()).utf8)
         catalog = try JSONDecoder().decode([LocalModel].self, from: data).sorted { $0.size < $1.size }
-        session = hondo_create()
+        session = hancho_create()
     }
 
     deinit {
         // Requests retain self through the end of the synchronous call.
-        if let session { hondo_destroy(session) }
+        if let session { hancho_destroy(session) }
     }
 
     private final class Context: Sendable {
@@ -67,7 +67,7 @@ final class NativeRuntime: @unchecked Sendable {
                 guard let session else { throw CancellationError() }
                 let data = try JSONEncoder().encode(request)
                 data.withUnsafeBytes { buffer in
-                    hondo_request(
+                    hancho_request(
                         session, buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count,
                         Unmanaged.passUnretained(context).toOpaque(),
                         { pointer, bytes, count in
@@ -89,7 +89,7 @@ final class NativeRuntime: @unchecked Sendable {
     func shutdown() async {
         await withCheckedContinuation { continuation in
             queue.async { [self] in
-                if let session { hondo_destroy(session) }
+                if let session { hancho_destroy(session) }
                 session = nil
                 continuation.resume()
             }

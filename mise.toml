@@ -18,15 +18,15 @@ description = "Resolve locked Cargo and Swift packages"
 run = "scripts/with-build.sh scripts/build-app.sh --setup"
 
 [tasks.build]
-description = "Build and sign dist/Hondo.app"
+description = "Build and sign dist/Hancho.app"
 run = "scripts/with-build.sh scripts/build-app.sh"
 
 [tasks.dev-open]
-description = "Build and launch this checkout of Hondo"
+description = "Build and launch this checkout of Hancho"
 run = "scripts/with-build.sh scripts/build-app.sh --open"
 
 [tasks.dev-quit]
-description = "Quit only this checkout’s staged Hondo"
+description = "Quit only this checkout’s staged Hancho"
 run = "scripts/with-build.sh scripts/build-app.sh --quit"
 
 [tasks.check]

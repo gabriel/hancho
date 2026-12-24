@@ -10,7 +10,7 @@ for app in matches where !app.isTerminated {
         RunLoop.current.run(until: Date().addingTimeInterval(0.1))
     }
     guard app.isTerminated else {
-        FileHandle.standardError.write(Data("The staged Hondo is still running.\n".utf8))
+        FileHandle.standardError.write(Data("The staged Hancho is still running.\n".utf8))
         exit(1)
     }
 }

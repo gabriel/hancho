@@ -1,4 +1,4 @@
-name: Hondo
+name: Hancho
 options:
   bundleIdPrefix: dev.fritz
   deploymentTarget:
@@ -14,19 +14,19 @@ settings:
     ENABLE_APP_SANDBOX: NO
     CODE_SIGN_STYLE: Manual
 targets:
-  Hondo:
-    productName: Hondo
+  Hancho:
+    productName: Hancho
     type: application
     platform: macOS
     sources:
-      - path: Sources/Hondo
-      - path: Resources/Hondo.icns
+      - path: Sources/Hancho
+      - path: Resources/Hancho.icns
         buildPhase: resources
     preBuildScripts:
       - name: Build in-process GGUF runtime
         script: 'exec "$SRCROOT/scripts/build-runtime.sh"'
         basedOnDependencyAnalysis: false
-        outputFiles: ["$(DERIVED_FILE_DIR)/libhondo.a"]
+        outputFiles: ["$(DERIVED_FILE_DIR)/libhancho.a"]
     dependencies:
       - package: Fritz
         product: FritzChatUI
@@ -43,50 +43,50 @@ targets:
       - sdk: SystemConfiguration.framework
     settings:
       base:
-        HONDO_BUNDLE_ID: dev.fritz.Hondo
-        PRODUCT_BUNDLE_IDENTIFIER: $(HONDO_BUNDLE_ID)
-        PRODUCT_MODULE_NAME: Hondo
-        PRODUCT_NAME: Hondo
+        HANCHO_BUNDLE_ID: dev.fritz.Hancho
+        PRODUCT_BUNDLE_IDENTIFIER: $(HANCHO_BUNDLE_ID)
+        PRODUCT_MODULE_NAME: Hancho
+        PRODUCT_NAME: Hancho
         ENABLE_DEBUG_DYLIB: NO
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         ONLY_ACTIVE_ARCH: YES
-        SWIFT_OBJC_BRIDGING_HEADER: Sources/Hondo/HondoBridge.h
-        OTHER_LDFLAGS: $(inherited) "$(DERIVED_FILE_DIR)/libhondo.a" -lc++
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Hancho/HanchoBridge.h
+        OTHER_LDFLAGS: $(inherited) "$(DERIVED_FILE_DIR)/libhancho.a" -lc++
         MARKETING_VERSION: 0.1.0
         CURRENT_PROJECT_VERSION: 1
     info:
       path: Resources/Info.plist
       properties:
-        CFBundleName: Hondo
-        CFBundleDisplayName: Hondo
-        CFBundleIconFile: Hondo.icns
+        CFBundleName: Hancho
+        CFBundleDisplayName: Hancho
+        CFBundleIconFile: Hancho.icns
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         LSApplicationCategoryType: public.app-category.productivity
         NSHighResolutionCapable: true
         NSPrincipalClass: NSApplication
-  HondoTests:
+  HanchoTests:
     type: bundle.unit-test
     platform: macOS
-    sources: [Tests/HondoTests]
+    sources: [Tests/HanchoTests]
     dependencies:
-      - target: Hondo
+      - target: Hancho
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.fritz.Hondo.tests
+        PRODUCT_BUNDLE_IDENTIFIER: dev.fritz.Hancho.tests
         GENERATE_INFOPLIST_FILE: YES
 schemes:
-  Hondo:
+  Hancho:
     build:
       targets:
-        Hondo: all
+        Hancho: all
     run:
       config: Debug
     test:
       config: Debug
       targets:
-        - HondoTests
+        - HanchoTests
       environmentVariables:
-        HONDO_DATA_DIR: "$(PROJECT_DIR)/dist/hondo-tests/Data"
-        HONDO_MODELS_DIR: "$(PROJECT_DIR)/dist/hondo-tests/Models"
-        HONDO_SNAPSHOTS: "$(PROJECT_DIR)/dist/hondo-ui"
+        HANCHO_DATA_DIR: "$(PROJECT_DIR)/dist/hancho-tests/Data"
+        HANCHO_MODELS_DIR: "$(PROJECT_DIR)/dist/hancho-tests/Models"
+        HANCHO_SNAPSHOTS: "$(PROJECT_DIR)/dist/hancho-ui"

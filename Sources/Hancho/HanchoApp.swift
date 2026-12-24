@@ -2,12 +2,12 @@ import FritzChatUI
 import SwiftUI
 
 @main
-struct HondoApp: App {
+struct HanchoApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
-        Window("Hondo", id: "main") {
+        Window("Hancho", id: "main") {
             switch delegate.workspace {
             case .success(let workspace): ChatWindow(workspace: workspace)
             case .failure(let error):
@@ -73,12 +73,15 @@ struct HondoApp: App {
         workspace = Result {
             let environment = ProcessInfo.processInfo.environment
             let home = FileManager.default.homeDirectoryForCurrentUser
-            let models = environment["HONDO_MODELS_DIR"].map { URL(filePath: $0) } ?? home.appending(path: "Models")
-            let data = environment["HONDO_DATA_DIR"].map { URL(filePath: $0) }
-                ?? URL.applicationSupportDirectory.appending(path: "Hondo")
-            let filename = Bundle.main.bundleIdentifier ?? "dev.fritz.Hondo"
-            return try Workspace(database: data.appending(path: "\(filename).sqlite"), modelsDirectory: models,
-                                 runtime: NativeRuntime())
+            let models = environment["HANCHO_MODELS_DIR"].map { URL(filePath: $0) } ?? home.appending(path: "Models")
+            let bundleID = Bundle.main.bundleIdentifier ?? "dev.fritz.Hancho"
+            let database: URL
+            if let directory = environment["HANCHO_DATA_DIR"] {
+                database = URL(filePath: directory).appending(path: "\(bundleID).sqlite")
+            } else {
+                database = try PreviousChats.database(in: .applicationSupportDirectory, bundleID: bundleID)
+            }
+            return try Workspace(database: database, modelsDirectory: models, runtime: NativeRuntime())
         }
         super.init()
     }

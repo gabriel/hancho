@@ -1,4 +1,4 @@
-name: Hondo
+name: Hancho
 
 on:
   pull_request:
@@ -10,12 +10,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: hondo-${{ github.ref }}
+  group: hancho-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   macos:
-    name: Build Hondo and check the native runtime
+    name: Build Hancho and check the native runtime
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -41,16 +41,16 @@ jobs:
         run: |
           mise exec -- xcodegen generate
           mise setup
-          git diff --exit-code -- Hondo.xcodeproj Resources/Info.plist Cargo.lock
+          git diff --exit-code -- Hancho.xcodeproj Resources/Info.plist Cargo.lock
       - run: mise check
-      - name: Stage and inspect Hondo
+      - name: Stage and inspect Hancho
         run: |
           mise build
-          app=dist/Hondo.app
+          app=dist/Hancho.app
           codesign --verify --deep --strict "$app"
-          test "$(ls -1 "$app/Contents/MacOS")" = Hondo
+          test "$(ls -1 "$app/Contents/MacOS")" = Hancho
           test ! -d "$app/Contents/PlugIns"
-          nm -gU "$app/Contents/MacOS/Hondo" > dist/exported-symbols.txt
-          grep -q ' _hondo_request$' dist/exported-symbols.txt
+          nm -gU "$app/Contents/MacOS/Hancho" > dist/exported-symbols.txt
+          grep -q ' _hancho_request$' dist/exported-symbols.txt
       - name: Compile the hosted test bundle
         run: mise build-tests

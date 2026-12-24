@@ -5,3 +5,5 @@
 /target/
 xcuserdata/
 *.xcuserstate
+/website/node_modules/
+/website/.wrangler/
