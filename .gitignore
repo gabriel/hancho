@@ -1,0 +1,9 @@
+.DS_Store
+/.build/
+/.swiftpm/
+/dist/
+/target/
+xcuserdata/
+*.xcuserstate
+/website/node_modules/
+/website/.wrangler/

@@ -1,0 +1,114 @@
+import Foundation
+import FritzChatCore
+
+/// Files explicitly opened or imported by the user. Chat references use the
+/// absolute path so a missing file cannot silently select a different model.
+struct LocalFile: Decodable, Sendable {
+    let path: String
+    let name: String
+    let size: UInt64
+    let context: UInt32
+    let repository: String?
+}
+
+/// Adapt the pinned native catalog and the user's local files to the same rows.
+struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
+    let id: String
+    let name: String
+    let file: String
+    let family: String
+    let size: UInt64
+    let memoryGB: Int
+    let contextTokens: UInt32
+    private var repository: String?
+    private var description: String?
+    private var capabilities: [String]?
+    private var tests: [String: Bool]?
+    private var abliterated: Bool?
+    private var diskBackedBytes: UInt64?
+    private var quantizedThroughGB: Int?
+    private var reasoning: [ModelGuidance.Option]?
+    private(set) var releaseDate: String?
+    private(set) var runtimeVerified: Bool?
+    private(set) var kvCacheEstimate: KVCacheEstimate?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, file, size, family, repository, description, capabilities, abliterated
+        case memoryGB = "memory_gb"
+        case contextTokens = "context"
+        case tests = "capability_tests"
+        case diskBackedBytes = "disk_backed_weight_bytes"
+        case quantizedThroughGB = "quantized_kv_cache_recommended_through_gb"
+        case reasoning = "reasoning_options"
+        case releaseDate = "release_date"
+        case runtimeVerified = "runtime_verified"
+        case kvCacheEstimate = "kv_cache_estimate"
+    }
+
+    init(file: LocalFile) {
+        id = file.path
+        name = file.name
+        self.file = URL(filePath: file.path).lastPathComponent
+        family = file.repository ?? "GGUF"
+        repository = file.repository
+        size = file.size
+        memoryGB = Int(ceil(Double(file.size) / 1_073_741_824)) + 4
+        contextTokens = file.context
+    }
+
+    var isFile: Bool { id.hasPrefix("/") }
+    var requiresMetal: Bool { true }
+    var isAbliterated: Bool { abliterated == true }
+    var residentWeightBytes: UInt64 { size - min(size, diskBackedBytes ?? 0) }
+    var downloadSource: String? { repository == nil ? nil : "Hugging Face" }
+    var context: ModelContext? { ModelContext(windowTokens: contextTokens, source: .catalog) }
+    var catalogCapabilities: [String] {
+        LocalModelCapabilities.tags(capabilities, tests: tests, runtimeVerified: runtimeVerified)
+    }
+
+    func recommendsQuantizedKVCache(on hardware: LocalModelHardware) -> Bool {
+        guard let quantizedThroughGB else { return false }
+        return hardware.canRun(memoryGB: memoryGB) && hardware.memoryGB <= quantizedThroughGB
+    }
+
+    var guidance: ModelGuidance {
+        let option = reasoning?.first { $0.default != nil }
+        return ModelGuidance(description: description, efforts: option?.choices ?? [], defaultEffort: option?.default,
+                             reasons: capabilities?.contains("Reasoning") == true)
+    }
+
+    func url(in directory: URL) -> URL {
+        isFile ? URL(filePath: id) : directory.appending(path: file)
+    }
+}
+
+struct Message: Codable, Equatable, Sendable {
+    enum Role: String, Codable { case user, assistant }
+    let role: Role
+    let content: String
+}
+
+struct ModelRequest: Encodable, Sendable {
+    enum Operation: String, Encodable { case download, lookup, `import`, inspect, load, unload, chat }
+    let operation: Operation
+    var directory: String?
+    var model: String?
+    var messages: [Message]?
+    var effort: ChatReasoningEffort?
+    var quantized: Bool?
+    var overcommit: Bool?
+    var repository: String?
+    var revision: String?
+    var file: String?
+}
+
+struct ChatFailure: LocalizedError {
+    let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
+}
+
+struct LocalMemoryWarning: LocalizedError {
+    let message: String
+    let canUse8BitKVCache: Bool
+    var errorDescription: String? { message }
+}

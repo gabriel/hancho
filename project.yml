@@ -1,0 +1,92 @@
+name: Hancho
+options:
+  bundleIdPrefix: dev.fritz
+  deploymentTarget:
+    macOS: "15.0"
+packages:
+  Fritz:
+    url: https://github.com/gabriel/fritz.git
+    revision: 33006a747203646348299ce96b5feaf7b08db499
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    ENABLE_APP_SANDBOX: NO
+    CODE_SIGN_STYLE: Manual
+targets:
+  Hancho:
+    productName: Hancho
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/Hancho
+      - path: Resources/Hancho.icns
+        buildPhase: resources
+    preBuildScripts:
+      - name: Build in-process GGUF runtime
+        script: 'exec "$SRCROOT/scripts/build-runtime.sh"'
+        basedOnDependencyAnalysis: false
+        outputFiles: ["$(DERIVED_FILE_DIR)/libhancho.a"]
+    dependencies:
+      - package: Fritz
+        product: FritzChatUI
+      - package: Fritz
+        product: FritzState
+      - package: Fritz
+        product: FritzChatCore
+      - package: Fritz
+        product: FritzChatMarkdown
+      - sdk: Accelerate.framework
+      - sdk: MetalKit.framework
+      - sdk: Metal.framework
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+    settings:
+      base:
+        HANCHO_BUNDLE_ID: dev.fritz.Hancho
+        PRODUCT_BUNDLE_IDENTIFIER: $(HANCHO_BUNDLE_ID)
+        PRODUCT_MODULE_NAME: Hancho
+        PRODUCT_NAME: Hancho
+        ENABLE_DEBUG_DYLIB: NO
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        ONLY_ACTIVE_ARCH: YES
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Hancho/HanchoBridge.h
+        OTHER_LDFLAGS: $(inherited) "$(DERIVED_FILE_DIR)/libhancho.a" -lc++
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
+    info:
+      path: Resources/Info.plist
+      properties:
+        CFBundleName: Hancho
+        CFBundleDisplayName: Hancho
+        CFBundleIconFile: Hancho.icns
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSApplicationCategoryType: public.app-category.productivity
+        NSHighResolutionCapable: true
+        NSPrincipalClass: NSApplication
+  HanchoTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests/HanchoTests]
+    dependencies:
+      - target: Hancho
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.fritz.Hancho.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Hancho:
+    build:
+      targets:
+        Hancho: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - HanchoTests
+      environmentVariables:
+        HANCHO_DATA_DIR: "$(PROJECT_DIR)/dist/hancho-tests/Data"
+        HANCHO_MODELS_DIR: "$(PROJECT_DIR)/dist/hancho-tests/Models"
+        HANCHO_SNAPSHOTS: "$(PROJECT_DIR)/dist/hancho-ui"

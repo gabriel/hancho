@@ -1,0 +1,600 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0C617D922BC31CEF2DF92561 /* ChatWindowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A89C3AD775209FB40C06CE77 /* ChatWindowTests.swift */; };
+		1D0783D399E0B79AE9707485 /* Accelerate.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 03BC5CD6F3090612BC9E9EFF /* Accelerate.framework */; };
+		1D8630E8F495C69E5F917870 /* ModelPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 327EAA519A0AB37AFCC8E620 /* ModelPicker.swift */; };
+		23DA94DB1BFFA031473FEC1B /* FritzState in Frameworks */ = {isa = PBXBuildFile; productRef = 03AB2D706BE87F014668A986 /* FritzState */; };
+		2538B4986F243552C8E68BD4 /* HanchoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17F5D1A7B7B0DC30D59794F6 /* HanchoApp.swift */; };
+		2C00B56087136037471ECBD2 /* ChatWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D827F46AF716F85265FB59FC /* ChatWindow.swift */; };
+		2FCC2B1068F7BD837D671631 /* WorkspaceModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63FCBF3E319E88FBA922B34F /* WorkspaceModels.swift */; };
+		3B765B0EFDF20B3223979CFF /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A5242696BA76ADC1376D7083 /* Security.framework */; };
+		3C6AEF0E3097EDC2419FDBA1 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0A828346C2E444C1BED3F9B9 /* SystemConfiguration.framework */; };
+		58352FB10794D911C9CB37F0 /* LocalModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A49806796CD41E85492740 /* LocalModels.swift */; };
+		60C996CDEEF7B8DBBDA5E3F7 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EAA1DD5D7628948C6E5BB3FD /* MetalKit.framework */; };
+		7DF19599FBC943D6B12CAB4C /* ChatHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34499EFC76F124421036F5B9 /* ChatHistory.swift */; };
+		8223196F003A1A029FC576EB /* FritzChatUI in Frameworks */ = {isa = PBXBuildFile; productRef = 87F75CC0623E8138B2BCCD24 /* FritzChatUI */; };
+		B27AF871751DB76BC4A9D826 /* WorkspaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B29D10EA0D07E3215A4C3C2 /* WorkspaceTests.swift */; };
+		BD6B4B3ABB5B38F3CFBEB926 /* ProjectEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BC4615BC7990C8130704A59 /* ProjectEditor.swift */; };
+		C8E2BA920E868F6A41FB34E3 /* ModelEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7F3E38BF20FBFE09F4CC669 /* ModelEvent.swift */; };
+		D55746A671B2C9E18773F4A2 /* FritzChatMarkdown in Frameworks */ = {isa = PBXBuildFile; productRef = B67C5AF54C07EF617B05992E /* FritzChatMarkdown */; };
+		D98C368AA756AC2ADA22E9AA /* NativeRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08C54BC6476260E32AF360A3 /* NativeRuntime.swift */; };
+		DC4E50A4E100A64BEC168672 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0E355C618374C31B228C7F5A /* Metal.framework */; };
+		E162B33C8A3ED5195C4DE93F /* TinyModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43BFBADF9E1ED6FF043C182B /* TinyModel.swift */; };
+		E577972C9FA28E126B781324 /* Workspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10878AE3A981A461497432C8 /* Workspace.swift */; };
+		F151BC0FD915049076691FE8 /* PreviousChats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CF42AE9B7F0D6C7C89D1232 /* PreviousChats.swift */; };
+		F2B7569CBBE8A6D496DAC491 /* Hancho.icns in Resources */ = {isa = PBXBuildFile; fileRef = 3B57FB572A48BB750D55928B /* Hancho.icns */; };
+		FCE4E5C7825DA26036B041DA /* ConversationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E9F97CCC1A54220D75CD0F4 /* ConversationView.swift */; };
+		FF7334AD38D71481226D7813 /* FritzChatCore in Frameworks */ = {isa = PBXBuildFile; productRef = E289DD33DFB31887589F0C42 /* FritzChatCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		589366C379008342ACA1A3FB /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E3CFD92BAB7A07033C4D2701 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = CFAD9DCB95AEB24D11098A5F;
+			remoteInfo = Hancho;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		03BC5CD6F3090612BC9E9EFF /* Accelerate.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Accelerate.framework; path = System/Library/Frameworks/Accelerate.framework; sourceTree = SDKROOT; };
+		08C54BC6476260E32AF360A3 /* NativeRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeRuntime.swift; sourceTree = "<group>"; };
+		0A828346C2E444C1BED3F9B9 /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
+		0BC4615BC7990C8130704A59 /* ProjectEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectEditor.swift; sourceTree = "<group>"; };
+		0E355C618374C31B228C7F5A /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		10878AE3A981A461497432C8 /* Workspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Workspace.swift; sourceTree = "<group>"; };
+		17F5D1A7B7B0DC30D59794F6 /* HanchoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HanchoApp.swift; sourceTree = "<group>"; };
+		327EAA519A0AB37AFCC8E620 /* ModelPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelPicker.swift; sourceTree = "<group>"; };
+		34499EFC76F124421036F5B9 /* ChatHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatHistory.swift; sourceTree = "<group>"; };
+		3B57FB572A48BB750D55928B /* Hancho.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = Hancho.icns; sourceTree = "<group>"; };
+		43BFBADF9E1ED6FF043C182B /* TinyModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TinyModel.swift; sourceTree = "<group>"; };
+		4B29D10EA0D07E3215A4C3C2 /* WorkspaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceTests.swift; sourceTree = "<group>"; };
+		4CF42AE9B7F0D6C7C89D1232 /* PreviousChats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviousChats.swift; sourceTree = "<group>"; };
+		63FCBF3E319E88FBA922B34F /* WorkspaceModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceModels.swift; sourceTree = "<group>"; };
+		899FA8A2EEE57A819E700A2F /* HanchoTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HanchoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		8E9F97CCC1A54220D75CD0F4 /* ConversationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationView.swift; sourceTree = "<group>"; };
+		A5242696BA76ADC1376D7083 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		A89C3AD775209FB40C06CE77 /* ChatWindowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatWindowTests.swift; sourceTree = "<group>"; };
+		B1A49806796CD41E85492740 /* LocalModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalModels.swift; sourceTree = "<group>"; };
+		C7F3E38BF20FBFE09F4CC669 /* ModelEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelEvent.swift; sourceTree = "<group>"; };
+		D827F46AF716F85265FB59FC /* ChatWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatWindow.swift; sourceTree = "<group>"; };
+		E21E0AAB5E550A61FFCAB5DF /* Hancho.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Hancho.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E62B4622075D5AA1642F0556 /* HanchoBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = HanchoBridge.h; sourceTree = "<group>"; };
+		EAA1DD5D7628948C6E5BB3FD /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A2FE6627560190C7BCBAA9E0 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8223196F003A1A029FC576EB /* FritzChatUI in Frameworks */,
+				23DA94DB1BFFA031473FEC1B /* FritzState in Frameworks */,
+				FF7334AD38D71481226D7813 /* FritzChatCore in Frameworks */,
+				D55746A671B2C9E18773F4A2 /* FritzChatMarkdown in Frameworks */,
+				1D0783D399E0B79AE9707485 /* Accelerate.framework in Frameworks */,
+				60C996CDEEF7B8DBBDA5E3F7 /* MetalKit.framework in Frameworks */,
+				DC4E50A4E100A64BEC168672 /* Metal.framework in Frameworks */,
+				3B765B0EFDF20B3223979CFF /* Security.framework in Frameworks */,
+				3C6AEF0E3097EDC2419FDBA1 /* SystemConfiguration.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		01FD9A0E2F4ACAD7BC3074B5 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				E21E0AAB5E550A61FFCAB5DF /* Hancho.app */,
+				899FA8A2EEE57A819E700A2F /* HanchoTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		16AA7002236A59F23A92B96A /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				3B57FB572A48BB750D55928B /* Hancho.icns */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		6B1A608F0CE9DB86C5E60F2A /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				03BC5CD6F3090612BC9E9EFF /* Accelerate.framework */,
+				0E355C618374C31B228C7F5A /* Metal.framework */,
+				EAA1DD5D7628948C6E5BB3FD /* MetalKit.framework */,
+				A5242696BA76ADC1376D7083 /* Security.framework */,
+				0A828346C2E444C1BED3F9B9 /* SystemConfiguration.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		727091DDBB4A39351E2BA240 = {
+			isa = PBXGroup;
+			children = (
+				D0D982E22CF9BED6F801FABC /* Hancho */,
+				926CA2CA2A85BFB04A6A5329 /* HanchoTests */,
+				16AA7002236A59F23A92B96A /* Resources */,
+				6B1A608F0CE9DB86C5E60F2A /* Frameworks */,
+				01FD9A0E2F4ACAD7BC3074B5 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		926CA2CA2A85BFB04A6A5329 /* HanchoTests */ = {
+			isa = PBXGroup;
+			children = (
+				A89C3AD775209FB40C06CE77 /* ChatWindowTests.swift */,
+				43BFBADF9E1ED6FF043C182B /* TinyModel.swift */,
+				4B29D10EA0D07E3215A4C3C2 /* WorkspaceTests.swift */,
+			);
+			name = HanchoTests;
+			path = Tests/HanchoTests;
+			sourceTree = "<group>";
+		};
+		D0D982E22CF9BED6F801FABC /* Hancho */ = {
+			isa = PBXGroup;
+			children = (
+				34499EFC76F124421036F5B9 /* ChatHistory.swift */,
+				D827F46AF716F85265FB59FC /* ChatWindow.swift */,
+				8E9F97CCC1A54220D75CD0F4 /* ConversationView.swift */,
+				17F5D1A7B7B0DC30D59794F6 /* HanchoApp.swift */,
+				E62B4622075D5AA1642F0556 /* HanchoBridge.h */,
+				B1A49806796CD41E85492740 /* LocalModels.swift */,
+				C7F3E38BF20FBFE09F4CC669 /* ModelEvent.swift */,
+				327EAA519A0AB37AFCC8E620 /* ModelPicker.swift */,
+				08C54BC6476260E32AF360A3 /* NativeRuntime.swift */,
+				4CF42AE9B7F0D6C7C89D1232 /* PreviousChats.swift */,
+				0BC4615BC7990C8130704A59 /* ProjectEditor.swift */,
+				10878AE3A981A461497432C8 /* Workspace.swift */,
+				63FCBF3E319E88FBA922B34F /* WorkspaceModels.swift */,
+			);
+			name = Hancho;
+			path = Sources/Hancho;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		8FDE74335BF950800BE24875 /* HanchoTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0FF3587D194779259751642C /* Build configuration list for PBXNativeTarget "HanchoTests" */;
+			buildPhases = (
+				7AFC15F399F245DC5E70A742 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0393E7E2F8E7170C3FB3ADAC /* PBXTargetDependency */,
+			);
+			name = HanchoTests;
+			packageProductDependencies = (
+			);
+			productName = HanchoTests;
+			productReference = 899FA8A2EEE57A819E700A2F /* HanchoTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		CFAD9DCB95AEB24D11098A5F /* Hancho */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 515553FB3E82EE7EE02EB9A1 /* Build configuration list for PBXNativeTarget "Hancho" */;
+			buildPhases = (
+				4C4F54A544D4D8661AE0AC4E /* Build in-process GGUF runtime */,
+				DB02C963A0D18EA0F3D296F3 /* Sources */,
+				A74C4600DBA0F9654FC2454B /* Resources */,
+				A2FE6627560190C7BCBAA9E0 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Hancho;
+			packageProductDependencies = (
+				87F75CC0623E8138B2BCCD24 /* FritzChatUI */,
+				03AB2D706BE87F014668A986 /* FritzState */,
+				E289DD33DFB31887589F0C42 /* FritzChatCore */,
+				B67C5AF54C07EF617B05992E /* FritzChatMarkdown */,
+			);
+			productName = Hancho;
+			productReference = E21E0AAB5E550A61FFCAB5DF /* Hancho.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E3CFD92BAB7A07033C4D2701 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					8FDE74335BF950800BE24875 = {
+						ProvisioningStyle = Manual;
+					};
+					CFAD9DCB95AEB24D11098A5F = {
+						ProvisioningStyle = Manual;
+					};
+				};
+			};
+			buildConfigurationList = AFAF1E867320840228A9B8BE /* Build configuration list for PBXProject "Hancho" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 727091DDBB4A39351E2BA240;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				47FF52A06C8E9753CB94D0F0 /* XCRemoteSwiftPackageReference "fritz" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 01FD9A0E2F4ACAD7BC3074B5 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				CFAD9DCB95AEB24D11098A5F /* Hancho */,
+				8FDE74335BF950800BE24875 /* HanchoTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A74C4600DBA0F9654FC2454B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F2B7569CBBE8A6D496DAC491 /* Hancho.icns in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		4C4F54A544D4D8661AE0AC4E /* Build in-process GGUF runtime */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build in-process GGUF runtime";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/libhancho.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "exec \"$SRCROOT/scripts/build-runtime.sh\"";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		7AFC15F399F245DC5E70A742 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0C617D922BC31CEF2DF92561 /* ChatWindowTests.swift in Sources */,
+				E162B33C8A3ED5195C4DE93F /* TinyModel.swift in Sources */,
+				B27AF871751DB76BC4A9D826 /* WorkspaceTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DB02C963A0D18EA0F3D296F3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7DF19599FBC943D6B12CAB4C /* ChatHistory.swift in Sources */,
+				2C00B56087136037471ECBD2 /* ChatWindow.swift in Sources */,
+				FCE4E5C7825DA26036B041DA /* ConversationView.swift in Sources */,
+				2538B4986F243552C8E68BD4 /* HanchoApp.swift in Sources */,
+				58352FB10794D911C9CB37F0 /* LocalModels.swift in Sources */,
+				C8E2BA920E868F6A41FB34E3 /* ModelEvent.swift in Sources */,
+				1D8630E8F495C69E5F917870 /* ModelPicker.swift in Sources */,
+				D98C368AA756AC2ADA22E9AA /* NativeRuntime.swift in Sources */,
+				F151BC0FD915049076691FE8 /* PreviousChats.swift in Sources */,
+				BD6B4B3ABB5B38F3CFBEB926 /* ProjectEditor.swift in Sources */,
+				E577972C9FA28E126B781324 /* Workspace.swift in Sources */,
+				2FCC2B1068F7BD837D671631 /* WorkspaceModels.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		0393E7E2F8E7170C3FB3ADAC /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = CFAD9DCB95AEB24D11098A5F /* Hancho */;
+			targetProxy = 589366C379008342ACA1A3FB /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		489425E729B781702BCDDA7B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_DEBUG_DYLIB = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				HANCHO_BUNDLE_ID = dev.fritz.Hancho;
+				INFOPLIST_FILE = Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				ONLY_ACTIVE_ARCH = YES;
+				OTHER_LDFLAGS = "$(inherited) \"$(DERIVED_FILE_DIR)/libhancho.a\" -lc++";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HANCHO_BUNDLE_ID)";
+				PRODUCT_MODULE_NAME = Hancho;
+				PRODUCT_NAME = Hancho;
+				SDKROOT = macosx;
+				SWIFT_OBJC_BRIDGING_HEADER = Sources/Hancho/HanchoBridge.h;
+			};
+			name = Debug;
+		};
+		8B873F1C4B3C40CD79C0A823 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		B8563113781F5D55AAC72692 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.fritz.Hancho.tests;
+				SDKROOT = macosx;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Hancho.app/Contents/MacOS/Hancho";
+			};
+			name = Release;
+		};
+		C3F8528B86764CF442490753 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_DEBUG_DYLIB = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				HANCHO_BUNDLE_ID = dev.fritz.Hancho;
+				INFOPLIST_FILE = Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				ONLY_ACTIVE_ARCH = YES;
+				OTHER_LDFLAGS = "$(inherited) \"$(DERIVED_FILE_DIR)/libhancho.a\" -lc++";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HANCHO_BUNDLE_ID)";
+				PRODUCT_MODULE_NAME = Hancho;
+				PRODUCT_NAME = Hancho;
+				SDKROOT = macosx;
+				SWIFT_OBJC_BRIDGING_HEADER = Sources/Hancho/HanchoBridge.h;
+			};
+			name = Release;
+		};
+		E3524E4990B2BED7413816EB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		F7536615F8C5DECA4406F2B4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.fritz.Hancho.tests;
+				SDKROOT = macosx;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Hancho.app/Contents/MacOS/Hancho";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0FF3587D194779259751642C /* Build configuration list for PBXNativeTarget "HanchoTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F7536615F8C5DECA4406F2B4 /* Debug */,
+				B8563113781F5D55AAC72692 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		515553FB3E82EE7EE02EB9A1 /* Build configuration list for PBXNativeTarget "Hancho" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				489425E729B781702BCDDA7B /* Debug */,
+				C3F8528B86764CF442490753 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		AFAF1E867320840228A9B8BE /* Build configuration list for PBXProject "Hancho" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E3524E4990B2BED7413816EB /* Debug */,
+				8B873F1C4B3C40CD79C0A823 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		47FF52A06C8E9753CB94D0F0 /* XCRemoteSwiftPackageReference "fritz" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/gabriel/fritz.git";
+			requirement = {
+				kind = revision;
+				revision = 33006a747203646348299ce96b5feaf7b08db499;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		03AB2D706BE87F014668A986 /* FritzState */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 47FF52A06C8E9753CB94D0F0 /* XCRemoteSwiftPackageReference "fritz" */;
+			productName = FritzState;
+		};
+		87F75CC0623E8138B2BCCD24 /* FritzChatUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 47FF52A06C8E9753CB94D0F0 /* XCRemoteSwiftPackageReference "fritz" */;
+			productName = FritzChatUI;
+		};
+		B67C5AF54C07EF617B05992E /* FritzChatMarkdown */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 47FF52A06C8E9753CB94D0F0 /* XCRemoteSwiftPackageReference "fritz" */;
+			productName = FritzChatMarkdown;
+		};
+		E289DD33DFB31887589F0C42 /* FritzChatCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 47FF52A06C8E9753CB94D0F0 /* XCRemoteSwiftPackageReference "fritz" */;
+			productName = FritzChatCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = E3CFD92BAB7A07033C4D2701 /* Project object */;
+}

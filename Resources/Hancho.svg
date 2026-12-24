@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Hancho</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#ed5c39"/>
+      <stop offset=".61" stop-color="#ffbc70"/>
+      <stop offset="1" stop-color="#ffe7b3"/>
+    </linearGradient>
+    <linearGradient id="snow" x2="0" y2="1">
+      <stop stop-color="#fff9dc"/>
+      <stop offset="1" stop-color="#ffdfa5"/>
+    </linearGradient>
+    <linearGradient id="ink" x2=".3" y2="1">
+      <stop stop-color="#234854"/>
+      <stop offset="1" stop-color="#112b35"/>
+    </linearGradient>
+    <linearGradient id="glint" x2=".1" y2="1">
+      <stop stop-color="#fff" stop-opacity=".48"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".035"/>
+    </linearGradient>
+    <rect id="edge" width="416" height="416" x="48" y="48" rx="97"/>
+    <clipPath id="mask"><use href="#edge"/></clipPath>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+  </defs>
+  <use href="#edge" transform="translate(0 5)" fill="#1a1721" opacity=".33" filter="url(#shadow)"/>
+  <g clip-path="url(#mask)">
+    <path fill="url(#sky)" d="M0 0h512v512H0z"/>
+    <circle fill="#fff3bd" cx="328" cy="194" r="86"/>
+    <path fill="#e57b4d" d="M0 249l88-21 28 12 32-4 56 30 41-2 92 19 33-29 16 3 40-46 87 21v251H0z"/>
+    <path fill="#b7563c" d="M0 300l106-34 31 16 100-19 156 36 44-44 57 11v211H0z"/>
+    <path fill="url(#ink)" d="M0 370l97-68 23 2 53-71 16-7 39-68 11-12 28 50 12 5 43 66 25-32 11-4 40 64 29 16 80 88v111H0z"/>
+    <path fill="url(#snow)" d="M239 146l-21 82-23 12-36 61 23-17-22 48-72 45 59-71 32-68-6-5 16-7 39-68z"/>
+    <path fill="#fff4cc" d="M239 146l28 50 12 5 43 66-50-44 1 26-32-65-15 23z"/>
+    <path fill="#517784" d="M239 203l-5 53-35 35 15-43zm14 25 15 33-2 24 27 47-34-36-17-23z"/>
+    <path fill="#ffdf9d" d="M358 231l-9 37-20 23-4 18-34 24 31-66 25-32zm0 0 40 64-25-19z"/>
+    <path fill="#35636b" d="M0 380l53-27 46 12 39-9 50 18 87-13 93-40 71-8 73-16v202H0z"/>
+    <path fill="#132e35" d="M0 338l87 9 70 25 58 10 43 19 68-17 87-33 99-8v169H0z"/>
+    <path fill="#ffb26b" d="M329 358c-33 11-87 18-65 28 14 7 63 5 61 19-2 16-142 18-151 59h81c-4-26 99-41 96-61-3-21-79-13-82-23-1-5 37-13 60-22Z"/>
+  </g>
+  <rect x="50" y="50" width="412" height="412" rx="95" fill="none" stroke="url(#glint)" stroke-width="4"/>
+</svg>

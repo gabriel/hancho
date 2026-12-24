@@ -1,0 +1,22 @@
+version = 1
+name = "Hancho"
+
+[setup]
+script = "mise trust mise.toml && mise install && mise setup"
+
+[[actions]]
+name = "Run Hancho"
+icon = "run"
+command = "mise dev-open"
+
+[[actions]]
+name = "Build"
+command = "mise build"
+
+[[actions]]
+name = "Test"
+command = "mise test"
+
+[[actions]]
+name = "Check"
+command = "mise check"
