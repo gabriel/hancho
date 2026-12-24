@@ -1,0 +1,56 @@
+name: Hondo
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hondo-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: Build Hondo and check the native runtime
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Select an Xcode with Swift 6.3 or later
+        run: |
+          for xcode in "$(xcode-select -p)" /Applications/Xcode*.app/Contents/Developer; do
+            export DEVELOPER_DIR="$xcode"
+            if xcrun swift --version | grep -Eq 'Swift version (6\.([3-9]|[1-9][0-9]+)|[7-9]\.|[1-9][0-9]+\.)'; then
+              xcodebuild -version
+              echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          done
+          echo "Swift 6.3 or later is required" >&2
+          exit 1
+      - uses: jdx/mise-action@v5.2.7
+        with:
+          version: 2026.8.8
+      - name: Verify generated files and locked packages
+        run: |
+          mise exec -- xcodegen generate
+          mise setup
+          git diff --exit-code -- Hondo.xcodeproj Resources/Info.plist Cargo.lock
+      - run: mise check
+      - name: Stage and inspect Hondo
+        run: |
+          mise build
+          app=dist/Hondo.app
+          codesign --verify --deep --strict "$app"
+          test "$(ls -1 "$app/Contents/MacOS")" = Hondo
+          test ! -d "$app/Contents/PlugIns"
+          nm -gU "$app/Contents/MacOS/Hondo" > dist/exported-symbols.txt
+          grep -q ' _hondo_request$' dist/exported-symbols.txt
+      - name: Compile the hosted test bundle
+        run: mise build-tests

@@ -1,0 +1,42 @@
+[tools]
+rust = { version = "1.100.0", profile = "minimal", components = ["rustfmt", "clippy"] }
+cmake = "4.4.2"
+xcodegen = "2.46.0"
+
+[tools."http:llama-cpp"]
+version = "6a72ead8115d17ffe8d37bd32d49cd1135548f96"
+url = "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/{{ version }}"
+checksum = "sha256:f0bb988e0bb224aa906e5e6da08833757d25ad67a019f2b34b0029efd8827ccc"
+format = "tar.gz"
+strip_components = 1
+
+[env]
+FRITZ_LLAMA_SOURCE = { value = "{{ tools['llama-cpp'].path }}", tools = true }
+
+[tasks.setup]
+description = "Resolve locked Cargo and Swift packages"
+run = "scripts/with-build.sh scripts/build-app.sh --setup"
+
+[tasks.build]
+description = "Build and sign dist/Hondo.app"
+run = "scripts/with-build.sh scripts/build-app.sh"
+
+[tasks.dev-open]
+description = "Build and launch this checkout of Hondo"
+run = "scripts/with-build.sh scripts/build-app.sh --open"
+
+[tasks.dev-quit]
+description = "Quit only this checkout’s staged Hondo"
+run = "scripts/with-build.sh scripts/build-app.sh --quit"
+
+[tasks.check]
+description = "Verify library revisions, formatting, and Rust lints"
+run = "scripts/with-build.sh scripts/check.sh"
+
+[tasks.build-tests]
+description = "Compile the hosted app tests"
+run = "scripts/with-build.sh scripts/build-app.sh --build-tests"
+
+[tasks.test]
+description = "Run the native runtime and hosted macOS app tests"
+run = "scripts/with-build.sh scripts/build-app.sh --test"

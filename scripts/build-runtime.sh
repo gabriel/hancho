@@ -1,0 +1,23 @@
+#!/bin/bash
+# Xcode also invokes this script directly when building the checked-in scheme.
+set -euo pipefail
+cd -P "$SRCROOT"
+export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+if [[ "${HONDO_BUILD_ACTIVE:-}" != "$PWD" ]]; then
+  exec mise exec -- scripts/with-build.sh scripts/build-runtime.sh
+fi
+
+profile=debug
+args=(build --locked)
+if [[ "$CONFIGURATION" == Release ]]; then
+  profile=release
+  args+=(--release)
+fi
+# Use rustup's library search paths even in Xcode's build environment.
+rustc="$(mise exec -- rustup which rustc)"
+toolchain="$(mise exec -- printenv RUSTUP_TOOLCHAIN)"
+mise exec -- env RUSTC="$rustc" rustup run "$toolchain" cargo "${args[@]}"
+mkdir -p "$DERIVED_FILE_DIR"
+if ! cmp -s "$CARGO_TARGET_DIR/$profile/libhondo.a" "$DERIVED_FILE_DIR/libhondo.a"; then
+  cp "$CARGO_TARGET_DIR/$profile/libhondo.a" "$DERIVED_FILE_DIR/libhondo.a"
+fi

@@ -1,5 +1,77 @@
 # Hondo
 
-Hondo is a minimal macOS chat app for local GGUF models. Organize chats into projects and threads. Inference runs inside the app using llama.cpp and Metal.
+Hondo is a native macOS chat app for GGUF models. It uses the same chat window
+and Local Models interface as [Fritz](https://github.com/gabriel/fritz).
+Projects keep their own threads, drafts and model choices. One model runs
+inside the app using llama.cpp and Metal.
 
-[Follow the move from Fritz](https://github.com/gabriel/hondo/pulls) for the standalone build and source.
+## Start a chat
+
+1. Enter a project name and choose **Continue**.
+2. Choose a default model and select **Set Up Model…** to download it.
+   You can also choose **Create Without Model** and set one up later.
+3. Select **Use Model**, create the project and send a message.
+
+Open **Models → Local Models…** to compare memory, context and download size,
+or to import a public, single-file GGUF from Hugging Face. **Models → Open
+GGUF…** opens a local file in place. Use **New Chat** (⌘N) and **Previous Chats**
+to start, find, archive or restore a conversation in the selected project.
+
+Chat runs locally. Explicit model searches on Hugging Face, imports and downloads
+require a network connection. Replies cannot automatically load image attachments.
+A link you click can open in your browser. Hondo has no model server, account
+setup, agent, tools or orchestration.
+
+## Build from source
+
+Use a Mac with macOS 15 or later, Metal, full Xcode with Swift 6.3 or later,
+and [mise](https://mise.jdx.dev/).
+
+~~~sh
+mise trust mise.toml
+mise install
+mise setup
+mise dev-open
+~~~
+
+`mise build` stages and signs `dist/Hondo.app` without launching it.
+`CONFIGURATION=release mise build` makes an optimized local build.
+Signing defaults to ad hoc. Set `HONDO_CODE_SIGN_IDENTITY` to use a signing
+identity. `mise dev-quit` closes this checkout’s staged app.
+
+Downloads go to `~/Models`. Hondo saves conversations and model preferences
+in a separate SQLite database under `~/Library/Application Support/Hondo`.
+Debug builds use a database per checkout. Set `HONDO_MODELS_DIR` and
+`HONDO_DATA_DIR` before `mise dev-open` to use isolated directories.
+
+## Development
+
+The Xcode project and Cargo manifest pin the same public Fritz revision.
+A sibling checkout is unnecessary.
+
+| Library | Responsibility |
+| --- | --- |
+| `FritzChatUI` | Project setup, sidebar, history, transcript, composer, model picker, Local Models window and dialogs |
+| `FritzChatCore` | Chat history, model metadata, hardware and reasoning options |
+| `FritzChatMarkdown` | Selectable Markdown rendering with offline attachment handling |
+| `FritzState` | SQLite connections, transactions and migrations |
+| `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
+
+Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/389f6bbcdba3de3736695d20b8e6974e0bf20ef6/docs/libraries.md).
+Hondo owns its scenes, app state, schema and narrow Swift-to-Rust interface.
+Only in-process chat weights appear in its catalog. No model files ship in the app.
+
+- `mise check` checks the dependency pins, Rust formatting and Clippy.
+- `mise build-tests` compiles the test bundle. `mise test` runs the Rust and
+  hosted macOS tests in a graphical session. The tests create a tiny synthetic
+  GGUF, use isolated data and capture only the test window under `dist/hondo-ui`.
+- Regenerate the project with `mise exec -- xcodegen generate` after editing
+  `project.yml`. When upgrading Fritz, update both revision pins, regenerate,
+  run `mise exec -- scripts/with-build.sh scripts/build-app.sh --resolve` and
+  review both lockfiles. Keep the llama.cpp revision in `mise.toml` aligned.
+- Build products live in a checkout-specific directory under
+  `$BUILDS_ROOT/Machine/Hondo` (default `~/Builds/Machine/Hondo`).
+  `HONDO_BUILD_ROOT` overrides the Hondo root.
+
+Hondo is licensed under [AGPL-3.0-only](LICENSE). Model publishers set the terms
+for their weights. The staged application includes dependency notices.

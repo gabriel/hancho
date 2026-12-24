@@ -1,0 +1,67 @@
+{
+  "originHash" : "01c18ab65761145b1164ac3dcd93197f8047b7afde7ad885ec296ed5773ddd82",
+  "pins" : [
+    {
+      "identity" : "fritz",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/gabriel/fritz.git",
+      "state" : {
+        "revision" : "389f6bbcdba3de3736695d20b8e6974e0bf20ef6"
+      }
+    },
+    {
+      "identity" : "sparkle",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/sparkle-project/Sparkle",
+      "state" : {
+        "revision" : "ab7d71291238df6e0492143b120c9b696a35f603",
+        "version" : "2.10.1"
+      }
+    },
+    {
+      "identity" : "swift-concurrency-extras",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/pointfreeco/swift-concurrency-extras",
+      "state" : {
+        "revision" : "8a4260f7373493435bd21194585c95b72bfdd401",
+        "version" : "1.4.3"
+      }
+    },
+    {
+      "identity" : "swift-forms-ui",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/gabriel/swift-forms-ui.git",
+      "state" : {
+        "revision" : "5e31d464141e9e1037fb8adc91d1a4c541dd707a"
+      }
+    },
+    {
+      "identity" : "swift-settings-ui",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/gabriel/swift-settings-ui.git",
+      "state" : {
+        "revision" : "a5306765dc110b362e088cb9c5733ac359f8035b",
+        "version" : "0.1.8"
+      }
+    },
+    {
+      "identity" : "swiftui-math",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/gonzalezreal/swiftui-math",
+      "state" : {
+        "revision" : "0b5c2cfaaec8d6193db206f675048eeb5ce95f71",
+        "version" : "0.1.0"
+      }
+    },
+    {
+      "identity" : "textual",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/gonzalezreal/textual",
+      "state" : {
+        "revision" : "01b51875a5406eefc95f52a058cb059e7bc94dc4",
+        "version" : "0.5.0"
+      }
+    }
+  ],
+  "version" : 3
+}

@@ -1,0 +1,225 @@
+import Foundation
+import FritzChatUI
+
+extension Workspace {
+    /// Preserve the intended selection while a separate model window is open.
+    enum ModelTarget: Equatable {
+        case project(UUID)
+        case chat(Int64)
+    }
+
+    var modelTarget: ModelTarget? {
+        if let editor { return .project(editor.id) }
+        if let chat = history.chat, chat.id != reply?.chat { return .chat(chat.id) }
+        return nil
+    }
+
+    func use(_ model: LocalModel, for target: ModelTarget?) {
+        guard let target, target == modelTarget, installed.contains(model.id) else { return }
+        switch target {
+        case .project: editor?.model = model.id
+        case .chat: selectModel(model.id)
+        }
+    }
+
+    var models: [LocalModel] { files + runtime.catalog }
+    var selectedModel: LocalModel? { models.first { $0.id == history.chat?.model } }
+
+    func modelName(_ id: String) -> String {
+        if let model = models.first(where: { $0.id == id }) { return model.name }
+        if id.hasPrefix("/") { return URL(filePath: id).deletingPathExtension().lastPathComponent }
+        return "Unavailable Model"
+    }
+
+    func refreshModels() {
+        installed = Set(models.compactMap { model in
+            let url = model.url(in: modelsDirectory)
+            return FileManager.default.isReadableFile(atPath: url.path) ? model.id : nil
+        })
+    }
+
+    func quantized(_ id: String) -> Bool { settings[id]?.quantized == true }
+
+    func setQuantized(_ value: Bool, for id: String) {
+        var current = settings[id] ?? ModelSettings()
+        current.quantized = value
+        saveSettings(current, for: id)
+    }
+
+    private func saveSettings(_ value: ModelSettings, for id: String) {
+        do {
+            try db.saveSettings(value, for: id)
+            settings[id] = value
+        } catch {
+            storageError = error.localizedDescription
+        }
+    }
+
+    func installState(_ model: LocalModel) -> LocalModelInstallState {
+        if let transfer = transfers[model.id] { return transfer }
+        if installed.contains(model.id) { return .installed }
+        if model.isFile { return .failed("This GGUF is missing. Open the file again or import it from Hugging Face.") }
+        return .available
+    }
+
+    var importState: LocalModelInstallState {
+        guard let id = importer.selectedFile?.id else { return .available }
+        if let transfer = transfers[id] { return transfer }
+        let path = modelsDirectory.appending(path: "\(id).gguf").path
+        return installed.contains(path) ? .installed : .available
+    }
+
+    func lookup(_ query: String) async throws -> HuggingFaceRepository {
+        guard !busy else { throw ChatFailure("Finish the current model operation and try again.") }
+        let search = Task {
+            var result: HuggingFaceRepository?
+            try await runtime.run(ModelRequest(operation: .lookup, repository: query)) { event in
+                result = event.repository
+            }
+            guard let result else { throw ChatFailure("No GGUF repository was returned.") }
+            return result
+        }
+        lookupTask = search
+        defer { lookupTask = nil }
+        return try await withTaskCancellationHandler { try await search.value } onCancel: { search.cancel() }
+    }
+
+    func install(_ model: LocalModel) {
+        guard !model.isFile else { return }
+        transfer(ModelRequest(operation: .download, directory: modelsDirectory.path, model: model.id), id: model.id)
+    }
+
+    func importModel(_ repository: HuggingFaceRepository, file: HuggingFaceRepository.File) {
+        let request = ModelRequest(operation: .import, directory: modelsDirectory.path,
+                                   repository: repository.repository, revision: repository.revision, file: file.path)
+        transfer(request, id: file.id)
+    }
+
+    func chooseFile() {
+        guard !busy else {
+            modelError = "Finish the current model operation before opening a file."
+            return
+        }
+        fileTarget = modelTarget
+        choosingFile = true
+    }
+
+    func openFile(_ url: URL, for target: ModelTarget?) {
+        guard url.isFileURL, url.pathExtension.lowercased() == "gguf" else {
+            modelError = "Choose a local GGUF file."
+            return
+        }
+        transfer(ModelRequest(operation: .inspect, model: url.path), id: url.path, target: target)
+    }
+
+    private func transfer(_ request: ModelRequest, id: String, target: ModelTarget? = nil) {
+        guard !busy else { return }
+        transferID = id
+        transfers[id] = .checking
+        task = Task {
+            defer {
+                transferID = nil
+                endOperation()
+            }
+            do {
+                var imported: LocalFile?
+                try await runtime.run(request) { event in
+                    switch event.type {
+                    case .progress: transfers[id] = event.progress
+                    case .imported: imported = event.file
+                    default: throw ChatFailure("Unexpected model installation event.")
+                    }
+                }
+                if let imported {
+                    try db.register(imported)
+                    files = try db.localFiles().map(LocalModel.init(file:))
+                }
+                refreshModels()
+                guard installed.contains(imported?.path ?? id) else {
+                    throw ChatFailure("The model could not be installed. Check the destination and try again.")
+                }
+                transfers[id] = nil
+                if let imported, request.operation == .inspect { use(LocalModel(file: imported), for: target) }
+            } catch {
+                transfers[id] = nil
+                if !Task.isCancelled {
+                    if request.operation == .inspect { modelError = error.localizedDescription }
+                    else { transfers[id] = .failed(error.localizedDescription) }
+                }
+            }
+        }
+    }
+
+    func observeLoad(_ event: ModelEvent, model: String, quantized: Bool) {
+        if event.type == .loading {
+            status = LocalModelStatus(id: model, name: modelName(model), phase: .starting, loadProgress: event.fraction)
+            return
+        }
+        status = LocalModelStatus(id: model, name: modelName(model), phase: .loaded)
+        if let context = event.context {
+            var current = settings[model] ?? ModelSettings()
+            if quantized { current.quantizedFit = context } else { current.standardFit = context }
+            saveSettings(current, for: model)
+        }
+    }
+
+    func canToggle(_ id: String) -> Bool {
+        if status?.id == id { return status?.phase != .stopping && transferID == nil && lookupTask == nil }
+        return !busy && installed.contains(id)
+    }
+
+    func toggle(_ id: String) {
+        guard canToggle(id) else { return }
+        if status?.id != id {
+            load(id)
+        } else if let task {
+            unloadWhenIdle = true
+            status?.phase = .stopping
+            task.cancel()
+        } else {
+            unload()
+        }
+    }
+
+    private func load(_ id: String, overcommit: Bool = false) {
+        guard !busy else { return }
+        let request = ModelRequest(operation: .load, directory: modelsDirectory.path, model: id,
+                                   quantized: quantized(id), overcommit: overcommit)
+        task = Task {
+            defer { endOperation() }
+            do {
+                try await runtime.run(request) { event in
+                    observeLoad(event, model: id, quantized: request.quantized == true)
+                }
+            } catch let warning as LocalMemoryWarning {
+                memoryRetry = MemoryRetry(warning: warning, model: id, chat: nil, draft: nil)
+            } catch {
+                if !Task.isCancelled { storageError = error.localizedDescription }
+            }
+        }
+    }
+
+    func retry(_ retry: MemoryRetry, use8Bit: Bool) {
+        guard !busy else { return }
+        if let chat = retry.chat {
+            guard chat == history.chat?.id, retry.draft == history.draft, retry.model == history.chat?.model else { return }
+        }
+        if use8Bit { setQuantized(true, for: retry.model) }
+        if retry.chat != nil { send(overcommit: !use8Bit) }
+        else { load(retry.model, overcommit: !use8Bit) }
+    }
+
+    func unload() {
+        guard !busy else { return }
+        status?.phase = .stopping
+        task = Task {
+            defer { endOperation() }
+            do {
+                try await runtime.run(ModelRequest(operation: .unload)) { _ in status = nil }
+            } catch {
+                status?.phase = .loaded
+                if !Task.isCancelled { storageError = error.localizedDescription }
+            }
+        }
+    }
+}

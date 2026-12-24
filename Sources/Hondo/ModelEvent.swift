@@ -1,0 +1,25 @@
+import FritzChatUI
+
+struct ModelEvent: Decodable, Sendable {
+    enum Kind: String, Decodable {
+        case progress, loading, loaded, unloaded, generating, delta, complete, error, repository, imported
+    }
+    let type: Kind
+    var text: String?
+    var message: String?
+    var truncated: Bool?
+    var fraction: Double?
+    var downloaded: UInt64?
+    var total: UInt64?
+    var bytesPerSecond: UInt64?
+    var status: String?
+    var context: UInt32?
+    var canUse8BitKVCache: Bool?
+    var repository: HuggingFaceRepository?
+    var file: LocalFile?
+
+    var progress: LocalModelInstallState {
+        guard status == "downloading", let downloaded, let total else { return .checking }
+        return .downloading(downloaded: downloaded, total: total, bytesPerSecond: bytesPerSecond)
+    }
+}
