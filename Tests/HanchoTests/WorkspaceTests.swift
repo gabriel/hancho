@@ -195,6 +195,19 @@ import XCTest
         await reopened.shutdown()
     }
 
+    func testAmbiguousPreviousDebugProfilesStaySeparate() throws {
+        let root = try directory()
+        let old = root.appending(path: "Hondo")
+        try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+        for suffix in ["12345678", "87654321"] {
+            let database = try ChatDatabase(url: old.appending(path: "dev.fritz.Hondo.debug.\(suffix).sqlite"))
+            try database.createProject(suffix)
+        }
+        let target = try PreviousChats.database(in: root, bundleID: "dev.fritz.Hancho.debug.99999999")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+        XCTAssertTrue(try ChatDatabase(url: target).history().projects.isEmpty)
+    }
+
     func testPreviousDatabaseWithLiveWALUpgradesWithoutLosingDraftOrHistory() async throws {
         let root = try directory()
         let legacy = root.appending(path: "Hondo")

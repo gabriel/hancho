@@ -61,7 +61,7 @@ A sibling checkout is unnecessary.
 | `FritzState` | SQLite connections, transactions and migrations |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/87f7451c940770b841a0d2e2040376c3fc9ca928/docs/libraries.md).
+Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/33006a747203646348299ce96b5feaf7b08db499/docs/libraries.md).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 

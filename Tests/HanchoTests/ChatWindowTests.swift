@@ -10,8 +10,9 @@ import XCTest
         defer { try? FileManager.default.removeItem(at: root) }
         let url = root.appending(path: "example.sqlite")
         let db = try ChatDatabase(url: url)
-        try db.createProject("First Project")
+        try db.createProject("Reading list")
         let firstProject = try XCTUnwrap(db.history().project)
+        try db.createProject("Field notes")
         try db.createProject("Weekend plans")
         let draft = try XCTUnwrap(db.history().chat)
         try db.saveDraft("Draft for Saturday", chat: draft.id)
@@ -21,6 +22,15 @@ import XCTest
         let turn = try XCTUnwrap(db.history().turns.first)
         try db.finish(turn.id, response: "Pack **water**, a snack, a map and an extra layer. Check the forecast before leaving.",
                       outcome: .complete, error: nil)
+        try db.begin("Any ideas for an easy trail lunch?", chat: chat.id)
+        let followup = try XCTUnwrap(db.history().turns.last)
+        try db.finish(followup.id, response: """
+            Try a **hummus wrap** with a few crunchy extras.
+
+            - Spread hummus over a tortilla.
+            - Add cucumber, carrots and roasted peppers.
+            - Roll it up and pack an apple on the side.
+            """, outcome: .complete, error: nil)
         try db.selectProject(firstProject.id)
         let workspace = try Workspace(database: url, modelsDirectory: root, runtime: NativeRuntime())
         let controller = NSHostingController(rootView: ChatWindow(workspace: workspace))
@@ -34,6 +44,7 @@ import XCTest
         window.setContentSize(NSSize(width: 940, height: 700))
         window.center()
         window.appearance = NSAppearance(named: .aqua)
+        NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         try await capture(window, name: "empty")
@@ -41,6 +52,17 @@ import XCTest
         let sidebar = try XCTUnwrap(split.arrangedSubviews.first)
         let detail = try XCTUnwrap(split.arrangedSubviews.last)
         workspace.selectProject(try XCTUnwrap(workspace.history.projects.last?.id))
+        let compact = try XCTUnwrap(workspace.models.min(by: { $0.name.count < $1.name.count }))
+        try TinyModel.write(to: compact.url(in: root))
+        workspace.refreshModels()
+        workspace.selectModel(compact.id)
+        XCTAssertEqual(workspace.history.turns.count, 2)
+        XCTAssertEqual(workspace.history.chat?.model, compact.id)
+        window.setContentSize(NSSize(width: 900, height: 620))
+        split.setPosition(248, ofDividerAt: 0)
+        try await capture(window, name: "conversation")
+
+        // Exercise truncation separately from the ordinary conversation.
         let model = try XCTUnwrap(workspace.models.max(by: { $0.name.count < $1.name.count }))
         try TinyModel.write(to: root.appending(path: model.file))
         workspace.refreshModels()
@@ -63,6 +85,10 @@ import XCTest
         window.setContentSize(NSSize(width: 900, height: 620))
         try await capture(window, name: "models")
         XCTAssertLessThanOrEqual(models.view.fittingSize.width, 900)
+        // This host is reused between scenes. A toolbar installed by a
+        // previous host must not leak into a standalone sheet capture.
+        window.toolbar = nil
+        window.title = ""
         let picker = LocalModelPicker(workspace: workspace, selection: model.id, showsRecents: true,
                                       select: { _ in }, configure: {})
         window.contentViewController = NSHostingController(rootView: picker)

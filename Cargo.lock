@@ -224,7 +224,7 @@ dependencies = [
 [[package]]
 name = "fritz-gguf"
 version = "0.1.1"
-source = "git+https://github.com/gabriel/fritz.git?rev=389f6bbcdba3de3736695d20b8e6974e0bf20ef6#389f6bbcdba3de3736695d20b8e6974e0bf20ef6"
+source = "git+https://github.com/gabriel/fritz.git?rev=33006a747203646348299ce96b5feaf7b08db499#33006a747203646348299ce96b5feaf7b08db499"
 dependencies = [
  "anyhow",
  "fs2",
@@ -336,12 +336,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hex"
-version = "0.4.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
-
-[[package]]
 name = "hancho"
 version = "0.1.0"
 dependencies = [
@@ -352,6 +346,12 @@ dependencies = [
  "tempfile",
  "tokio",
 ]
+
+[[package]]
+name = "hex"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "http"
