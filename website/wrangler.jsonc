@@ -4,7 +4,13 @@
   "compatibility_date": "2026-05-15",
   "workers_dev": false,
   "preview_urls": false,
+  "main": "./worker.js",
+  "r2_buckets": [
+    { "binding": "UPDATES", "bucket_name": "hancho-updates" }
+  ],
   "assets": {
+    "binding": "ASSETS",
+    "run_worker_first": ["/appcast.xml", "/download", "/download/*", "/updates/*"],
     "directory": "./public",
     "not_found_handling": "404-page"
   },

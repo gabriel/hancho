@@ -77,6 +77,7 @@ h1 em { font-size: 1.1em; font-weight: 505; }
 .actions { gap: clamp(1.25rem, 2.65vw, 2.6rem); margin-top: 2.1rem; flex-wrap: wrap; }
 .button, .text-link { display: inline-flex; gap: .65em; font-size: 1.045rem; font-weight: 680; letter-spacing: -.015em; }
 .button { background: var(--ink); color: var(--paper); padding: .94rem 1.6rem; border-radius: 4rem; }
+.requirements { margin-top: .85rem; font-size: .925rem; font-weight: 550; color: var(--body); }
 .button:hover { background: var(--rust); color: #fff; }
 .text-link { gap: .38em; padding-block: .85rem; }
 .missing { min-height: 100vh; }
@@ -134,7 +135,8 @@ td { color: var(--body); white-space: nowrap; }
 .start p { margin-top: 1rem; }
 .start .button { margin-top: 1.9rem; }
 .setup p { font-size: 1.04rem; }
-pre { background: var(--ink); color: var(--paper); font: .98rem/1.65 ui-monospace, monospace; padding: 1.25rem 1.55rem; border-radius: 1rem; margin: 1.4rem 0 2.3rem; overflow-x: auto; }
+.setup p + h3 { margin-top: 1.75rem; }
+.start .release-links { font-size: .95rem; }
 footer .brand { font-size: 1.37rem; }
 footer nav { font-size: .94rem; }
 
