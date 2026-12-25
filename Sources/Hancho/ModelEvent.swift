@@ -1,3 +1,4 @@
+import FritzChatCore
 import FritzChatUI
 
 struct ModelEvent: Decodable, Sendable {
@@ -13,7 +14,8 @@ struct ModelEvent: Decodable, Sendable {
     var total: UInt64?
     var bytesPerSecond: UInt64?
     var status: String?
-    var context: UInt32?
+    var modelMemory: LocalModelMemory?
+    var usage: LocalModelUsage?
     var canUse8BitKVCache: Bool?
     var repository: HuggingFaceRepository?
     var file: LocalFile?

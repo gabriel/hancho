@@ -34,6 +34,12 @@ or to import a public, single-file GGUF from Hugging Face. **Models → Open
 GGUF…** opens a local file in place. Use **New Chat** (⌘N) and **Previous Chats**
 to start, find, archive or restore a conversation in the selected project.
 
+Open **Model Status** in the toolbar to see free system memory and the loaded
+model’s weights, KV cache and state, and compute buffers. The total reflects
+buffer sizes at load time. Weights read on demand from disk appear separately.
+After a reply, check how much of the context window the last call used and how
+many prompt tokens it reused.
+
 Chat runs locally. Explicit model searches on Hugging Face, imports and downloads
 require a network connection. Replies cannot automatically load image attachments.
 A link you click can open in your browser. Hancho has no model server, account
@@ -82,7 +88,7 @@ A sibling checkout is unnecessary.
 | `swift-settings-ui` | Native macOS Settings form and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/726f9a1a55c279981bc435491d84df23112044cc/docs/libraries.md).
+Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/98cba257e2e527aecbbc5c7809d9e3ad79d9b3b0/docs/libraries.md).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 

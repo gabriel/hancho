@@ -205,7 +205,7 @@ final class Workspace {
                 switch event.type {
                 case .loading, .loaded:
                     reply?.loading = event.fraction
-                    observeLoad(event, model: model, quantized: request.quantized == true)
+                    observeLoad(event, model: model)
                 case .generating:
                     reply?.loading = nil
                     status?.phase = .running
@@ -213,6 +213,7 @@ final class Workspace {
                 case .complete:
                     guard let text = event.text, !text.isEmpty else { throw ChatFailure("The response was empty.") }
                     reply?.text = text
+                    status?.lastUsage = event.usage
                     outcome = event.truncated == true ? .truncated : .complete
                 default: throw ChatFailure("Unexpected event from the local model.")
                 }
