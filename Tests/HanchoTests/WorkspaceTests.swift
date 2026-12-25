@@ -159,6 +159,53 @@ import XCTest
         await runtime.shutdown()
     }
 
+    func testMidChatExpansionReusesOnlyTheSameModelAndExactPrefix() async throws {
+        enum Scenario: CaseIterable { case standard, quantized, edited, replaced }
+        for scenario in Scenario.allCases {
+            let root = try directory()
+            let model = root.appending(path: "grow.gguf")
+            try TinyModel.write(to: model, contextLength: 65_536)
+            let runtime = try NativeRuntime()
+            let quantized = scenario == .quantized
+            var request = ModelRequest(operation: .chat, directory: root.path, model: model.path,
+                                       messages: [Message(role: .user, content: "Hello")], quantized: quantized)
+            var previous: UInt64 = 0
+            try await runtime.run(request) { event in
+                if event.type == .complete {
+                    XCTAssertEqual(event.text, "OK")
+                    let usage = try XCTUnwrap(event.usage)
+                    previous = usage.inputTokens + usage.outputTokens
+                }
+            }
+            XCTAssertGreaterThan(previous, 0)
+            if scenario == .edited {
+                request.messages = [Message(role: .user, content: "A different question")]
+            } else if scenario == .replaced {
+                // Even identical bytes under a new file identity require a fresh load.
+                try Data(contentsOf: model).write(to: model, options: .atomic)
+            }
+            request.messages?.append(Message(role: .assistant, content: "OK"))
+            request.messages?.append(Message(role: .user, content: String(repeating: "z", count: 31_000)))
+            var windows: [UInt32] = []
+            var cached: UInt64?
+            var output = ""
+            try await runtime.run(request) { event in
+                if event.type == .loaded {
+                    let memory = try XCTUnwrap(event.modelMemory)
+                    windows.append(memory.contextTokens)
+                    XCTAssertEqual(memory.quantized, quantized)
+                }
+                if event.type == .delta { output += try XCTUnwrap(event.text) }
+                if event.type == .complete { cached = event.usage?.cachedInputTokens }
+            }
+            XCTAssertEqual(windows, [32_768, 65_536], "\(scenario)")
+            XCTAssertEqual(output, "Again", "\(scenario)")
+            let shouldReuse = scenario == .standard || scenario == .quantized
+            XCTAssertEqual(cached, shouldReuse ? previous : 0, "\(scenario)")
+            await runtime.shutdown()
+        }
+    }
+
     func testActiveOrUnknownPressureBlocksManualLoadAndChatBeforeStarting() async throws {
         let levels: [DispatchSource.MemoryPressureEvent?] = [.warning, .critical, nil]
         for level in levels {

@@ -41,6 +41,13 @@ seconds. Reopening with the file in the macOS cache took about 1.4 seconds.
 Subsequent messages keep the model loaded. See **Model Status** for memory
 and token reuse, then select the model for timings and the active cache mode.
 
+In a separate ten-turn chat in the desktop app, the last reply reused
+1,472 of 1,533 input tokens, began in 0.42 seconds and averaged 25.8
+tokens/s. The two budget questions with thinking set to Low took 4.74
+and 11.18 seconds to show their first text. Available memory fell to
+5.99 GiB and returned to about 22 GiB after unloading. The conversation
+was still present after quitting and relaunching Hancho.
+
 ### A conversation longer than 32,768 tokens
 
 A separate test supplied a 33,555-token inventory of 2,472 tickets. The
@@ -54,6 +61,19 @@ seconds, down from 127.9 seconds in a run with a physical batch of 128.
 The two follow-ups reused 33,583 and 33,659 tokens and began displaying
 text after 0.39 and 0.36 seconds. The lowest estimated available memory
 was 6.14 GiB. A large initial prompt is still expensive.
+
+I also split the same 2,472 tickets across four messages, then asked two
+follow-up questions. The fourth message pushed the chat past 32,768 tokens.
+Reloading and processing all 33,714 input tokens took 104.47 seconds to
+first text. With state transfer, Hancho kept 25,058 of 33,753 input tokens
+and displayed the first text after 34.54 seconds, a 67% shorter wait. These
+times include the resize. The input counts differ slightly because Qwen
+generated different earlier answers. Both runs used standard cache.
+
+The transfer and resize took 0.68 seconds. Estimated available memory stayed
+above 5.94 GiB throughout that run. The next two replies started in 0.40 and
+0.36 seconds. Qwen listed the three exceptions in order and moved ticket
+1,236 from the paper box to the blue box without changing the other two.
 
 ### Speculative decoding
 
@@ -126,9 +146,17 @@ counter did not increase. Existing swap was already in use.
   when necessary, then try 8-bit cache. At 32,768 tokens, Q8 saved another
   370 MiB in cache and state. If necessary, search smaller windows.
 - For a long conversation, use the template’s actual token count plus the
-  output allowance. Release the old model and try one larger window, up
-  to 262,144 tokens and the model’s own limit. Refuse a fit that would
-  omit part of the prompt. No partial reply is replayed.
+  output allowance. Try one larger window, up to 262,144 tokens and the
+  model’s own limit. Refuse a fit that would omit part of the prompt.
+- When the live tokens match the new prompt and the file is unchanged,
+  keep the same weights and cache precision if a state transfer fits.
+  Include the previous allocation, the new context and the temporary
+  [llama.cpp sequence state](https://github.com/ggml-org/llama.cpp/blob/6a72ead8115d17ffe8d37bd32d49cd1135548f96/include/llama.h#L900-L920)
+  in that check. Limit the transfer to 768 MiB, allow 3 GiB for the host
+  and use a 128-token physical batch. Free the old context before creating
+  its replacement. Unmap the temporary pages immediately after restoration.
+  If transfer is unavailable, release the model and fit a fresh window
+  for the full history. No partial reply is replayed.
 - Check pressure before starting. On a macOS [warning or critical event](https://developer.apple.com/documentation/dispatch/dispatchsource/memorypressureevent),
   cancel active work and release the model. A stopped answer remains
   visible. For an unanswered turn, restore the draft if the composer is

@@ -197,9 +197,17 @@ impl Session {
                 .as_ref()
                 .is_none_or(|loaded| loaded.path != path || loaded.force_quantized != quantized)
         {
-            // Release the old Metal allocation before sizing or loading the new one.
-            self.loaded = None;
             emit(json!({"type":"loading","fraction":0}));
+            // A matching live prefix may fit inside a larger context with the same
+            // weights. Otherwise release the old model before a fresh fit.
+            let grown = match (expansion, self.loaded.take()) {
+                (Some(window), Some(previous))
+                    if previous.path == path && previous.force_quantized == quantized =>
+                {
+                    previous.model.try_grow_chat(window.target).await?
+                }
+                _ => None,
+            };
             let (architecture, model_limit) = if let Some(pin) = pin {
                 (pin.architecture.clone(), pin.context)
             } else {
@@ -208,17 +216,22 @@ impl Session {
             };
             let window = expansion.unwrap_or_else(|| Window::initial(model_limit));
             ensure!(window.target <= model_limit, CONTEXT_ERROR);
-            let model = Model::load_with_context_fit(
-                &path,
-                window.target,
-                window.minimum,
-                ContextFit::Adaptive,
-                Some(&architecture),
-                quantized,
-                false,
-                |fraction| emit(json!({"type":"loading","fraction":fraction})),
-            )
-            .await?;
+            let model = match grown {
+                Some(model) => model,
+                None => {
+                    Model::load_with_context_fit(
+                        &path,
+                        window.target,
+                        window.minimum,
+                        ContextFit::Adaptive,
+                        Some(&architecture),
+                        quantized,
+                        false,
+                        |fraction| emit(json!({"type":"loading","fraction":fraction})),
+                    )
+                    .await?
+                }
+            };
             self.loaded = Some(Loaded {
                 path,
                 model,

@@ -48,9 +48,11 @@ prompt processing and reasoning and exclude model loading.
 
 Hancho measures available system and Metal memory before loading. It starts
 with up to 32,768 tokens and can fit a larger window for a long conversation,
-up to the model’s limit or 262,144 tokens, whichever is lower. A larger window
-requires reloading the model. Hancho can reduce the working batch or select
-an 8-bit KV cache automatically. Turning on **8-bit Chat KV Cache** in model
+up to the model’s limit or 262,144 tokens, whichever is lower. When the
+earlier messages still match and there’s room, Hancho moves the previous
+tokens into the larger window. Otherwise it releases the old model and
+processes the full history again. Hancho can reduce the working batch or
+select an 8-bit KV cache automatically. Turning on **8-bit Chat KV Cache** in model
 setup requests it on every load. Automatic choices leave that preference alone.
 
 If even the minimum window cannot fit, shorten the message, close other apps
@@ -107,7 +109,7 @@ A sibling checkout is unnecessary.
 | `swift-settings-ui` | Native macOS Settings form and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/8b3fc531ed22e7f06716363c4c71f96ddcad6d2c/docs/libraries.md).
+Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/74410504480ce889ae859cdf0bc9ee6b9b1bc1da/docs/libraries.md).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 
