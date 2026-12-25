@@ -88,7 +88,7 @@ struct LocalModelsView: View {
                 searchTerms: [model.file, model.family], descriptor: model,
                 status: state.downloadStatus ?? status?.title ?? (state == .installed ? "Downloaded" : "Not Downloaded"),
                 isRunning: status?.phase == .running || status?.phase == .loaded, installed: state == .installed,
-                cache: .init(quantized: status?.memory?.quantized ?? cached.quantized,
+                cache: .init(quantized: cached.quantized, active: status?.memory,
                              standardFit: cached.standardFit, quantizedFit: cached.quantizedFit)
             )
         }
