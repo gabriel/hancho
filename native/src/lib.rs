@@ -150,7 +150,7 @@ impl Session {
             });
         }
         let loaded = self.loaded.as_ref().unwrap();
-        emit(json!({"type":"loaded","context":loaded.model.context_size}));
+        emit(json!({"type":"loaded","modelMemory":loaded.model.memory}));
         Ok(loaded)
     }
 
@@ -259,7 +259,14 @@ impl Session {
                     .context(
                         "The model returned no text. Try a shorter question or another model.",
                     )?;
-                emit(json!({"type":"complete","text":content,"truncated":result["truncated"]}));
+                emit(json!({
+                    "type":"complete", "text":content, "truncated":result["truncated"],
+                    "usage":{
+                        "inputTokens":result["input_tokens"],
+                        "cachedInputTokens":result["cached_input_tokens"],
+                        "outputTokens":result["output_tokens"]
+                    }
+                }));
             }
         }
         Ok(())

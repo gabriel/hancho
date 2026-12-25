@@ -38,6 +38,12 @@ Use **Archived Models** in the Local Models toolbar or on the [catalog page](htt
 to find older versions. Installed models stay in the main list and chat picker
 until you remove the files.
 
+Open **Model Status** in the toolbar to see free system memory and the loaded
+model’s weights, KV cache and state, and compute buffers. The total reflects
+buffer sizes at load time. Weights read on demand from disk appear separately.
+After a reply, check how much of the context window the last call used and how
+many prompt tokens it reused.
+
 Chat runs locally. Explicit model searches on Hugging Face, imports and downloads
 require a network connection. Replies cannot automatically load image attachments.
 A link you click can open in your browser. Hancho has no model server, account
@@ -86,7 +92,7 @@ A sibling checkout is unnecessary.
 | `swift-settings-ui` | Native macOS Settings form and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/e7bfaa7f4aee23e5edf542ce8faaf6699546b1d0/docs/libraries.md).
+Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/06728e72635e9e739beb4a492ffa49c76a100990/docs/libraries.md).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 

@@ -155,15 +155,20 @@ extension Workspace {
         }
     }
 
-    func observeLoad(_ event: ModelEvent, model: String, quantized: Bool) {
+    func observeLoad(_ event: ModelEvent, model: String) {
         if event.type == .loading {
             status = LocalModelStatus(id: model, name: modelName(model), phase: .starting, loadProgress: event.fraction)
             return
         }
-        status = LocalModelStatus(id: model, name: modelName(model), phase: .loaded)
-        if let context = event.context {
+        // A reused model emits loaded again without a preceding loading event.
+        var loaded = LocalModelStatus(id: model, name: modelName(model), phase: .loaded)
+        loaded.memory = event.modelMemory
+        if status?.id == model { loaded.lastUsage = status?.lastUsage }
+        status = loaded
+        if let memory = event.modelMemory {
             var current = settings[model] ?? ModelSettings()
-            if quantized { current.quantizedFit = context } else { current.standardFit = context }
+            if memory.quantized { current.quantizedFit = memory.contextTokens }
+            else { current.standardFit = memory.contextTokens }
             saveSettings(current, for: model)
         }
     }
@@ -194,7 +199,7 @@ extension Workspace {
             defer { endOperation() }
             do {
                 try await runtime.run(request) { event in
-                    observeLoad(event, model: id, quantized: request.quantized == true)
+                    observeLoad(event, model: id)
                 }
             } catch let warning as LocalMemoryWarning {
                 memoryRetry = MemoryRetry(warning: warning, model: id, chat: nil, draft: nil)
