@@ -12,3 +12,7 @@
 ## Delegated follow-up
 
 > Continue monitoring gabriel/hancho PR #3 after merging the now-landed chat header fix from #2 into the branch. Follow the new head through all automatic checks, including any subsequent website capture-only change. Handle any regressions as before. Keep merging, signing, release publication, and the separate Mac mini workflow with me. This follow-up prompt is already logged.
+
+## Delegated screenshot verification
+
+> Monitor the latest gabriel/hancho PR #3 head after refreshing the website with the Mac mini screenshot of the merged chat toolbar. Follow all automatic checks again, handle regressions per AGENTS.md, and report the SHA, run link and results. Do not merge, publish or touch Fritz. This follow-up is already logged.
