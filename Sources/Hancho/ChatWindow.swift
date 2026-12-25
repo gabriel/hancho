@@ -68,7 +68,10 @@ struct ChatWindow: View {
             } actions: {
                 ModelStatusButton(
                     models: workspace.status.map { [$0] } ?? [], chatModel: workspace.status,
-                    modelWeights: workspace.models.first { $0.id == workspace.status?.id }?.residentWeightBytes,
+                    modelWeights: workspace.status.flatMap { status in
+                        guard status.memory == nil else { return nil }
+                        return workspace.models.first { $0.id == status.id }?.residentWeightBytes
+                    },
                     openLocalModels: { openWindow(id: "local-models") }, selectModel: { selectedStatus = $0 }
                 )
             }
