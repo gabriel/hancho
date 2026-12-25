@@ -60,7 +60,7 @@ local.querySelector(".catalog-note").remove();
 local.querySelector(".capability-key p").textContent =
   "Capabilities describe the models and Fritz’s tests. Hancho runs text chat locally. It doesn’t call tools or process images. Open a model to see reasoning options, test results and technical details.";
 local.querySelector(".catalog-note").textContent =
-  "Context shows the published maximum. Hancho fits the conversation to available memory, up to 32,768 tokens. Est. RAM includes resident weights and the standard KV cache at the token count shown on hover. Leave room for runtime buffers and other apps.";
+  "Context shows the published maximum. Hancho starts with up to 32,768 tokens and can grow to 262,144 for longer chats if the model and available memory allow. Est. RAM includes resident weights and the standard KV cache at the token count shown on hover. Leave room for runtime buffers and other apps.";
 
 document.title = "Local model catalog · Hancho";
 document.querySelector('link[rel="icon"]').href = "/hancho.png";

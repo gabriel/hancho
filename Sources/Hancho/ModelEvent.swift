@@ -16,7 +16,7 @@ struct ModelEvent: Decodable, Sendable {
     var status: String?
     var modelMemory: LocalModelMemory?
     var usage: LocalModelUsage?
-    var canUse8BitKVCache: Bool?
+    var timing: LocalModelTiming?
     var repository: HuggingFaceRepository?
     var file: LocalFile?
 

@@ -88,7 +88,8 @@ struct LocalModelsView: View {
                 searchTerms: [model.file, model.family], descriptor: model,
                 status: state.downloadStatus ?? status?.title ?? (state == .installed ? "Downloaded" : "Not Downloaded"),
                 isRunning: status?.phase == .running || status?.phase == .loaded, installed: state == .installed,
-                cache: .init(quantized: cached.quantized, standardFit: cached.standardFit, quantizedFit: cached.quantizedFit)
+                cache: .init(quantized: cached.quantized, active: status?.memory,
+                             standardFit: cached.standardFit, quantizedFit: cached.quantizedFit)
             )
         }
     }
@@ -141,7 +142,7 @@ struct ModelStatusView: View {
         let metadata = workspace.models.first { $0.id == model.id }
         ModelStatusDialog(
             name: model.name, source: metadata?.downloadSource, status: active?.title ?? "Stopped",
-            installedURL: metadata?.url(in: workspace.modelsDirectory), isActive: active != nil,
+            installedURL: metadata?.url(in: workspace.modelsDirectory), chatModel: active, isActive: active != nil,
             canToggle: workspace.canToggle(model.id), toggle: { workspace.toggle(model.id) }
         )
     }

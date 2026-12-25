@@ -1,0 +1,164 @@
+# Local inference on a 32 GiB M2 Pro
+
+Hancho ran the [Qwen4 35B-A3B IQ3_XXS GGUF](https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF)
+on a 32 GiB M2 Pro with macOS 27.3 and the embedded Metal backend. For
+normal chats, leave **8-bit Chat KV Cache** off and let Hancho fit the cache.
+Standard precision, a 32,768-token window and a physical batch of 512 fit
+comfortably here. Turning the option on forces 8-bit mode on subsequent loads.
+
+For fast drafting, try **Off** in the thinking menu. For calculations, try
+**Low** or **High**. In one budget exercise, faster replies sometimes got
+the arithmetic wrong. With reasoning enabled, Qwen checked the maximum of
+36 guests and the cost of a 37th correctly. First visible text could take
+several seconds. This is a small example, not a quality ranking. See the
+[model card](https://huggingface.co/Qwen/Qwen4-35B-A3B#thinking-control)
+for the thinking and sampling settings.
+
+## Follow-up performance
+
+The tests used Hancho’s optimized native runtime with thinking off. Each
+pair used the same prompts. Output rate includes prompt evaluation and
+excludes the model load. First text is the time from starting inference to
+the first visible response. Sampling produces different lengths and answers.
+
+| Chat and cache | Before | With reply reuse |
+| --- | ---: | ---: |
+| Median first text, 9 short follow-ups, standard | 0.448 s | 0.327 s |
+| Median first text, 9 short follow-ups, 8-bit | 0.456 s | 0.320 s |
+| Median first text, 3 follow-ups after 396–729 output tokens, standard | 1.333 s | 0.320 s |
+| Output rate, 10 turns, standard | 25.48 tokens/s | 26.27 tokens/s |
+| Output rate, 10 turns, 8-bit | 24.99 tokens/s | 26.13 tokens/s |
+
+The short chat revised a book swap budget and invitation, generated a
+calculation and checked previous details. The longer answers were a repair
+fair guide, a revised handout and a sign-up form. The updated runtime reused
+all previously decoded tokens for every follow-up in both exercises.
+A rewritten assistant cue can use the earlier prompt checkpoint. Edited
+history, different thinking settings and new chats can require a fresh prefill.
+
+Cold starts that read most of the weights from storage took about 20–24
+seconds. Reopening with the file in the macOS cache took about 1.4 seconds.
+Subsequent messages keep the model loaded. See **Model Status** for memory
+and token reuse, then select the model for timings and the active cache mode.
+
+In a separate ten-turn chat in the desktop app, the last reply reused
+1,472 of 1,533 input tokens, began in 0.42 seconds and averaged 25.8
+tokens/s. The two budget questions with thinking set to Low took 4.74
+and 11.18 seconds to show their first text. Available memory fell to
+5.99 GiB and returned to about 22 GiB after unloading. The conversation
+was still present after quitting and relaunching Hancho.
+
+### A conversation longer than 32,768 tokens
+
+A separate test supplied a 33,555-token inventory of 2,472 tickets. The
+initial window was too small. Hancho released the first allocation and
+selected 65,536 tokens, a 512-token physical batch and an 8-bit cache.
+Qwen4 found the three exceptions at tickets 20, 1,236 and 2,453, recalled
+them in order and applied a correction to the middle ticket.
+
+Loading and resizing took 14.3 seconds. First text took another 106.8
+seconds, down from 127.9 seconds in a run with a physical batch of 128.
+The two follow-ups reused 33,583 and 33,659 tokens and began displaying
+text after 0.39 and 0.36 seconds. The lowest estimated available memory
+was 6.14 GiB. A large initial prompt is still expensive.
+
+I also split the same 2,472 tickets across four messages, then asked two
+follow-up questions. The fourth message pushed the chat past 32,768 tokens.
+Reloading and processing all 33,714 input tokens took 104.47 seconds to
+first text. With state transfer, Hancho kept 25,058 of 33,753 input tokens
+and displayed the first text after 34.54 seconds, a 67% shorter wait. These
+times include the resize. The input counts differ slightly because Qwen
+generated different earlier answers. Both runs used standard cache.
+
+The transfer and resize took 0.68 seconds. Estimated available memory stayed
+above 5.94 GiB throughout that run. The next two replies started in 0.40 and
+0.36 seconds. Qwen listed the three exceptions in order and moved ticket
+1,236 from the paper box to the blue box without changing the other two.
+
+### Speculative decoding
+
+This file also contains a multi-token prediction head. I tested it outside
+Hancho with a guarded build of llama.cpp’s [speculative decoding example](https://github.com/ggml-org/llama.cpp/blob/6a72ead8115d17ffe8d37bd32d49cd1135548f96/examples/speculative-simple/speculative-simple.cpp).
+Each pair used the same prompt, seed, standard cache, 32,768-token window
+and sampling settings. The [draft-mtp mode](https://github.com/ggml-org/llama.cpp/blob/6a72ead8115d17ffe8d37bd32d49cd1135548f96/docs/speculative.md)
+proposed one token at a time for the main model to verify.
+
+| Prompt | Ordinary tokens/s | With prediction | Drafts accepted |
+| --- | ---: | ---: | ---: |
+| Repair fair guide | 29.61 | 29.61 | 54% |
+| Python class with tests | 30.37 | 37.09 | 93% |
+| Festival program | 30.23 | 29.70 | 50% |
+
+Rates include prompt evaluation and exclude load. These are single samples
+with different generated text. Prediction used about 565 MiB more peak
+Metal memory. The gain depended on the content, so Hancho keeps ordinary
+decoding and reuses completed replies across turns.
+
+## What fit in memory
+
+The 26.00 GiB file includes a 10.73 GiB per-layer token embedding table.
+[llama.cpp’s Qwen4 loader](https://github.com/ggml-org/llama.cpp/blob/6a72ead8115d17ffe8d37bd32d49cd1135548f96/src/models/qwen4exp.cpp#L235-L236)
+marks this table for lazy access. With memory mapping enabled, the runtime
+reports it separately. Accessed pages can still occupy RAM. The 32,768-token
+standard configuration allocated 14.81 GiB of weights, 863 MiB of cache
+and state, and 562 MiB of compute buffers.
+
+| Window reserved | Cache | Model buffers | Peak Metal allocation | Available before | Lowest available |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 32,768 | Standard | 16.20 GiB | 15.67 GiB | 23.40 GiB | 7.36 GiB |
+| 32,768 | 8-bit, forced | 15.84 GiB | 15.31 GiB | 23.61 GiB | 6.06 GiB |
+| 65,536 | Standard | 16.99 GiB | 16.45 GiB | 23.39 GiB | 6.61 GiB |
+| 98,304 | Standard | 17.78 GiB | 17.23 GiB | 23.48 GiB | 6.03 GiB |
+| 131,072 | Standard | 18.57 GiB | 18.01 GiB | 23.59 GiB | 5.13 GiB |
+| 196,608 | 8-bit, automatic | 17.95 GiB | 17.37 GiB | 23.60 GiB | 5.62 GiB |
+| 262,144 | 8-bit, automatic | 18.92 GiB | 18.33 GiB | 23.55 GiB | 4.80 GiB |
+
+Model buffers and Metal allocations overlap on unified memory. Do not add
+them together. Available memory is a system-wide estimate. It changes with
+other applications, cached files and compression, even within a single chat.
+The largest completed allocation establishes a working point on this machine.
+It does not establish a safe maximum for every workload.
+
+The first two rows used ten-turn chats. The larger windows used separate
+allocation probes against the same shared loader, each followed by three
+short questions. They measure reservation cost, not retrieval accuracy at
+those lengths. Each process unloaded before the next test. A separate test
+watchdog sampled pressure, VM counters and Metal allocation about every
+100 ms. It stopped several preliminary runs when compressed memory grew
+by over 512 MiB, even with normal pressure. No test required raising system
+limits or locking pages. Pressure stayed normal and the system swap-out
+counter did not increase. Existing swap was already in use.
+
+## Runtime policy
+
+- Measure candidates with llama.cpp’s [allocation estimator](https://github.com/ggml-org/llama.cpp/blob/6a72ead8115d17ffe8d37bd32d49cd1135548f96/common/fit.cpp).
+  Use both the host and Metal budgets. On this Mac, Metal reported a
+  recommended working set of 24.96 GiB. [Apple describes it as a performance estimate](https://developer.apple.com/documentation/metal/mtldevice/recommendedmaxworkingsetsize).
+  [The backend](https://github.com/ggml-org/llama.cpp/blob/6a72ead8115d17ffe8d37bd32d49cd1135548f96/ggml/src/ggml-metal/ggml-metal-device.m#L1519-L1525)
+  subtracts the device’s current allocations. Other apps also need system RAM.
+- Estimate available RAM from physical memory less wired, private and
+  compressed pages, adding back purgeable pages. Keep 2 GiB in reserve
+  during fitting and leave at least one quarter of the recommended Metal
+  working set or 4 GiB, whichever is higher. These constraints overlap.
+- Try the full window with standard cache first. Reducing the physical
+  batch from 512 to 128 saved 423 MiB, but time to first text on a
+  2,022-token prompt rose from 5.4 to 7.4 seconds. Use the smaller batch
+  when necessary, then try 8-bit cache. At 32,768 tokens, Q8 saved another
+  370 MiB in cache and state. If necessary, search smaller windows.
+- For a long conversation, use the template’s actual token count plus the
+  output allowance. Try one larger window, up to 262,144 tokens and the
+  model’s own limit. Refuse a fit that would omit part of the prompt.
+- When the live tokens match the new prompt and the file is unchanged,
+  keep the same weights and cache precision if a state transfer fits.
+  Include the previous allocation, the new context and the temporary
+  [llama.cpp sequence state](https://github.com/ggml-org/llama.cpp/blob/6a72ead8115d17ffe8d37bd32d49cd1135548f96/include/llama.h#L900-L920)
+  in that check. Limit the transfer to 768 MiB, allow 3 GiB for the host
+  and use a 128-token physical batch. Free the old context before creating
+  its replacement. Unmap the temporary pages immediately after restoration.
+  If transfer is unavailable, release the model and fit a fresh window
+  for the full history. No partial reply is replayed.
+- Check pressure before starting. On a macOS [warning or critical event](https://developer.apple.com/documentation/dispatch/dispatchsource/memorypressureevent),
+  cancel active work and release the model. A stopped answer remains
+  visible. For an unanswered turn, restore the draft if the composer is
+  still empty. [Activity Monitor’s Memory Pressure graph](https://support.apple.com/guide/activity-monitor/view-memory-usage-actmntr1004/mac)
+  is a better guide than counting free pages alone.

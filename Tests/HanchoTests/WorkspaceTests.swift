@@ -77,19 +77,31 @@ import XCTest
         let first = try XCTUnwrap(workspace.status?.lastUsage)
         XCTAssertEqual(first.cachedInputTokens, 0)
         XCTAssertEqual(first.outputTokens, 1)
+        let timing = try XCTUnwrap(workspace.lastTiming)
+        let firstText = try XCTUnwrap(timing.firstText)
+        XCTAssertGreaterThan(timing.elapsed, 0)
+        XCTAssertGreaterThanOrEqual(firstText, 0)
+        XCTAssertLessThanOrEqual(firstText, timing.elapsed)
         workspace.editDraft("What else?", chat: chat.id)
         workspace.send()
         try await waitForOperation(workspace)
         let second = try XCTUnwrap(workspace.status?.lastUsage)
         XCTAssertGreaterThan(second.inputTokens, first.inputTokens)
-        XCTAssertGreaterThan(second.cachedInputTokens, 0)
-        XCTAssertLessThanOrEqual(second.cachedInputTokens, first.inputTokens)
+        XCTAssertEqual(second.cachedInputTokens, first.inputTokens + first.outputTokens)
+        workspace.editDraft("And again?", chat: chat.id)
+        workspace.send()
+        try await waitForOperation(workspace)
+        let third = try XCTUnwrap(workspace.status?.lastUsage)
+        XCTAssertGreaterThan(third.cachedInputTokens, 0)
+        XCTAssertLessThanOrEqual(third.cachedInputTokens, second.inputTokens)
+        XCTAssertEqual(workspace.history.turns.map(\.response), ["OK", "Again", "Again"])
 
         workspace.setQuantized(true, for: model.path)
         XCTAssertEqual(workspace.status?.memory, standard, "Preferences only apply on the next load")
         workspace.toggle(model.path)
         try await waitForOperation(workspace)
         XCTAssertNil(workspace.status)
+        XCTAssertNil(workspace.lastTiming)
         workspace.toggle(model.path)
         try await waitForOperation(workspace)
         let compact = try XCTUnwrap(workspace.status?.memory)
@@ -97,6 +109,183 @@ import XCTest
         XCTAssertEqual(compact.contextTokens, standard.contextTokens)
         XCTAssertLessThan(compact.contextBytes, standard.contextBytes)
         XCTAssertNil(workspace.status?.lastUsage)
+        await workspace.shutdown()
+    }
+
+    func testAutomaticCacheSelectionOnlyRecordsTheMeasuredFit() async throws {
+        let root = try directory()
+        let workspace = try open(root)
+        let id = try XCTUnwrap(workspace.models.first?.id)
+        // Simulate a tight fit without pressuring the test host.
+        let event = try JSONDecoder().decode(ModelEvent.self, from: Data("""
+            {"type":"loaded","modelMemory":{"weightBytes":10,"contextBytes":2,"computeBytes":3,
+            "mappedBytes":0,"contextTokens":16384,"quantized":true}}
+            """.utf8))
+        workspace.observeLoad(event, model: id)
+        XCTAssertEqual(workspace.status?.memory?.quantized, true)
+        XCTAssertFalse(workspace.quantized(id))
+        await workspace.shutdown()
+
+        let reopened = try open(root)
+        XCTAssertFalse(reopened.quantized(id))
+        XCTAssertEqual(reopened.settings[id]?.quantizedFit, 16_384)
+        XCTAssertNil(reopened.settings[id]?.standardFit)
+        await reopened.shutdown()
+    }
+
+    func testLongPromptRefitsOnceBeforeStreamingAndKeepsTheLargerWindowWarm() async throws {
+        let root = try directory()
+        let model = root.appending(path: "long.gguf")
+        try TinyModel.write(to: model, contextLength: 65_536)
+        let runtime = try NativeRuntime()
+        var request = ModelRequest(operation: .chat, directory: root.path, model: model.path,
+                                   messages: [Message(role: .user, content: String(repeating: "z", count: 31_000))])
+        var windows: [UInt32] = []
+        var output = ""
+        try await runtime.run(request) { event in
+            if event.type == .loaded { windows.append(try XCTUnwrap(event.modelMemory?.contextTokens)) }
+            if event.type == .delta { output += try XCTUnwrap(event.text) }
+        }
+        XCTAssertEqual(windows, [32_768, 65_536])
+        XCTAssertEqual(output, "OK")
+        request.messages?.append(Message(role: .assistant, content: output))
+        request.messages?.append(Message(role: .user, content: "More?"))
+        var cached: UInt64?
+        try await runtime.run(request) { event in
+            XCTAssertNotEqual(event.type, .loading)
+            if event.type == .complete { cached = event.usage?.cachedInputTokens }
+        }
+        XCTAssertGreaterThan(try XCTUnwrap(cached), 31_000)
+        await runtime.shutdown()
+    }
+
+    func testMidChatExpansionReusesOnlyTheSameModelAndExactPrefix() async throws {
+        enum Scenario: CaseIterable { case standard, quantized, edited, replaced }
+        for scenario in Scenario.allCases {
+            let root = try directory()
+            let model = root.appending(path: "grow.gguf")
+            try TinyModel.write(to: model, contextLength: 65_536)
+            let runtime = try NativeRuntime()
+            let quantized = scenario == .quantized
+            var request = ModelRequest(operation: .chat, directory: root.path, model: model.path,
+                                       messages: [Message(role: .user, content: "Hello")], quantized: quantized)
+            var previous: UInt64 = 0
+            try await runtime.run(request) { event in
+                if event.type == .complete {
+                    XCTAssertEqual(event.text, "OK")
+                    let usage = try XCTUnwrap(event.usage)
+                    previous = usage.inputTokens + usage.outputTokens
+                }
+            }
+            XCTAssertGreaterThan(previous, 0)
+            if scenario == .edited {
+                request.messages = [Message(role: .user, content: "A different question")]
+            } else if scenario == .replaced {
+                // Even identical bytes under a new file identity require a fresh load.
+                try Data(contentsOf: model).write(to: model, options: .atomic)
+            }
+            request.messages?.append(Message(role: .assistant, content: "OK"))
+            request.messages?.append(Message(role: .user, content: String(repeating: "z", count: 31_000)))
+            var windows: [UInt32] = []
+            var cached: UInt64?
+            var output = ""
+            try await runtime.run(request) { event in
+                if event.type == .loaded {
+                    let memory = try XCTUnwrap(event.modelMemory)
+                    windows.append(memory.contextTokens)
+                    XCTAssertEqual(memory.quantized, quantized)
+                }
+                if event.type == .delta { output += try XCTUnwrap(event.text) }
+                if event.type == .complete { cached = event.usage?.cachedInputTokens }
+            }
+            XCTAssertEqual(windows, [32_768, 65_536], "\(scenario)")
+            XCTAssertEqual(output, "Again", "\(scenario)")
+            let shouldReuse = scenario == .standard || scenario == .quantized
+            XCTAssertEqual(cached, shouldReuse ? previous : 0, "\(scenario)")
+            await runtime.shutdown()
+        }
+    }
+
+    func testActiveOrUnknownPressureBlocksManualLoadAndChatBeforeStarting() async throws {
+        let levels: [DispatchSource.MemoryPressureEvent?] = [.warning, .critical, nil]
+        for level in levels {
+            let root = try directory()
+            let model = root.appending(path: "paused.gguf")
+            try TinyModel.write(to: model)
+            let workspace = try Workspace(database: root.appending(path: "chat.sqlite"), modelsDirectory: root,
+                                          runtime: NativeRuntime(), readPressure: { level })
+            try firstProject(workspace)
+            let chat = try XCTUnwrap(workspace.history.chat)
+            workspace.openFile(model, for: workspace.modelTarget)
+            try await waitForOperation(workspace)
+            workspace.toggle(model.path)
+            XCTAssertFalse(workspace.busy)
+            XCTAssertNotNil(workspace.storageError)
+            workspace.storageError = nil
+            workspace.editDraft("Hold this question", chat: chat.id)
+            workspace.send()
+            XCTAssertFalse(workspace.busy)
+            XCTAssertNil(workspace.status)
+            XCTAssertNotNil(workspace.currentError)
+            XCTAssertEqual(workspace.history.draft, "Hold this question")
+            XCTAssertTrue(workspace.history.turns.isEmpty)
+            await workspace.shutdown()
+        }
+    }
+
+    func testPressureReleasesIdleAndActiveModelsWithoutChangingPreferencesOrLosingDrafts() async throws {
+        let root = try directory()
+        let model = root.appending(path: "pressure.gguf")
+        try TinyModel.write(to: model)
+        let workspace = try open(root)
+        try firstProject(workspace)
+        let chat = try XCTUnwrap(workspace.history.chat)
+        workspace.openFile(model, for: workspace.modelTarget)
+        try await waitForOperation(workspace)
+        workspace.setQuantized(true, for: model.path)
+        workspace.toggle(model.path)
+        try await waitForOperation(workspace)
+        XCTAssertEqual(workspace.status?.memory?.quantized, true)
+
+        workspace.releaseForMemoryPressure()
+        try await waitForOperation(workspace)
+        XCTAssertNil(workspace.status)
+        XCTAssertNil(workspace.currentError)
+        let draft = "  Please keep this draft.\n"
+        workspace.editDraft(draft, chat: chat.id)
+        workspace.send()
+        XCTAssertNotNil(workspace.reply)
+        workspace.releaseForMemoryPressure()
+        try await waitForOperation(workspace)
+        XCTAssertNil(workspace.status)
+        XCTAssertEqual(workspace.currentError, Workspace.memoryMessage)
+        XCTAssertEqual(workspace.history.draft, draft)
+        XCTAssertTrue(workspace.history.turns.isEmpty)
+        XCTAssertTrue(workspace.quantized(model.path))
+
+        workspace.send()
+        try await waitForOperation(workspace)
+        XCTAssertNil(workspace.currentError)
+        XCTAssertEqual(workspace.history.turns.map(\.response), ["OK"])
+        XCTAssertEqual(workspace.status?.memory?.quantized, true)
+        await workspace.shutdown()
+    }
+
+    func testPromptBeyondTheModelsWindowLeavesTheOriginalDraft() async throws {
+        let root = try directory()
+        let model = root.appending(path: "small.gguf")
+        try TinyModel.write(to: model)
+        let workspace = try open(root)
+        try firstProject(workspace)
+        let chat = try XCTUnwrap(workspace.history.chat)
+        workspace.selectModel(model.path)
+        let oversized = String(repeating: "z", count: 1200)
+        workspace.editDraft(oversized, chat: chat.id)
+        workspace.send()
+        try await waitForOperation(workspace)
+        XCTAssertEqual(workspace.history.draft, oversized)
+        XCTAssertTrue(workspace.history.turns.isEmpty)
+        XCTAssertTrue(workspace.currentError?.contains("context") == true)
         await workspace.shutdown()
     }
 

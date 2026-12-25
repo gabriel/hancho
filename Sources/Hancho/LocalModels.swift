@@ -27,7 +27,6 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
     private var abliterated: Bool?
     private var archived: Bool?
     private var diskBackedBytes: UInt64?
-    private var quantizedThroughGB: Int?
     private var reasoning: [ModelGuidance.Option]?
     private(set) var releaseDate: String?
     private(set) var runtimeVerified: Bool?
@@ -39,7 +38,6 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
         case contextTokens = "context"
         case tests = "capability_tests"
         case diskBackedBytes = "disk_backed_weight_bytes"
-        case quantizedThroughGB = "quantized_kv_cache_recommended_through_gb"
         case reasoning = "reasoning_options"
         case releaseDate = "release_date"
         case runtimeVerified = "runtime_verified"
@@ -68,10 +66,9 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
         LocalModelCapabilities.tags(capabilities, tests: tests, runtimeVerified: runtimeVerified)
     }
 
-    func recommendsQuantizedKVCache(on hardware: LocalModelHardware) -> Bool {
-        guard let quantizedThroughGB else { return false }
-        return hardware.canRun(memoryGB: memoryGB) && hardware.memoryGB <= quantizedThroughGB
-    }
+    // The runtime measures both modes at load. A RAM tier alone cannot tell
+    // whether switching cache precision will help on this Mac.
+    func recommendsQuantizedKVCache(on hardware: LocalModelHardware) -> Bool { false }
 
     var guidance: ModelGuidance {
         let option = reasoning?.first { $0.default != nil }
@@ -98,7 +95,6 @@ struct ModelRequest: Encodable, Sendable {
     var messages: [Message]?
     var effort: ChatReasoningEffort?
     var quantized: Bool?
-    var overcommit: Bool?
     var repository: String?
     var revision: String?
     var file: String?
@@ -107,10 +103,4 @@ struct ModelRequest: Encodable, Sendable {
 struct ChatFailure: LocalizedError {
     let errorDescription: String?
     init(_ message: String) { errorDescription = message }
-}
-
-struct LocalMemoryWarning: LocalizedError {
-    let message: String
-    let canUse8BitKVCache: Bool
-    var errorDescription: String? { message }
 }
