@@ -75,7 +75,13 @@ if [[ "${1:-}" == --distribution ]]; then
   [[ "$config" == Release && "$identity" == "Developer ID Application: "* ]]
   [[ "$HANCHO_CHANNEL" == beta || "$HANCHO_CHANNEL" == release ]]
   options+=(--timestamp)
-  if [[ -n "${HANCHO_SIGNING_KEYCHAIN:-}" ]]; then options+=(--keychain "$HANCHO_SIGNING_KEYCHAIN"); fi
+  # The keychain may have locked again while Xcode was building.
+  if [[ -n "${HANCHO_RELEASE_CREDENTIALS_DIR:-}" ]]; then
+    swift -suppress-warnings "$packages/fritz/scripts/release-keychain.swift" unlock "$HANCHO_RELEASE_CREDENTIALS_DIR"
+    options+=(--keychain "$HANCHO_RELEASE_CREDENTIALS_DIR/signing.keychain-db")
+  elif [[ -n "${HANCHO_SIGNING_KEYCHAIN:-}" ]]; then
+    options+=(--keychain "$HANCHO_SIGNING_KEYCHAIN")
+  fi
   info="$stage/Hancho.app/Contents/Info.plist"
   plutil -replace CFBundleVersion -string "$HANCHO_BUILD_NUMBER" "$info"
   plutil -replace CFBundleShortVersionString -string "$HANCHO_VERSION" "$info"

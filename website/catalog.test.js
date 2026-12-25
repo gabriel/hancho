@@ -1,49 +1,80 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { downloadSize, matchingModels } from "./public/catalog.js";
+import { parseHTML } from "linkedom";
 
-const models = JSON.parse(readFileSync(new URL("./public/models.json", import.meta.url)));
+const root = new URL("./public/", import.meta.url);
+const read = file => readFileSync(new URL(file, root), "utf8");
+const models = JSON.parse(read("models.json"));
+const { document: catalog } = parseHTML(read("catalog.html"));
 
-test("the app exported complete, unique rows ordered by memory and download size", () => {
+test("the website and JSON list the same in-process GGUF models", () => {
   assert.ok(models.length > 0);
-  assert.equal(new Set(models.map(m => m.name)).size, models.length);
-  for (const model of models) {
-    assert.ok(model.name.trim());
-    for (const value of [model.memory, model.tokens, model.bytes]) {
-      assert.ok(Number.isSafeInteger(value) && value > 0);
-    }
+  const rows = [...catalog.querySelectorAll("tbody tr")];
+  assert.equal(rows.length, models.length);
+  const byId = new Map(models.map(model => [model.id, model]));
+  assert.equal(byId.size, models.length);
+  for (const row of rows) {
+    const model = byId.get(row.dataset.modelId);
+    assert.ok(byId.delete(model.id));
+    assert.match(model.file, /\.gguf$/);
+    assert.equal(row.dataset.type, "LLM");
+    assert.equal(row.dataset.creator, model.family);
+    const cells = row.querySelectorAll("td");
+    assert.equal(cells.length, 7);
+    assert.equal(cells[0].dataset.value, model.name);
+    assert.equal(cells[1].dataset.value, model.release_date);
+    assert.equal(Number(cells[2].dataset.value), model.bytes);
+    assert.ok(Number(cells[3].dataset.value) > 0);
+    assert.equal(Number(cells[4].dataset.value), model.tokens);
+    assert.match(cells[6].querySelector("a").href, /^https:\/\/huggingface\.co\//);
+    assert.equal(JSON.parse(row.querySelector(".metadata pre").textContent).sha256, model.sha256);
+    assert.ok(row.querySelector(".guidance"));
   }
   assert.deepEqual(models, [...models].sort((a, b) => a.memory - b.memory || a.bytes - b.bytes));
 });
 
-test("guide filters combine words and the selected memory limit", () => {
-  const rows = [
-    { name: "Chat 2B", memory: 8 },
-    { name: "Chat 12B", memory: 16 },
-    { name: "Other 2B", memory: 8 },
-  ];
-  assert.deepEqual(matchingModels(rows, "   ", ""), rows);
-  assert.deepEqual(matchingModels(rows, "  2b   CHAT ", "8"), [rows[0]]);
-  assert.deepEqual(matchingModels(rows, "chat", "18"), rows.slice(0, 2));
-  assert.deepEqual(matchingModels(rows, "missing", ""), []);
-  assert.deepEqual(matchingModels(rows, "", "4"), []);
+test("the shared catalog keeps sorting, filters, capabilities and accessible controls", () => {
+  assert.deepEqual([...catalog.querySelectorAll("th[data-sort-type] button")].map(b => b.textContent),
+    ["Model", "Released", "Download", "Est. RAM", "Context", "Capabilities", "Source"]);
+  for (const name of ["query", "creator", "memory", "capability", "abliterated"]) {
+    assert.ok(catalog.querySelector(`form [name="${name}"]`));
+  }
+  for (const selector of ['.features button[value="Reasoning"]', '[type="reset"]', '[role="status"]',
+    '.theme [data-theme="dark"]', 'a[href="/models.json"]', 'a[href="https://github.com/gabriel/hancho"]']) {
+    assert.ok(catalog.querySelector(selector), selector);
+  }
+  assert.equal(catalog.querySelector("#remote, [name=provider], [name=hardware], [name=source]"), null);
+  assert.ok(catalog.querySelector('script[src^="/catalog.mjs"]'));
 });
 
-test("download sizes use decimal units for files smaller and larger than 1 GB", () => {
-  assert.equal(downloadSize(396_705_472), "397 MB");
-  assert.equal(downloadSize(1_000_000_000), "1 GB");
-  assert.equal(downloadSize(1_117_320_736), "1.12 GB");
-});
-
-test("every linked static file ships, including full-size native window captures", () => {
-  const root = new URL("./public/", import.meta.url);
-  for (const page of ["index.html", "404.html", "style.css"]) {
-    const source = readFileSync(new URL(page, root), "utf8");
-    const references = source.matchAll(/(?:src=|href=|url\()"\/([^"/][^"]*)"/g);
-    for (const [, file] of references) {
-      if (file === "download/beta") continue; // Dynamically served by the Worker.
-      assert.ok(readFileSync(new URL(file, root)).length > 0, file);
+test("every linked static file ships, including shared assets and window captures", () => {
+  for (const page of ["index.html", "404.html", "style.css", "catalog.html", "hancho-catalog.css"]) {
+    const references = read(page).matchAll(/(?:src=|href=|url\()"\/([^"/][^"]*)"/g);
+    for (const [, ref] of references) {
+      const file = ref.split("?")[0];
+      if (file === "download/beta") continue;
+      assert.ok(readFileSync(new URL(file === "catalog" ? "catalog.html" : file, root)).length > 0, file);
     }
   }
+});
+
+test("both buttons show the size of the actual beta and tolerate a missing download", async t => {
+  const { document } = parseHTML(read("index.html"));
+  assert.ok(document.querySelector('a[href="/catalog"]'));
+  assert.equal(document.querySelectorAll('a[href="/download/beta"]').length, 2);
+  const labels = [...document.querySelectorAll("[data-download-size]")];
+  assert.equal(labels.length, 2);
+  globalThis.document = document;
+  t.after(() => { delete globalThis.document; });
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, {
+    headers: { "Content-Length": "11778333", "Content-Type": "application/x-apple-diskimage" },
+  }));
+  await import("./public/download.js?success");
+  assert.deepEqual(fetch.mock.calls[0].arguments, ["/download/beta", { method: "HEAD", cache: "no-store" }]);
+  assert.deepEqual(labels.map(l => l.textContent), ["11.8 MB", "11.8 MB"]);
+  labels.forEach(l => { l.textContent = ""; });
+  fetch.mock.mockImplementation(async () => new Response(null, { status: 404 }));
+  await import("./public/download.js?missing");
+  assert.deepEqual(labels.map(l => l.textContent), ["", ""]);
 });

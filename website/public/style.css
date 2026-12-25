@@ -102,31 +102,13 @@ fieldset { border: 0; padding: 0; margin-top: 2.3rem; min-width: 0; }
 .tour:has([value="chat"]:checked) .windows a:first-child,
 .tour:has([value="models"]:checked) .windows a:last-child { visibility: hidden; }
 
-/* Model guide */
-.guide { max-width: 63rem; padding-block: var(--space); }
-.guide > p { max-width: 39em; margin-top: 1.2rem; }
-.guide h2 em { white-space: nowrap; }
-.filters { margin-top: 2.6rem; display: flex; align-items: center; gap: 1rem; font-weight: 600; }
-.search { flex: 1; position: relative; margin-right: 1.4rem; }
-.search svg { position: absolute; left: .95rem; top: 50%; transform: translateY(-50%); pointer-events: none; }
-select, input[type="search"] { min-height: 3.15rem; border-radius: .7rem; border: 1px solid #93a19c; background: #fffef9; padding-inline: 1rem; }
-select { min-width: 9rem; padding-right: .6rem; }
-input[type="search"] { width: 100%; min-width: 0; padding-left: 2.75rem; font-weight: 450; }
-input::placeholder { color: #54696b; }
-.result-info { min-height: 3.6rem; display: flex; align-items: center; justify-content: space-between; font-size: .94rem; color: var(--body); }
-#reset, #expand { color: var(--rust); padding-block: .55rem; }
-#reset:hover, #expand:hover { text-decoration: underline; text-underline-offset: .2em; }
-table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-th, td { padding: 1.05rem .9rem; text-align: right; border-bottom: 1px solid var(--line); }
-thead { background: #f2ecd9; }
-thead th { font-size: .93rem; font-weight: 650; padding-block: .72rem; }
-th:first-child { text-align: left; width: 47%; overflow-wrap: anywhere; }
-tbody th { font-weight: 620; }
-th small { display: none; }
-td { color: var(--body); white-space: nowrap; }
-#empty { text-align: center; margin-block: 1rem; }
-#expand { margin-top: .75rem; }
-.note { color: #53686b; font-size: .94rem; max-width: 50em; margin-top: 1.15rem; }
+/* Local inference */
+.benefits { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.5rem 5%; padding-block: var(--space); }
+.benefits h2 { grid-column: 1 / -1; }
+.benefits p { margin-top: 1rem; font-size: 1.06rem; }
+.benefits a { color: var(--rust); }
+.requirements:empty { display: none; }
+span[data-download-size]:not(:empty)::after { content: " · "; }
 
 /* Source and setup */
 .start { background: var(--sky); }
@@ -152,7 +134,6 @@ footer nav { font-size: .94rem; }
   .tour label { padding: 1rem 0 1rem 1rem; }
   fieldset { margin-top: 1.25rem; }
   .start .wrap { grid-template-columns: 42% 52%; gap: 6%; }
-  th, td { padding-inline: .55rem; }
 }
 @media (max-width: 50rem) {
   .wrap { width: 87%; }
@@ -169,15 +150,11 @@ footer nav { font-size: .94rem; }
   .tour .windows { margin-top: 1.75rem; }
   .tour h2 { font-size: 2.65rem; }
   .start .setup { margin-top: 3.5rem; }
-  .filters { flex-wrap: wrap; }
-  .search { margin-right: 0; flex-basis: 100%; }
-  .filters select { flex-grow: 1; }
-  th:first-child { width: auto; }
-  th, td { padding-inline: .45rem; }
+  .benefits { grid-template-columns: 1fr; gap: 2rem; }
   footer { flex-wrap: wrap; gap: 1rem; }
 }
 @media (max-width: 38rem) {
-  header a[href="#start"] { display: none; }
+  header a[href="#start"], header a[href="#app"] { display: none; }
   header nav { gap: 1.1rem; }
   .intro { padding-block: 2.4rem 62vw; }
   .intro p { max-width: 100%; margin-top: 1.1rem; }
@@ -185,15 +162,7 @@ footer nav { font-size: .94rem; }
   .actions a { font-size: .98rem; }
   .button { padding: .87rem 1.2rem; }
   .landscape { width: 150%; }
-  .guide .filters { margin-top: 1.8rem; }
-  .guide p, .start p { font-size: 1rem; }
-  .guide .note { font-size: .88rem; }
-  thead th { white-space: nowrap; }
-  table { font-size: .92rem; }
-  thead th { font-size: .84rem; }
-  td, th { padding: .95rem .4rem; }
-  td:last-child, thead th:last-child { display: none; }
-  th small { display: block; font-size: .75rem; font-weight: 450; color: var(--body); }
+  .benefits p, .start p { font-size: 1rem; }
   footer nav { font-size: .9rem; }
 }
 @media (max-width: 30rem) {
@@ -207,7 +176,7 @@ footer nav { font-size: .94rem; }
   h2, .tour h2 { font-size: 2.35rem; }
 }
 @media (max-width: 23rem) {
-  header a[href="#app"] { display: none; }
+  header a.github { display: none; }
   .actions { gap: .8rem; }
   .actions a { font-size: .84rem; }
   .actions .button { padding-inline: .95rem; }

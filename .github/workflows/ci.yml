@@ -43,10 +43,8 @@ jobs:
           mise setup
           git diff --exit-code -- Hancho.xcodeproj Resources/Info.plist Cargo.lock
       - run: mise check
-      - name: Check the site's catalog against the pinned app library
-        run: |
-          mise site-catalog
-          git diff --exit-code -- website/public/models.json
+      - name: Check the release workflow without credentials
+        run: scripts/with-build.sh python3 -B -m unittest discover -s scripts
       - uses: actions/setup-node@v5
         with:
           node-version: 24.22.2
@@ -54,6 +52,7 @@ jobs:
         working-directory: website
         run: |
           npm ci --ignore-scripts --no-fund --no-audit
+          npm test
           npm run build
       - name: Stage and inspect Hancho
         run: |
