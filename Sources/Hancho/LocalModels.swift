@@ -25,6 +25,7 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
     private var capabilities: [String]?
     private var tests: [String: Bool]?
     private var abliterated: Bool?
+    private var archived: Bool?
     private var diskBackedBytes: UInt64?
     private var quantizedThroughGB: Int?
     private var reasoning: [ModelGuidance.Option]?
@@ -33,7 +34,7 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
     private(set) var kvCacheEstimate: KVCacheEstimate?
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, file, size, family, repository, description, capabilities, abliterated
+        case id, name, file, size, family, repository, description, capabilities, abliterated, archived
         case memoryGB = "memory_gb"
         case contextTokens = "context"
         case tests = "capability_tests"
@@ -58,6 +59,7 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
 
     var isFile: Bool { id.hasPrefix("/") }
     var requiresMetal: Bool { true }
+    var isArchived: Bool { archived == true }
     var isAbliterated: Bool { abliterated == true }
     var residentWeightBytes: UInt64 { size - min(size, diskBackedBytes ?? 0) }
     var downloadSource: String? { repository == nil ? nil : "Hugging Face" }

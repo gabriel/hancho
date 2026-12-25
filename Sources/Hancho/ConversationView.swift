@@ -32,7 +32,7 @@ struct ConversationView: View {
                 placeholder: workspace.history.turns.isEmpty ? "Ask Hancho anything" : "Ask for follow-up changes",
                 canSend: workspace.canSend, isResponding: isResponding, isFocused: $focused,
                 background: FritzWindowStyle.chatInputBackground, cornerRadius: FritzWindowStyle.cornerRadius,
-                send: { workspace.send() }, stop: workspace.stop
+                inputFont: .system(size: 16), send: { workspace.send() }, stop: workspace.stop
             ) {
                 HStack(spacing: 6) {
                     if let id = chat.model, workspace.installed.contains(id) {

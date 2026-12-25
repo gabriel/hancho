@@ -52,7 +52,7 @@ for (const button of local.querySelectorAll(".features button")) {
   if (!capabilities.has(button.getAttribute("value"))) button.remove();
 }
 local.querySelector('select[name="hardware"]').closest("label").remove();
-for (const group of local.querySelectorAll(".pills:not(.features)")) group.remove();
+for (const input of local.querySelectorAll('[name="source"], [name="type"]')) input.closest(".pills").remove();
 document.querySelector("#remote").remove();
 document.querySelector('.catalog-nav a[href="#remote"]').remove();
 document.querySelector('.catalog-nav a[href="#local"] span').textContent = models.length;

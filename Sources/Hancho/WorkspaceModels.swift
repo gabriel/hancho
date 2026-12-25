@@ -1,4 +1,5 @@
 import Foundation
+import FritzChatCore
 import FritzChatUI
 
 extension Workspace {
@@ -23,6 +24,10 @@ extension Workspace {
     }
 
     var models: [LocalModel] { files + runtime.catalog }
+    var pickerModels: [LocalModel] {
+        models.filter { !$0.belongsInArchive(installed: installed.contains($0.id)) }
+    }
+
     var selectedModel: LocalModel? { models.first { $0.id == history.chat?.model } }
 
     func modelName(_ id: String) -> String {

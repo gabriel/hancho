@@ -19,6 +19,7 @@ test("the website and JSON list the same in-process GGUF models", () => {
     assert.ok(byId.delete(model.id));
     assert.match(model.file, /\.gguf$/);
     assert.equal(row.dataset.type, "LLM");
+    assert.equal(row.hasAttribute("data-archived"), model.archived === true);
     assert.equal(row.dataset.creator, model.family);
     const cells = row.querySelectorAll("td");
     assert.equal(cells.length, 7);
@@ -37,7 +38,7 @@ test("the website and JSON list the same in-process GGUF models", () => {
 test("the shared catalog keeps sorting, filters, capabilities and accessible controls", () => {
   assert.deepEqual([...catalog.querySelectorAll("th[data-sort-type] button")].map(b => b.textContent),
     ["Model", "Released", "Download", "Est. RAM", "Context", "Capabilities", "Source"]);
-  for (const name of ["query", "creator", "memory", "capability", "abliterated"]) {
+  for (const name of ["query", "creator", "memory", "capability", "abliterated", "archive"]) {
     assert.ok(catalog.querySelector(`form [name="${name}"]`));
   }
   for (const selector of ['.features button[value="Reasoning"]', '[type="reset"]', '[role="status"]',
