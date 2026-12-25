@@ -14,13 +14,6 @@ final class Workspace {
         var text = ""
     }
 
-    struct MemoryRetry {
-        let warning: LocalMemoryWarning
-        let model: String
-        let chat: Int64?
-        let draft: String?
-    }
-
     let db: ChatDatabase
     let runtime: NativeRuntime
     let modelsDirectory: URL
@@ -39,7 +32,7 @@ final class Workspace {
     var recentIDs: [String]
     var settings: [String: ModelSettings]
     var status: LocalModelStatus?
-    var memoryRetry: MemoryRetry?
+    var lastTiming: ReplyTiming?
     var transferID: String?
     var transfers: [String: LocalModelInstallState] = [:]
     var modelError: String?
@@ -49,11 +42,17 @@ final class Workspace {
     var lookupTask: Task<HuggingFaceRepository, Error>?
     var unloadWhenIdle = false
     private var shuttingDown = false
+    private let readPressure: () -> DispatchSource.MemoryPressureEvent?
+    @ObservationIgnored private var memoryMonitor: (any DispatchSourceMemoryPressure)?
+    private(set) var interruptedForMemory = false
+    static let memoryMessage = "There isn’t enough memory for local chat right now. Close other apps or try again later."
 
-    init(database: URL, modelsDirectory: URL, runtime: NativeRuntime) throws {
+    init(database: URL, modelsDirectory: URL, runtime: NativeRuntime,
+         readPressure: @escaping () -> DispatchSource.MemoryPressureEvent? = Workspace.systemPressure) throws {
         let db = try ChatDatabase(url: database)
         self.db = db
         self.runtime = runtime
+        self.readPressure = readPressure
         self.modelsDirectory = modelsDirectory
         history = try db.history()
         files = try db.localFiles().map(LocalModel.init(file:))
@@ -61,6 +60,11 @@ final class Workspace {
         recentIDs = try db.recentModels()
         refreshModels()
         if history.projects.isEmpty { newProject() }
+
+        let monitor = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        monitor.setEventHandler { [weak self] in self?.releaseForMemoryPressure() }
+        monitor.activate()
+        memoryMonitor = monitor
     }
 
     var busy: Bool { task != nil || lookupTask != nil || shuttingDown }
@@ -180,8 +184,13 @@ final class Workspace {
         change { try db.saveEffort(value, chat: chat.id) }
     }
 
-    func send(overcommit: Bool = false) {
+    func send() {
         guard canSend, let project = history.project, let chat = history.chat, let model = chat.model else { return }
+        if let reason = inferenceBlocker {
+            failures[chat.id] = reason
+            releaseForMemoryPressure()
+            return
+        }
         let draft = history.draft
         let prompt = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let messages = history.turns.flatMap(\.messages) + [Message(role: .user, content: prompt)]
@@ -190,7 +199,7 @@ final class Workspace {
         failures[chat.id] = nil
         reply = Reply(project: project.id, chat: chat.id, turn: turn.id, title: history.chat?.title ?? chat.title)
         let request = ModelRequest(operation: .chat, directory: modelsDirectory.path, model: model, messages: messages,
-                                   effort: chat.effort, quantized: quantized(model), overcommit: overcommit)
+                                   effort: chat.effort, quantized: quantized(model))
         task = Task { await generate(request, model: model, draft: draft) }
     }
 
@@ -214,6 +223,7 @@ final class Workspace {
                     guard let text = event.text, !text.isEmpty else { throw ChatFailure("The response was empty.") }
                     reply?.text = text
                     status?.lastUsage = event.usage
+                    lastTiming = event.timing
                     outcome = event.truncated == true ? .truncated : .complete
                 default: throw ChatFailure("Unexpected event from the local model.")
                 }
@@ -221,14 +231,12 @@ final class Workspace {
             guard let outcome else { throw ChatFailure("The local model stopped before completing its response.") }
             finish(draft: draft, outcome: outcome)
         } catch {
-            let chat = reply?.chat
-            if Task.isCancelled {
+            if interruptedForMemory {
+                finish(draft: draft, outcome: .failed, error: Self.memoryMessage)
+            } else if Task.isCancelled {
                 finish(draft: draft, outcome: .stopped)
             } else {
                 finish(draft: draft, outcome: .failed, error: error.localizedDescription)
-                if let warning = error as? LocalMemoryWarning, chat == history.chat?.id, history.draft == draft {
-                    memoryRetry = MemoryRetry(warning: warning, model: model, chat: chat, draft: draft)
-                }
             }
         }
     }
@@ -249,8 +257,38 @@ final class Workspace {
 
     func stop() { task?.cancel() }
 
+    // A new dispatch source may not have seen an already-active warning.
+    // Check current pressure before either a manual load or a warm follow-up.
+    var inferenceBlocker: String? {
+        guard let level = readPressure() else { return "Hancho couldn’t check memory pressure on this Mac. Try again." }
+        return level == .normal ? nil : Self.memoryMessage
+    }
+
+    private nonisolated static func systemPressure() -> DispatchSource.MemoryPressureEvent? {
+        var level: UInt32 = 0
+        var size = MemoryLayout.size(ofValue: level)
+        guard sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &size, nil, 0) == 0,
+              size == MemoryLayout.size(ofValue: level) else { return nil }
+        return DispatchSource.MemoryPressureEvent(rawValue: UInt(level))
+    }
+
+    func releaseForMemoryPressure() {
+        guard !shuttingDown, status?.phase != .stopping else { return }
+        let starting = task != nil && transferID == nil
+        guard status != nil || starting else { return }
+        guard busy else { unload(); return }
+        // Unload on the serial runtime queue as soon as the worker unwinds.
+        // A cancelled download can resume from its partial file.
+        interruptedForMemory = true
+        unloadWhenIdle = true
+        status?.phase = .stopping
+        task?.cancel()
+        lookupTask?.cancel()
+    }
+
     func endOperation() {
         task = nil
+        interruptedForMemory = false
         if status?.phase == .running { status?.phase = .loaded }
         if status?.phase == .starting {
             if Task.isCancelled { unloadWhenIdle = true } else { status = nil }
@@ -263,6 +301,7 @@ final class Workspace {
 
     func shutdown() async {
         shuttingDown = true
+        memoryMonitor?.cancel()
         lookupTask?.cancel()
         task?.cancel()
         await task?.value

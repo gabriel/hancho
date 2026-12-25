@@ -85,7 +85,10 @@ extension Workspace {
             return result
         }
         lookupTask = search
-        defer { lookupTask = nil }
+        defer {
+            lookupTask = nil
+            if unloadWhenIdle { endOperation() }
+        }
         return try await withTaskCancellationHandler { try await search.value } onCancel: { search.cancel() }
     }
 
@@ -147,7 +150,9 @@ extension Workspace {
                 if let imported, request.operation == .inspect { use(LocalModel(file: imported), for: target) }
             } catch {
                 transfers[id] = nil
-                if !Task.isCancelled {
+                if interruptedForMemory {
+                    transfers[id] = .failed(Self.memoryMessage)
+                } else if !Task.isCancelled {
                     if request.operation == .inspect { modelError = error.localizedDescription }
                     else { transfers[id] = .failed(error.localizedDescription) }
                 }
@@ -157,6 +162,7 @@ extension Workspace {
 
     func observeLoad(_ event: ModelEvent, model: String) {
         if event.type == .loading {
+            lastTiming = nil
             status = LocalModelStatus(id: model, name: modelName(model), phase: .starting, loadProgress: event.fraction)
             return
         }
@@ -167,6 +173,8 @@ extension Workspace {
         status = loaded
         if let memory = event.modelMemory {
             var current = settings[model] ?? ModelSettings()
+            let lastFit = memory.quantized ? current.quantizedFit : current.standardFit
+            guard lastFit != memory.contextTokens else { return }
             if memory.quantized { current.quantizedFit = memory.contextTokens }
             else { current.standardFit = memory.contextTokens }
             saveSettings(current, for: model)
@@ -191,32 +199,26 @@ extension Workspace {
         }
     }
 
-    private func load(_ id: String, overcommit: Bool = false) {
+    private func load(_ id: String) {
         guard !busy else { return }
+        if let reason = inferenceBlocker {
+            storageError = reason
+            releaseForMemoryPressure()
+            return
+        }
         let request = ModelRequest(operation: .load, directory: modelsDirectory.path, model: id,
-                                   quantized: quantized(id), overcommit: overcommit)
+                                   quantized: quantized(id))
         task = Task {
             defer { endOperation() }
             do {
                 try await runtime.run(request) { event in
                     observeLoad(event, model: id)
                 }
-            } catch let warning as LocalMemoryWarning {
-                memoryRetry = MemoryRetry(warning: warning, model: id, chat: nil, draft: nil)
             } catch {
-                if !Task.isCancelled { storageError = error.localizedDescription }
+                if interruptedForMemory { storageError = Self.memoryMessage }
+                else if !Task.isCancelled { storageError = error.localizedDescription }
             }
         }
-    }
-
-    func retry(_ retry: MemoryRetry, use8Bit: Bool) {
-        guard !busy else { return }
-        if let chat = retry.chat {
-            guard chat == history.chat?.id, retry.draft == history.draft, retry.model == history.chat?.model else { return }
-        }
-        if use8Bit { setQuantized(true, for: retry.model) }
-        if retry.chat != nil { send(overcommit: !use8Bit) }
-        else { load(retry.model, overcommit: !use8Bit) }
     }
 
     func unload() {
@@ -225,7 +227,10 @@ extension Workspace {
         task = Task {
             defer { endOperation() }
             do {
-                try await runtime.run(ModelRequest(operation: .unload)) { _ in status = nil }
+                try await runtime.run(ModelRequest(operation: .unload)) { _ in
+                    status = nil
+                    lastTiming = nil
+                }
             } catch {
                 status?.phase = .loaded
                 if !Task.isCancelled { storageError = error.localizedDescription }

@@ -42,7 +42,22 @@ Open **Model Status** in the toolbar to see free system memory and the loaded
 model’s weights, KV cache and state, and compute buffers. The total reflects
 buffer sizes at load time. Weights read on demand from disk appear separately.
 After a reply, check how much of the context window the last call used and how
-many prompt tokens it reused.
+many prompt tokens it reused. Select the loaded model to see the cache mode,
+time to first visible text and output tokens per second. Both timings include
+prompt processing and reasoning and exclude model loading.
+
+Hancho measures available system and Metal memory before loading. It starts
+with up to 32,768 tokens and can fit a larger window for a long conversation,
+up to the model’s limit or 262,144 tokens, whichever is lower. A larger window
+requires reloading the model. Hancho can reduce the working batch or select
+an 8-bit KV cache automatically. Turning on **8-bit Chat KV Cache** in model
+setup requests it on every load. Automatic choices leave that preference alone.
+
+If even the minimum window cannot fit, shorten the message, close other apps
+or choose a smaller model. If macOS signals memory pressure, Hancho stops
+inference and unloads the model. An unanswered prompt returns to the composer
+unless you’ve already started a new draft. See [local inference measurements](docs/local-inference.md)
+for the memory budgets and Qwen4 results.
 
 Chat runs locally. Explicit model searches on Hugging Face, imports and downloads
 require a network connection. Replies cannot automatically load image attachments.
@@ -92,7 +107,7 @@ A sibling checkout is unnecessary.
 | `swift-settings-ui` | Native macOS Settings form and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/06728e72635e9e739beb4a492ffa49c76a100990/docs/libraries.md).
+Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/8b3fc531ed22e7f06716363c4c71f96ddcad6d2c/docs/libraries.md).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 

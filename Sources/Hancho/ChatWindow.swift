@@ -39,10 +39,6 @@ struct ChatWindow: View {
         .alert("Hancho", isPresented: Binding(
             get: { workspace.storageError != nil }, set: { if !$0 { workspace.storageError = nil } }
         )) { Button("OK") {} } message: { Text(workspace.storageError ?? "") }
-        .localModelMemoryWarning(
-            $workspace.memoryRetry, message: \.warning.message, canUse8BitKVCache: \.warning.canUse8BitKVCache,
-            retry: workspace.retry
-        )
     }
 
     private var detail: some View {

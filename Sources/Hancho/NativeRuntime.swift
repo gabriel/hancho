@@ -31,9 +31,6 @@ final class NativeRuntime: @unchecked Sendable {
             do {
                 let event = try JSONDecoder().decode(ModelEvent.self, from: data)
                 if event.type == .error {
-                    if let canUse8Bit = event.canUse8BitKVCache, let message = event.message {
-                        throw LocalMemoryWarning(message: message, canUse8BitKVCache: canUse8Bit)
-                    }
                     throw ChatFailure(event.message ?? "Local inference failed.")
                 }
                 continuation.yield(event)

@@ -1,12 +1,13 @@
 import Foundation
 
 /// A one-layer GGUF v3 fixture for the real Swift → Rust → llama.cpp path.
-/// The template emits a different final cue for a follow-up. Zero attention
+/// Replaying the first answer preserves cue A. Later replies use cue B
+/// but replay with A, exercising the checkpoint fallback. Zero attention
 /// and feed-forward weights leave the last embedding untouched. The output
 /// projection maps the two cues to “OK” / “Again”, then maps either to EOS.
 enum TinyModel {
-    static func write(to url: URL) throws {
-        let template = #"{% for m in messages %}{{ m.role + ': ' + m.content + '\n' }}{% endfor %}{% if add_generation_prompt %}{{ 'assistant: ' }}{% if messages|length > 1 %}B{% else %}A{% endif %}{% endif %}"#
+    static func write(to url: URL, contextLength: Int = 1024) throws {
+        let template = #"{% for m in messages %}{{ m.role + ': ' }}{% if m.role == 'assistant' %}A{% endif %}{{ m.content + '\n' }}{% endfor %}{% if add_generation_prompt %}{{ 'assistant: ' }}{% if messages|length > 1 %}B{% else %}A{% endif %}{% endif %}"#
         let tokens = ["<unk>", "<s>", "</s>", "OK", "Again", "A", "B"] + (0...255).map {
             String(format: "<0x%02X>", $0)
         }
@@ -22,7 +23,7 @@ enum TinyModel {
             key(keyName, 8)
             metadata.string(value)
         }
-        for (name, value) in [("context_length", 1024), ("embedding_length", 64), ("block_count", 1),
+        for (name, value) in [("context_length", contextLength), ("embedding_length", 64), ("block_count", 1),
                               ("attention.head_count", 1), ("feed_forward_length", 128)] {
             key("llama." + name, 4)
             metadata.integer(UInt32(value))

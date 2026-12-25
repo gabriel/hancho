@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use fritz_gguf::{
     catalog::{CHAT_MODELS, chat_model},
     hugging_face, literal_text,
-    native::{LocalMemoryWarning, Model, gguf_metadata},
+    native::{ContextFit, ContextOverflow, LocalMemoryWarning, Model, gguf_metadata},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -12,8 +12,8 @@ use std::{
     ffi::{c_char, c_void},
     path::{Path, PathBuf},
     slice,
-    sync::Arc,
-    time::Duration,
+    sync::{Arc, OnceLock},
+    time::{Duration, Instant},
 };
 
 #[derive(Deserialize)]
@@ -40,8 +40,6 @@ enum Request {
         model: String,
         #[serde(default)]
         quantized: bool,
-        #[serde(default)]
-        overcommit: bool,
     },
     Unload {},
     Chat {
@@ -51,8 +49,6 @@ enum Request {
         effort: Option<String>,
         #[serde(default)]
         quantized: bool,
-        #[serde(default)]
-        overcommit: bool,
     },
 }
 
@@ -73,7 +69,85 @@ enum Role {
 struct Loaded {
     path: PathBuf,
     model: Arc<Model>,
-    quantized: bool,
+    model_limit: usize,
+    // Compare the user's preference, not the cache selected by the fitter.
+    // A model automatically running Q8 should stay warm on the next turn.
+    force_quantized: bool,
+}
+
+impl Loaded {
+    async fn reply(
+        &self,
+        settings: &Value,
+        messages: &[Message],
+        emit: &(impl Fn(Value) + Sync),
+    ) -> Result<()> {
+        let mut request = settings.clone();
+        request["messages"] = json!(messages);
+        request["limit"] = json!((self.model.context_size / 2).clamp(1, 2048));
+        request["reuse_prompt"] = json!(true);
+        emit(json!({"type":"generating"}));
+        let start = Instant::now();
+        let first_text = OnceLock::new();
+        let result = self
+            .model
+            .chat(request, &|event| {
+                if event["type"] == "delta" {
+                    first_text.get_or_init(|| start.elapsed());
+                }
+                emit(event);
+            })
+            .await?;
+        let content = result["content"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .context("The model returned no text. Try a shorter question or another model.")?;
+        emit(json!({
+            "type":"complete", "text":content, "truncated":result["truncated"],
+            "timing":{
+                "elapsed":start.elapsed().as_secs_f64(),
+                "firstText":first_text.get().map(Duration::as_secs_f64)
+            },
+            "usage":{
+                "inputTokens":result["input_tokens"],
+                "cachedInputTokens":result["cached_input_tokens"],
+                "outputTokens":result["output_tokens"]
+            }
+        }));
+        Ok(())
+    }
+}
+
+// Don't reserve a huge KV cache for short chats. Grow only on a measured
+// overflow, leaving room for follow-ups and respecting the model's own limit.
+const INITIAL_CONTEXT: usize = 32_768;
+const MAX_CONTEXT: usize = 262_144;
+const CONTEXT_ERROR: &str =
+    "This conversation exceeds the available context. Shorten your message or start a new chat.";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Window {
+    target: usize,
+    minimum: usize,
+}
+
+impl Window {
+    fn initial(model_limit: usize) -> Self {
+        let target = INITIAL_CONTEXT.min(model_limit);
+        Self {
+            target,
+            minimum: target.min(4096),
+        }
+    }
+
+    fn expanded(required: usize, model_limit: usize) -> Result<Self> {
+        let maximum = MAX_CONTEXT.min(model_limit);
+        ensure!(required > 0 && required <= maximum, CONTEXT_ERROR);
+        Ok(Self {
+            target: required.next_power_of_two().min(maximum),
+            minimum: required,
+        })
+    }
 }
 
 #[derive(Default)]
@@ -102,7 +176,7 @@ impl Session {
         directory: &Path,
         id: &str,
         quantized: bool,
-        overcommit: bool,
+        expansion: Option<Window>,
         emit: &impl Fn(Value),
     ) -> Result<&Loaded> {
         ensure!(
@@ -117,36 +191,39 @@ impl Session {
             (directory.join(&pin.file), Some(pin))
         };
         validate_file(&path)?;
-        if self
-            .loaded
-            .as_ref()
-            .is_none_or(|loaded| loaded.path != path || loaded.quantized != quantized)
+        if expansion.is_some()
+            || self
+                .loaded
+                .as_ref()
+                .is_none_or(|loaded| loaded.path != path || loaded.force_quantized != quantized)
         {
             // Release the old Metal allocation before sizing or loading the new one.
             self.loaded = None;
             emit(json!({"type":"loading","fraction":0}));
-            let (architecture, context) = if let Some(pin) = pin {
+            let (architecture, model_limit) = if let Some(pin) = pin {
                 (pin.architecture.clone(), pin.context)
             } else {
                 let (architecture, context) = gguf_metadata(&path).await?;
                 (architecture, context as usize)
             };
-            let context = context.min(32_768);
+            let window = expansion.unwrap_or_else(|| Window::initial(model_limit));
+            ensure!(window.target <= model_limit, CONTEXT_ERROR);
             let model = Model::load_with_context_fit(
                 &path,
-                context,
-                context.min(4096),
-                true,
+                window.target,
+                window.minimum,
+                ContextFit::Adaptive,
                 Some(&architecture),
                 quantized,
-                overcommit,
+                false,
                 |fraction| emit(json!({"type":"loading","fraction":fraction})),
             )
             .await?;
             self.loaded = Some(Loaded {
                 path,
                 model,
-                quantized,
+                model_limit,
+                force_quantized: quantized,
             });
         }
         let loaded = self.loaded.as_ref().unwrap();
@@ -199,10 +276,8 @@ impl Session {
                 directory,
                 model,
                 quantized,
-                overcommit,
             } => {
-                self.load(&directory, &model, quantized, overcommit, emit)
-                    .await?;
+                self.load(&directory, &model, quantized, None, emit).await?;
             }
             Request::Unload {} => {
                 self.loaded = None;
@@ -214,7 +289,6 @@ impl Session {
                 mut messages,
                 effort,
                 quantized,
-                overcommit,
             } => {
                 ensure!(
                     messages.len() % 2 == 1
@@ -232,7 +306,7 @@ impl Session {
                 for message in &mut messages {
                     message.content = literal_text(&message.content);
                 }
-                let mut settings = if Path::new(&model).is_absolute() {
+                let settings = if Path::new(&model).is_absolute() {
                     ensure!(
                         effort.is_none(),
                         "This GGUF has no configured thinking levels."
@@ -241,32 +315,21 @@ impl Session {
                 } else {
                     chat_model(&model)?.thinking(effort.as_deref())?
                 };
-                let loaded = self
-                    .load(&directory, &model, quantized, overcommit, emit)
+                let loaded = self.load(&directory, &model, quantized, None, emit).await?;
+                let error = match loaded.reply(&settings, &messages, emit).await {
+                    Ok(()) => return Ok(()),
+                    Err(error) => error,
+                };
+                // Only a measured overflow is guaranteed to precede any output.
+                // Retry once, without truncating history or changing models.
+                let Some(overflow) = error.downcast_ref::<ContextOverflow>() else {
+                    return Err(error);
+                };
+                let window = Window::expanded(overflow.required_tokens, loaded.model_limit)?;
+                self.load(&directory, &model, quantized, Some(window), emit)
+                    .await?
+                    .reply(&settings, &messages, emit)
                     .await?;
-                emit(json!({"type":"generating"}));
-                settings["messages"] = json!(messages);
-                settings["limit"] = json!((loaded.model.context_size / 2).clamp(1, 2048));
-                settings["reuse_prompt"] = json!(true);
-                let result = loaded.model.chat(settings, emit).await.map_err(|error| {
-                    if error.to_string().contains("exceed the model context") {
-                        anyhow::anyhow!("This conversation exceeds the model’s context. Shorten your message or start a new chat.")
-                    } else { error }
-                })?;
-                let content = result["content"]
-                    .as_str()
-                    .filter(|s| !s.trim().is_empty())
-                    .context(
-                        "The model returned no text. Try a shorter question or another model.",
-                    )?;
-                emit(json!({
-                    "type":"complete", "text":content, "truncated":result["truncated"],
-                    "usage":{
-                        "inputTokens":result["input_tokens"],
-                        "cachedInputTokens":result["cached_input_tokens"],
-                        "outputTokens":result["output_tokens"]
-                    }
-                }));
             }
         }
         Ok(())
@@ -353,11 +416,12 @@ pub unsafe extern "C" fn hancho_request(
         })
     })();
     if let Err(error) = result {
-        let warning = error
-            .downcast_ref::<LocalMemoryWarning>()
-            .map(|w| w.can_use_8_bit_kv_cache);
-        callbacks
-            .send(json!({"type":"error","message":error.to_string(),"canUse8BitKVCache":warning}));
+        let message = if error.is::<LocalMemoryWarning>() {
+            "This model needs more memory than is available. Close other apps or choose a smaller model.".to_owned()
+        } else {
+            error.to_string()
+        };
+        callbacks.send(json!({"type":"error","message":message}));
     }
 }
 
@@ -366,13 +430,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn context_growth_respects_the_prompt_model_and_runtime_limits() {
+        let small = Window::initial(1024);
+        assert_eq!((small.minimum, small.target), (1024, 1024));
+        let initial = Window::initial(1_048_576);
+        assert_eq!((initial.minimum, initial.target), (4096, 32_768));
+        let larger = Window::expanded(35_001, 1_048_576).unwrap();
+        assert_eq!((larger.minimum, larger.target), (35_001, 65_536));
+        assert_eq!(Window::expanded(35_001, 48_000).unwrap().target, 48_000);
+        assert!(Window::expanded(1025, 1024).is_err());
+        assert!(Window::expanded(MAX_CONTEXT + 1, 1_048_576).is_err());
+    }
+
+    #[test]
     fn requests_allow_plain_dialogue_only() {
         let chat = json!({
             "operation": "chat", "directory": "/models", "model": "/models/chat.gguf",
             "messages": [{"role":"user", "content":"Hello"}]
         });
         serde_json::from_value::<Request>(chat.clone()).unwrap();
-        for key in ["tools", "endpoint", "provider", "orchestration"] {
+        for key in [
+            "tools",
+            "endpoint",
+            "provider",
+            "orchestration",
+            "overcommit",
+        ] {
             let mut extra = chat.clone();
             extra[key] = json!(true);
             assert!(serde_json::from_value::<Request>(extra).is_err());
@@ -382,6 +465,16 @@ mod tests {
             extra["messages"][0]["role"] = json!(role);
             assert!(serde_json::from_value::<Request>(extra).is_err());
         }
+    }
+
+    #[test]
+    fn loading_cannot_bypass_the_memory_budget() {
+        let mut load = json!({
+            "operation": "load", "directory": "/models", "model": "/models/chat.gguf"
+        });
+        serde_json::from_value::<Request>(load.clone()).unwrap();
+        load["overcommit"] = json!(true);
+        assert!(serde_json::from_value::<Request>(load).is_err());
     }
 
     #[tokio::test]
@@ -403,7 +496,6 @@ mod tests {
                 model: id.into(),
                 effort: None,
                 quantized: false,
-                overcommit: false,
                 messages: vec![Message {
                     role: Role::User,
                     content: "Hi".into(),

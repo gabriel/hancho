@@ -16,7 +16,7 @@ struct ModelEvent: Decodable, Sendable {
     var status: String?
     var modelMemory: LocalModelMemory?
     var usage: LocalModelUsage?
-    var canUse8BitKVCache: Bool?
+    var timing: ReplyTiming?
     var repository: HuggingFaceRepository?
     var file: LocalFile?
 
@@ -24,4 +24,10 @@ struct ModelEvent: Decodable, Sendable {
         guard status == "downloading", let downloaded, let total else { return .checking }
         return .downloading(downloaded: downloaded, total: total, bytesPerSecond: bytesPerSecond)
     }
+}
+
+/// Monotonic native timings, starting just before prompt processing.
+struct ReplyTiming: Decodable, Sendable {
+    let elapsed: Double
+    let firstText: Double?
 }

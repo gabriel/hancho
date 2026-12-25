@@ -88,7 +88,8 @@ struct LocalModelsView: View {
                 searchTerms: [model.file, model.family], descriptor: model,
                 status: state.downloadStatus ?? status?.title ?? (state == .installed ? "Downloaded" : "Not Downloaded"),
                 isRunning: status?.phase == .running || status?.phase == .loaded, installed: state == .installed,
-                cache: .init(quantized: cached.quantized, standardFit: cached.standardFit, quantizedFit: cached.quantizedFit)
+                cache: .init(quantized: status?.memory?.quantized ?? cached.quantized,
+                             standardFit: cached.standardFit, quantizedFit: cached.quantizedFit)
             )
         }
     }
@@ -143,6 +144,28 @@ struct ModelStatusView: View {
             name: model.name, source: metadata?.downloadSource, status: active?.title ?? "Stopped",
             installedURL: metadata?.url(in: workspace.modelsDirectory), isActive: active != nil,
             canToggle: workspace.canToggle(model.id), toggle: { workspace.toggle(model.id) }
-        )
+        ) {
+            if let memory = active?.memory {
+                GridRow {
+                    Text("KV cache").foregroundStyle(.secondary)
+                    Text(memory.quantized ? "8-bit" : "Standard")
+                }
+            }
+            if let timing = workspace.lastTiming, let usage = active?.lastUsage, timing.elapsed > 0 {
+                if let first = timing.firstText {
+                    GridRow {
+                        Text("First text").foregroundStyle(.secondary)
+                        Text("\(first, format: .number.precision(.fractionLength(2))) s")
+                            .help("Time to the first visible text, including prompt processing and reasoning.")
+                    }
+                }
+                GridRow {
+                    Text("Last reply").foregroundStyle(.secondary)
+                    let rate = Double(usage.outputTokens) / timing.elapsed
+                    Text("\(rate, format: .number.precision(.fractionLength(1))) tokens/s")
+                        .help("Output tokens per second including prompt processing and reasoning. Excludes model loading.")
+                }
+            }
+        }
     }
 }

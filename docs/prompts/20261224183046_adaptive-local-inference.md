@@ -1,0 +1,19 @@
+# Adaptive local inference on Apple silicon
+
+## User request
+
+> Run Qwen4 35B locally on this computer with Hancho and start a chat with follow ups and use it a bunch.
+>
+> Figure out how to run this model in a way that is fast and able with the available memory.
+>
+> Don't show low memory warning to use 8-bit cache, just be really smart about it.
+>
+> Can we fill up memory to try to get a picture of how much memory is ACTUALLY available if we started using it more.
+>
+> Never allow memory pressure to get past an amount that makes the computer unstable.
+>
+> Come up with fixes and enhancements to make running local models better on this computer. Investiage and research our use of llama.cpp and Metal and make sure we are doing the right things. If you need to start with a smaller model first and then work your way up, that could make sense.
+
+## Delegated prompt for GPT-6 Luna
+
+> Monitor the ready PR for gabriel/hancho branch codex/adaptive-local-inference in /Users/gabe/.codex/worktrees/a4da/hancho using gh. Verify all applicable checks on the latest head through completion. Investigate failures, fix any task-related failures in that worktree, commit and push fixes, and monitor each updated head again. Preserve unrelated work and the prompt log. Do not merge, deploy, run local models, or change Fritz. Report the final SHA, PR link, check results and any concrete blocker. This delegation is logged in docs/prompts/20261224183046_adaptive-local-inference.md.
