@@ -18,3 +18,11 @@
 ## Delegated prompt
 
 > Monitor all GitHub checks for the gabriel/hancho PR on codex/hancho-shared-catalog through completion. Work in /Users/gabe/.codex/worktrees/ac14/hancho. Follow the user’s AGENTS.md instructions. Fix failures caused by this change, commit and push any fixes, then monitor every new head until green. This prompt is already logged. Do not merge, publish, deploy, use credentials or change Fritz. Report the final SHA, check results, run URL and blockers.
+
+## Rollout request
+
+> Merge #4 and deploy the website
+
+## Delegated follow-up
+
+> Continue monitoring PR #4 on the updated head with the rollout request logged. Fix any change-related failures, commit and push as needed, then monitor every new head through completion. Report the run link and final SHA. Leave merge and deployment to me. This follow-up is already logged.
