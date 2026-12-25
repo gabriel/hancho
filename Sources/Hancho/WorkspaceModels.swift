@@ -162,14 +162,16 @@ extension Workspace {
 
     func observeLoad(_ event: ModelEvent, model: String) {
         if event.type == .loading {
-            lastTiming = nil
             status = LocalModelStatus(id: model, name: modelName(model), phase: .starting, loadProgress: event.fraction)
             return
         }
         // A reused model emits loaded again without a preceding loading event.
         var loaded = LocalModelStatus(id: model, name: modelName(model), phase: .loaded)
         loaded.memory = event.modelMemory
-        if status?.id == model { loaded.lastUsage = status?.lastUsage }
+        if status?.id == model {
+            loaded.lastUsage = status?.lastUsage
+            loaded.lastTiming = status?.lastTiming
+        }
         status = loaded
         if let memory = event.modelMemory {
             var current = settings[model] ?? ModelSettings()
@@ -229,7 +231,6 @@ extension Workspace {
             do {
                 try await runtime.run(ModelRequest(operation: .unload)) { _ in
                     status = nil
-                    lastTiming = nil
                 }
             } catch {
                 status?.phase = .loaded

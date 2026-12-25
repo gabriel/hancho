@@ -3,8 +3,9 @@
 use anyhow::{Context, Result, ensure};
 use fritz_gguf::{
     catalog::{CHAT_MODELS, chat_model},
+    chat::ChatWindow,
     hugging_face, literal_text,
-    native::{ContextFit, ContextOverflow, LocalMemoryWarning, Model, gguf_metadata},
+    native::{ContextOverflow, LocalMemoryWarning, Model, gguf_metadata},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -12,8 +13,8 @@ use std::{
     ffi::{c_char, c_void},
     path::{Path, PathBuf},
     slice,
-    sync::{Arc, OnceLock},
-    time::{Duration, Instant},
+    sync::Arc,
+    time::Duration,
 };
 
 #[derive(Deserialize)]
@@ -87,27 +88,14 @@ impl Loaded {
         request["limit"] = json!((self.model.context_size / 2).clamp(1, 2048));
         request["reuse_prompt"] = json!(true);
         emit(json!({"type":"generating"}));
-        let start = Instant::now();
-        let first_text = OnceLock::new();
-        let result = self
-            .model
-            .chat(request, &|event| {
-                if event["type"] == "delta" {
-                    first_text.get_or_init(|| start.elapsed());
-                }
-                emit(event);
-            })
-            .await?;
+        let (result, timing) = self.model.timed_chat(request, emit).await?;
         let content = result["content"]
             .as_str()
             .filter(|s| !s.trim().is_empty())
             .context("The model returned no text. Try a shorter question or another model.")?;
         emit(json!({
             "type":"complete", "text":content, "truncated":result["truncated"],
-            "timing":{
-                "elapsed":start.elapsed().as_secs_f64(),
-                "firstText":first_text.get().map(Duration::as_secs_f64)
-            },
+            "timing": timing,
             "usage":{
                 "inputTokens":result["input_tokens"],
                 "cachedInputTokens":result["cached_input_tokens"],
@@ -118,37 +106,8 @@ impl Loaded {
     }
 }
 
-// Don't reserve a huge KV cache for short chats. Grow only on a measured
-// overflow, leaving room for follow-ups and respecting the model's own limit.
-const INITIAL_CONTEXT: usize = 32_768;
-const MAX_CONTEXT: usize = 262_144;
 const CONTEXT_ERROR: &str =
     "This conversation exceeds the available context. Shorten your message or start a new chat.";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Window {
-    target: usize,
-    minimum: usize,
-}
-
-impl Window {
-    fn initial(model_limit: usize) -> Self {
-        let target = INITIAL_CONTEXT.min(model_limit);
-        Self {
-            target,
-            minimum: target.min(4096),
-        }
-    }
-
-    fn expanded(required: usize, model_limit: usize) -> Result<Self> {
-        let maximum = MAX_CONTEXT.min(model_limit);
-        ensure!(required > 0 && required <= maximum, CONTEXT_ERROR);
-        Ok(Self {
-            target: required.next_power_of_two().min(maximum),
-            minimum: required,
-        })
-    }
-}
 
 #[derive(Default)]
 pub struct Session {
@@ -176,7 +135,7 @@ impl Session {
         directory: &Path,
         id: &str,
         quantized: bool,
-        expansion: Option<Window>,
+        expansion: Option<ChatWindow>,
         emit: &impl Fn(Value),
     ) -> Result<&Loaded> {
         ensure!(
@@ -200,11 +159,11 @@ impl Session {
             emit(json!({"type":"loading","fraction":0}));
             // A matching live prefix may fit inside a larger context with the same
             // weights. Otherwise release the old model before a fresh fit.
-            let grown = match (expansion, self.loaded.take()) {
-                (Some(window), Some(previous))
+            let previous = match (expansion, self.loaded.take()) {
+                (Some(_), Some(previous))
                     if previous.path == path && previous.force_quantized == quantized =>
                 {
-                    previous.model.try_grow_chat(window.target).await?
+                    Some(previous.model)
                 }
                 _ => None,
             };
@@ -214,24 +173,13 @@ impl Session {
                 let (architecture, context) = gguf_metadata(&path).await?;
                 (architecture, context as usize)
             };
-            let window = expansion.unwrap_or_else(|| Window::initial(model_limit));
+            let window = expansion.unwrap_or_else(|| ChatWindow::initial(model_limit));
             ensure!(window.target <= model_limit, CONTEXT_ERROR);
-            let model = match grown {
-                Some(model) => model,
-                None => {
-                    Model::load_with_context_fit(
-                        &path,
-                        window.target,
-                        window.minimum,
-                        ContextFit::Adaptive,
-                        Some(&architecture),
-                        quantized,
-                        false,
-                        |fraction| emit(json!({"type":"loading","fraction":fraction})),
-                    )
-                    .await?
-                }
-            };
+            let model = window
+                .load(&path, &architecture, quantized, previous, |fraction| {
+                    emit(json!({"type":"loading","fraction":fraction}))
+                })
+                .await?;
             self.loaded = Some(Loaded {
                 path,
                 model,
@@ -338,7 +286,8 @@ impl Session {
                 let Some(overflow) = error.downcast_ref::<ContextOverflow>() else {
                     return Err(error);
                 };
-                let window = Window::expanded(overflow.required_tokens, loaded.model_limit)?;
+                let window = ChatWindow::expanded(overflow.required_tokens, loaded.model_limit)
+                    .context(CONTEXT_ERROR)?;
                 self.load(&directory, &model, quantized, Some(window), emit)
                     .await?
                     .reply(&settings, &messages, emit)
@@ -444,15 +393,15 @@ mod tests {
 
     #[test]
     fn context_growth_respects_the_prompt_model_and_runtime_limits() {
-        let small = Window::initial(1024);
+        let small = ChatWindow::initial(1024);
         assert_eq!((small.minimum, small.target), (1024, 1024));
-        let initial = Window::initial(1_048_576);
+        let initial = ChatWindow::initial(1_048_576);
         assert_eq!((initial.minimum, initial.target), (4096, 32_768));
-        let larger = Window::expanded(35_001, 1_048_576).unwrap();
+        let larger = ChatWindow::expanded(35_001, 1_048_576).unwrap();
         assert_eq!((larger.minimum, larger.target), (35_001, 65_536));
-        assert_eq!(Window::expanded(35_001, 48_000).unwrap().target, 48_000);
-        assert!(Window::expanded(1025, 1024).is_err());
-        assert!(Window::expanded(MAX_CONTEXT + 1, 1_048_576).is_err());
+        assert_eq!(ChatWindow::expanded(35_001, 48_000).unwrap().target, 48_000);
+        assert!(ChatWindow::expanded(1025, 1024).is_none());
+        assert!(ChatWindow::expanded(ChatWindow::MAXIMUM + 1, 1_048_576).is_none());
     }
 
     #[test]

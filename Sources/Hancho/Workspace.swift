@@ -32,7 +32,7 @@ final class Workspace {
     var recentIDs: [String]
     var settings: [String: ModelSettings]
     var status: LocalModelStatus?
-    var lastTiming: ReplyTiming?
+    var lastTiming: LocalModelTiming? { status?.lastTiming }
     var transferID: String?
     var transfers: [String: LocalModelInstallState] = [:]
     var modelError: String?
@@ -223,7 +223,7 @@ final class Workspace {
                     guard let text = event.text, !text.isEmpty else { throw ChatFailure("The response was empty.") }
                     reply?.text = text
                     status?.lastUsage = event.usage
-                    lastTiming = event.timing
+                    status?.lastTiming = event.timing
                     outcome = event.truncated == true ? .truncated : .complete
                 default: throw ChatFailure("Unexpected event from the local model.")
                 }

@@ -29,3 +29,11 @@
 ## Follow-up delegation for GPT-6 Luna
 
 > Recheck gabriel/hancho PR #7 on the latest head after the documentation-only update logging the user’s merge and build request. In /Users/gabe/.codex/worktrees/a4da/hancho use gh to verify every applicable check through completion, fix task-related failures and commit and push if necessary. Monitor any new head again. I will merge and monitor main. Do not merge, publish, run local models or modify Fritz. Preserve unrelated work and report the final SHA, PR link, results and blockers. This prompt is logged in docs/prompts/20261224183046_adaptive-local-inference.md.
+
+## User follow-up
+
+> Apply all these fixes to Fritz... they should have been applied automatically since they should be in shared libraries, so check that.
+
+## Follow-up delegation for GPT-6 Luna
+
+> Monitor gabriel/hancho PR #7 on the new head that uses the shared window sizing, timing and model status code. In /Users/gabe/.codex/worktrees/a4da/hancho verify all applicable checks with gh through completion. Diagnose and fix task-related failures, commit and push if needed, and recheck each updated head. Preserve unrelated work and the prompt log. Do not merge, publish, run local models or edit Fritz. Report final SHA, check results, PR link and blockers. This prompt is logged in docs/prompts/20261224183046_adaptive-local-inference.md.
