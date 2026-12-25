@@ -11,7 +11,7 @@ struct LocalModelPicker: View {
     let configure: () -> Void
 
     var body: some View {
-        let choices = workspace.models.map { model in
+        let choices = workspace.pickerModels.map { model in
             let installed = workspace.installed.contains(model.id)
             return ModelPickerItem(
                 id: model.id, value: model, displayName: model.name, modelID: model.id,

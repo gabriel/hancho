@@ -15,6 +15,23 @@ import XCTest
                       runtime: NativeRuntime())
     }
 
+    func testArchivedModelReturnsToPickerWhileInstalled() throws {
+        let directory = try directory()
+        let workspace = try open(directory)
+        let archived = try XCTUnwrap(workspace.models.first(where: \.isArchived))
+        let file = archived.url(in: directory)
+        XCTAssertFalse(workspace.pickerModels.contains { $0.id == archived.id })
+        XCTAssertTrue(workspace.pickerModels.contains { !$0.isArchived })
+
+        try Data().write(to: file)
+        workspace.refreshModels()
+        XCTAssertTrue(workspace.pickerModels.contains { $0.id == archived.id })
+        try FileManager.default.removeItem(at: file)
+        workspace.refreshModels()
+        XCTAssertFalse(workspace.pickerModels.contains { $0.id == archived.id })
+        XCTAssertTrue(workspace.models.contains { $0.id == archived.id })
+    }
+
     private func firstProject(_ workspace: Workspace) throws {
         let editor = try XCTUnwrap(workspace.editor)
         XCTAssertEqual(editor.name, "First Project")

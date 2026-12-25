@@ -30,7 +30,7 @@ Hancho’s shipped public key and sign a disposable executable. This works over
 SSH without unlocking the login Keychain. It does not create or publish a release.
 
 For a new release Mac, provision the Apple identity and profile following
-[Fritz’s unattended setup](https://github.com/gabriel/fritz/blob/726f9a1a55c279981bc435491d84df23112044cc/docs/agents/releases.md#unattended-releases-on-macos).
+[Fritz’s unattended setup](https://github.com/gabriel/fritz/blob/ce390106c06fc703e056cb057f30db5e62a698e9/docs/agents/releases.md#unattended-releases-on-macos).
 Keep the owner-only directory and its unlock file protected as signing material.
 Use the existing Hancho Sparkle export. If the only copy is in the login
 Keychain, run the pinned `generate_keys --account hancho -x` once from the
