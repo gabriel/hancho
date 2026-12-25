@@ -20,9 +20,10 @@ BUNDLE_ID = "dev.fritz.Hancho"
 PUBLIC_KEY = "GYod9Rfb7h916nNs4vDezgJv7fHYNORbuPBx0eSmxDA="
 SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 VERSION = re.compile(r"\d+\.\d+\.\d+(-beta\.[1-9]\d*)?")
-TOOLS = Path(os.environ["HANCHO_DERIVED_DATA"]) / "SourcePackages/artifacts/sparkle/Sparkle/bin"
+PACKAGES = Path(os.environ["HANCHO_DERIVED_DATA"]) / "SourcePackages"
+TOOLS = PACKAGES / "artifacts/sparkle/Sparkle/bin"
+HELPER = PACKAGES / "checkouts/fritz/scripts/release-keychain.swift"
 PROFILE = ["--keychain-profile", os.getenv("HANCHO_NOTARY_PROFILE", "REL")]
-KEYCHAIN = ["--keychain", os.environ["HANCHO_SIGNING_KEYCHAIN"]] if os.getenv("HANCHO_SIGNING_KEYCHAIN") else []
 
 
 def require(condition, message):
@@ -36,6 +37,74 @@ def run(*args, **kwargs):
 
 def output(*args, **kwargs):
     return subprocess.check_output(args, text=True, **kwargs).strip()
+
+
+def credentials_dir():
+    override = os.getenv("HANCHO_RELEASE_CREDENTIALS_DIR")
+    if override:
+        require(Path(override).is_absolute(), "HANCHO_RELEASE_CREDENTIALS_DIR must be absolute.")
+        return Path(override)
+    # Reuse the release Mac's Apple credentials only after Hancho has opted in.
+    shared = Path.home() / "Library/Application Support/Fritz Release"
+    return shared if (shared / "hancho-enabled").is_file() else None
+
+
+def helper(*args):
+    require(HELPER.is_file(), "Run mise setup to resolve the pinned Fritz release helper.")
+    run("swift", "-suppress-warnings", HELPER, *args)
+
+
+def unlock():
+    directory = credentials_dir()
+    if not directory:
+        return []
+    helper("unlock", directory)
+    return ["--keychain", directory / "signing.keychain-db"]
+
+
+def signing_options():
+    options = unlock()
+    if options:
+        return options
+    legacy = os.getenv("HANCHO_SIGNING_KEYCHAIN")
+    return ["--keychain", legacy] if legacy else []
+
+
+def notary(*args):
+    return output("xcrun", "notarytool", *args, *PROFILE, *unlock(), "--output-format", "json")
+
+
+def sparkle(tool, *args):
+    options = unlock()
+    if not options:
+        return output(TOOLS / tool, "--account", "hancho", *args)
+    # Stream the export straight to Sparkle. Never place it in argv, the
+    # environment, a temporary file or the output captured by Python.
+    with subprocess.Popen(["/usr/bin/security", "find-generic-password", "-a", "hancho",
+                           "-s", "https://sparkle-project.org", "-w", options[1]],
+                          stdout=subprocess.PIPE) as key:
+        result = output(TOOLS / tool, "--ed-key-file", "-", *args, stdin=key.stdout)
+        require(key.wait() == 0, "Cannot read the existing Hancho Sparkle key.")
+        return result
+
+
+def check_sparkle():
+    if credentials_dir():
+        signature = sparkle("sign_update", "-p", "Cargo.toml")
+        helper("verify-sparkle", PUBLIC_KEY, signature, "Cargo.toml")
+    else:
+        require(output(TOOLS / "generate_keys", "--account", "hancho", "-p") == PUBLIC_KEY,
+                "Unlock the existing Hancho Sparkle key. Do not generate a replacement.")
+
+
+def check_credentials():
+    notary("history")
+    check_sparkle()
+    with tempfile.TemporaryDirectory() as tmp:
+        probe = shutil.copy("/usr/bin/true", Path(tmp) / "probe")
+        run("codesign", "--force", "--sign", IDENTITY, "--timestamp=none", *signing_options(), probe)
+        run("codesign", "--verify", "--strict", probe)
+    print("Verified Apple notarization, Hancho Sparkle and Developer ID signing.")
 
 
 def sha256(path):
@@ -58,7 +127,7 @@ def current_feed(destination):
 
 
 def read_feed(path):
-    run(TOOLS / "sign_update", "--account", "hancho", "--verify", path)
+    sparkle("sign_update", "--verify", path)
     return parse_channel(ET.parse(path).find("channel"))
 
 
@@ -83,11 +152,11 @@ def parse_channel(channel):
 def notarize(archive, target, receipt):
     # A retry waits on the original submission instead of uploading it again.
     if not receipt.exists():
-        submitted = output("xcrun", "notarytool", "submit", archive, *PROFILE, "--output-format", "json")
+        submitted = notary("submit", archive)
         receipt.write_text(submitted)
     submission = json.loads(receipt.read_text())["id"]
     print(f"Waiting for Apple to notarize {target.name} ({submission})")
-    result = json.loads(output("xcrun", "notarytool", "wait", submission, *PROFILE, "--output-format", "json"))
+    result = json.loads(notary("wait", submission))
     require(result["status"] == "Accepted", f"Apple returned {result['status']} for {submission}.")
     run("xcrun", "stapler", "staple", target)
     run("xcrun", "stapler", "validate", target)
@@ -104,7 +173,7 @@ def make_image(app, image, work):
     draft.unlink(missing_ok=True)
     run(venv / "bin/dmgbuild", "-s", "scripts/dmg-settings.py", "-D", f"app={app}",
         "-D", f"background={work / 'background.png'}", "Hancho", draft)
-    run("codesign", "--force", "--timestamp", "--sign", IDENTITY, *KEYCHAIN, draft)
+    run("codesign", "--force", "--timestamp", "--sign", IDENTITY, *signing_options(), draft)
     draft.rename(image)
 
 
@@ -144,10 +213,11 @@ def prepare(directory, image, notes, version, build, channel, previous):
     app = work / "Hancho.app"
     archive = work / "Hancho.zip"
     if not (work / "app.json").exists():
-        output("xcrun", "notarytool", "history", *PROFILE, "--output-format", "json")
+        credentials = credentials_dir()
         print(f"Building Hancho {version} ({build})")
         run("scripts/build-app.sh", "--distribution", env=dict(
             os.environ, CONFIGURATION="release", HANCHO_CHANNEL=channel, HANCHO_CODE_SIGN_IDENTITY=IDENTITY,
+            HANCHO_RELEASE_CREDENTIALS_DIR=str(credentials or ""),
             HANCHO_BUILD_NUMBER=str(build), HANCHO_VERSION=version, HANCHO_SPARKLE_PUBLIC_KEY=PUBLIC_KEY,
         ))
         if app.exists():
@@ -171,9 +241,9 @@ def prepare(directory, image, notes, version, build, channel, previous):
         os.link(image, folder / image.name)
         shutil.copyfile(notes, folder / image.with_suffix(".md").name)
         args = ["--channel", "beta"] if channel == "beta" else []
-        run(TOOLS / "generate_appcast", "--account", "hancho", "--versions", str(build),
-            "--maximum-versions", "0", "--maximum-deltas", "0", "--embed-release-notes",
-            "--download-url-prefix", DOMAIN + "/updates/", "--link", DOMAIN + "/", *args, "-o", feed, folder)
+        sparkle("generate_appcast", "--versions", str(build),
+                "--maximum-versions", "0", "--maximum-deltas", "0", "--embed-release-notes",
+                "--download-url-prefix", DOMAIN + "/updates/", "--link", DOMAIN + "/", *args, "-o", feed, folder)
         feed.replace(directory / "appcast.xml")
 
 
@@ -232,10 +302,15 @@ def publish(directory, image, notes, version, channel, commit, previous):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["beta", "release", "publish"])
-    parser.add_argument("version")
-    parser.add_argument("build", type=int)
+    parser.add_argument("action", choices=["beta", "release", "publish", "check-release-credentials"])
+    parser.add_argument("version", nargs="?")
+    parser.add_argument("build", type=int, nargs="?")
     args = parser.parse_args()
+    if args.action == "check-release-credentials":
+        require(not args.version, "The credential check takes no version or build.")
+        check_credentials()
+        return
+    require(args.version and args.build is not None, "Specify a version and build number.")
     version, build = args.version, args.build
     require(VERSION.fullmatch(version), "Use X.Y.Z or X.Y.Z-beta.N.")
     channel = "beta" if "-beta." in version else "release"
@@ -245,8 +320,10 @@ def main():
     commit = output("git", "rev-parse", "HEAD")
     require(output("git", "ls-remote", "origin", "refs/heads/main").split()[0] == commit,
             "Release the merged origin/main commit.")
-    require(output(TOOLS / "generate_keys", "--account", "hancho", "-p") == PUBLIC_KEY,
-            "Unlock the existing Hancho Sparkle key. Do not generate a replacement.")
+    if args.action == "publish":
+        check_sparkle()
+    else:
+        check_credentials()
     notes = Path(f"docs/releases/{version}.md")
     require(notes.is_file(), f"Missing {notes}.")
     directory = Path("dist/releases") / version
@@ -278,7 +355,7 @@ def main():
     require(entries.keys() == old.keys() | {build} and old.items() <= entries.items(), "Feed history changed.")
     new_version, length, signature = entries[build]
     require((new_version, length) == (version, image.stat().st_size), "Archive version or size mismatch.")
-    run(TOOLS / "sign_update", "--account", "hancho", "--verify", image, signature)
+    sparkle("sign_update", "--verify", image, signature)
     print(f"Verified {channel} build {build} in {directory}")
     if args.action == "publish":
         publish(directory, image, notes, version, channel, commit, previous)

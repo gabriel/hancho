@@ -42,13 +42,14 @@ description = "Run the native runtime and hosted macOS app tests"
 run = "scripts/with-build.sh scripts/build-app.sh --test"
 
 [tasks.site-catalog]
-description = "Export the model guide from the exact catalog linked into Hancho"
-run = '''
-set -eu
-mkdir -p dist
-scripts/with-build.sh cargo run --quiet --locked --example site_catalog >dist/models.json
-mv dist/models.json website/public/models.json
-'''
+description = "Build Hancho's local subset of the pinned Fritz web catalog"
+tools = { node = "24.22.2" }
+run = "scripts/with-build.sh node website/build-catalog.js"
+
+[tasks.check-release-credentials]
+description = "Check Developer ID, Apple notarization and Hancho’s existing Sparkle key"
+tools = { python = "3.12.14" }
+run = "scripts/with-build.sh python3 -u scripts/release.py check-release-credentials"
 
 [tasks.beta]
 description = "Build and notarize an Apple silicon beta and sign the Sparkle feed"

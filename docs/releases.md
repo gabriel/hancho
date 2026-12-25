@@ -20,6 +20,48 @@ builds add the trusted public key and `https://hancho.app/appcast.xml`.
   Wrangler with access to the `hancho` Worker, the private `hancho-updates`
   bucket and the hancho.app domain. Keep all credentials outside the checkout.
 
+## Unattended signing on the Mac mini
+
+The release account uses Fritz’s dedicated keychain. It holds the team’s
+Developer ID identity and Apple notarization profile alongside **separate**
+Sparkle accounts for Hancho and Fritz. Run `mise check-release-credentials`
+after `mise setup` to check Apple’s service, verify a test signature against
+Hancho’s shipped public key and sign a disposable executable. This works over
+SSH without unlocking the login Keychain. It does not create or publish a release.
+
+For a new release Mac, provision the Apple identity and profile following
+[Fritz’s unattended setup](https://github.com/gabriel/fritz/blob/726f9a1a55c279981bc435491d84df23112044cc/docs/agents/releases.md#unattended-releases-on-macos).
+Keep the owner-only directory and its unlock file protected as signing material.
+Use the existing Hancho Sparkle export. If the only copy is in the login
+Keychain, run the pinned `generate_keys --account hancho -x` once from the
+unlocked desktop session, targeting a private temporary file. Approve that
+transfer on the release Mac. Never generate a new key or use the Fritz account.
+
+From the Hancho checkout, import the export once and delete the temporary
+copy. The helper refuses to overwrite an existing entry. Skip the import
+when Hancho is already provisioned.
+
+```sh
+release_dir="$HOME/Library/Application Support/Fritz Release"
+scripts/with-build.sh bash -c 'swift -suppress-warnings "$HANCHO_DERIVED_DATA/SourcePackages/checkouts/fritz/scripts/release-keychain.swift" import-sparkle "$1" hancho' _ "$release_dir" < /secure/path/to/hancho-export
+```
+
+Enable automatic selection only after the checks pass.
+
+```sh
+HANCHO_RELEASE_CREDENTIALS_DIR="$release_dir" mise check-release-credentials &&
+  touch "$release_dir/hancho-enabled"
+mise check-release-credentials
+```
+
+For a custom directory set `HANCHO_RELEASE_CREDENTIALS_DIR` to its absolute
+path for every task. The dedicated setting takes precedence over
+`HANCHO_SIGNING_KEYCHAIN` and applies to app and DMG signing, notarization,
+and Sparkle feed generation and verification. The release tasks use Fritz’s
+pinned unlock helper and pipe the Hancho key to Sparkle over standard input.
+Without the override or Hancho marker, the original interactive setup applies.
+GitHub and Cloudflare authorization remain separate.
+
 ## Prepare and inspect
 
 Commit release notes at `docs/releases/<version>.md`. Use a unique version

@@ -3,11 +3,16 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "catalog": "cd .. && mise site-catalog",
+    "pretest": "npm run catalog",
+    "prebuild": "npm run catalog",
+    "predeploy": "npm run catalog",
     "deploy": "wrangler deploy --keep-vars",
     "build": "wrangler deploy --dry-run --outdir ../dist/site-build",
     "test": "node --test"
   },
   "devDependencies": {
+    "linkedom": "0.18.15",
     "wrangler": "4.166.0"
   }
 }

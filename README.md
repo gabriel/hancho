@@ -108,15 +108,21 @@ for their weights. The staged application includes dependency notices.
 a private R2 bucket for the signed Sparkle feed and disk images. Search and
 filtering happen in the browser. The app works independently of the website.
 
-Run `mise site-catalog` after changing the Fritz pin and commit any changes to
-`website/public/models.json`. It contains only the names, sizes, memory
-recommendations and context limits exported from the app's chat catalog.
-CI checks the generated file. Use the synthetic `models` and `conversation`
-captures from the hosted tests for the two WebP previews.
+The [model catalog](https://hancho.app/catalog) uses Fritz’s
+`Sources/Fritz/ModelCatalog.json`, web renderer, stylesheet and browser module
+from the same pinned checkout as the app. The site keeps only rows selected
+by `fritz_gguf::catalog::CHAT_MODELS`. The generated HTML, browser assets and
+`/models.json` stay out of Git. No Fritz service is needed at runtime.
+The homepage reads the size from a HEAD request to the actual download link.
 
-Use Node 24 in `website/`. Run `npm ci --ignore-scripts`, `npm test` and
-`npm run build` to check the guide, download routes and Worker. An authorized
-maintainer can run `npm run deploy` with Wrangler signed in to the account
+Run `mise setup` first. With Node 24 in `website/`, run
+`npm ci --ignore-scripts`, `npm test` and `npm run build`. The test, build and
+deploy commands regenerate the catalog with `mise site-catalog`. Run that task
+from the repository root before a standalone `npx wrangler dev --local` preview
+in `website/`. Use the synthetic `models` and `conversation` captures from the
+hosted tests for the two WebP previews.
+
+An authorized maintainer can run `npm run deploy` with Wrangler signed in to the account
 for hancho.app. The configuration binds only the apex domain and disables
 public preview URLs. Keep credentials outside the checkout.
 

@@ -7,3 +7,8 @@ xcuserdata/
 *.xcuserstate
 /website/node_modules/
 /website/.wrangler/
+# Generated from the pinned Fritz checkout by mise site-catalog.
+/website/public/catalog.html
+/website/public/catalog.css
+/website/public/catalog.mjs
+/website/public/models.json
