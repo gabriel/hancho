@@ -1,12 +1,12 @@
 {
-  "originHash" : "01c18ab65761145b1164ac3dcd93197f8047b7afde7ad885ec296ed5773ddd82",
+  "originHash" : "14580e15133c4aba6e02a0b362238c07917d9edb6d5c18884f744378a5ac781f",
   "pins" : [
     {
       "identity" : "fritz",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/gabriel/fritz.git",
       "state" : {
-        "revision" : "33006a747203646348299ce96b5feaf7b08db499"
+        "revision" : "726f9a1a55c279981bc435491d84df23112044cc"
       }
     },
     {
@@ -14,8 +14,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/sparkle-project/Sparkle",
       "state" : {
-        "revision" : "ab7d71291238df6e0492143b120c9b696a35f603",
-        "version" : "2.10.1"
+        "revision" : "7653e0fd5fedeac1951de8059ca891396f8b808c",
+        "version" : "2.11.1"
       }
     },
     {

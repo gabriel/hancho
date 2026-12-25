@@ -4,9 +4,12 @@ options:
   deploymentTarget:
     macOS: "15.0"
 packages:
+  SwiftSettingsUI:
+    url: https://github.com/gabriel/swift-settings-ui.git
+    exactVersion: 0.1.8
   Fritz:
     url: https://github.com/gabriel/fritz.git
-    revision: 33006a747203646348299ce96b5feaf7b08db499
+    revision: 726f9a1a55c279981bc435491d84df23112044cc
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -36,6 +39,10 @@ targets:
         product: FritzChatCore
       - package: Fritz
         product: FritzChatMarkdown
+      - package: Fritz
+        product: FritzUpdates
+      - package: SwiftSettingsUI
+        product: SettingsUI
       - sdk: Accelerate.framework
       - sdk: MetalKit.framework
       - sdk: Metal.framework

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" width="640" height="420">
+  <defs>
+    <linearGradient id="sunrise" x2="0" y2="1">
+      <stop stop-color="#fbf1df"/>
+      <stop offset=".7" stop-color="#ffedcf"/>
+      <stop offset="1" stop-color="#ffbc79"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="420" fill="url(#sunrise)"/>
+  <text x="320" y="67" font-family="Helvetica Neue" font-size="23" font-weight="bold"
+        text-anchor="middle" fill="#132e35">Drag Hancho to Applications</text>
+  <path d="M285 182h70m-17-17 17 17-17 17" fill="none" stroke="#b7563c"
+        stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="320" cy="359" r="40" fill="#ff9458"/>
+  <path fill="#e38856" d="M0 332l96-40 27 33 38-11 75 35 62 12 104-27 42 3 81-38 56 26 59-31v126H0z"/>
+  <path fill="#b7563c" d="M0 302l43 14 35-7 91 50 110 15 65-12 33 11 104-39 30 8 83-27 46-38v143H0z"/>
+  <path fill="#35636b" d="M0 316l75 31 62 6 57 28 87 4 96-6 62-16 54-8 92-24 55-35v124H0z"/>
+  <path fill="#132e35" d="M0 333l64 32 54 7 37 16 79-3 98 11 143-14 56-20 38 1 71-23v80H0z"/>
+  <path fill="#ffb26b" d="M303 373c76 2-68 12 24 19 112 10-9 13-33 28h-59c36-21 182-15 87-25-85-12 47-18-19-22"/>
+</svg>

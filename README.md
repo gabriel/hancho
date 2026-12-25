@@ -5,6 +5,23 @@ and Local Models interface as [Fritz](https://github.com/gabriel/fritz).
 Projects keep their own threads, drafts and model choices. One model runs
 inside the app using llama.cpp and Metal.
 
+## Install
+
+[Download the signed and notarized beta](https://hancho.app/download/beta) for
+Apple silicon and macOS 15 or later. Open the disk image, drag Hancho to
+Applications and open it there. [GitHub Releases](https://github.com/gabriel/hancho/releases)
+has the matching disk image, SHA-256 checksum and release notes.
+
+In **Hancho → Settings** choose **Beta** for early builds and stable releases,
+or **Release** for stable versions only. A fresh install starts on the channel
+you downloaded. Hancho remembers your choice across updates. Switching to Release
+keeps your installed build until a newer stable version is available.
+
+Sparkle checks for updates automatically. Turn off **Automatically Check for
+Updates** to check only when you choose **Hancho → Check for Updates**.
+Checking for updates contacts hancho.app without sending conversations or model
+files. You can continue chatting offline.
+
 ## Start a chat
 
 1. Enter a project name and choose **Continue**.
@@ -37,7 +54,9 @@ mise dev-open
 `mise build` stages and signs `dist/Hancho.app` without launching it.
 `CONFIGURATION=release mise build` makes an optimized local build.
 Signing defaults to ad hoc. Set `HANCHO_CODE_SIGN_IDENTITY` to use a signing
-identity. `mise dev-quit` closes this checkout’s staged app.
+identity. `mise dev-quit` closes this checkout’s staged app. Source builds keep
+the production Sparkle feed disabled, including optimized builds. See
+[Publishing Hancho](docs/releases.md) for distribution builds.
 
 Downloads go to `~/Models`. Hancho saves conversations and model preferences
 in a separate SQLite database under `~/Library/Application Support/Hancho`.
@@ -59,14 +78,16 @@ A sibling checkout is unnecessary.
 | `FritzChatCore` | Chat history, model metadata, hardware and reasoning options |
 | `FritzChatMarkdown` | Selectable Markdown rendering with offline attachment handling |
 | `FritzState` | SQLite connections, transactions and migrations |
+| `FritzUpdates` | Sparkle lifecycle, channel picker, automatic-check switch and menu command |
+| `swift-settings-ui` | Native macOS Settings form and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/33006a747203646348299ce96b5feaf7b08db499/docs/libraries.md).
+Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/726f9a1a55c279981bc435491d84df23112044cc/docs/libraries.md).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 
 - `mise check` checks the dependency pins, Rust formatting and Clippy.
-- `mise build-tests` compiles the test bundle. `mise test` runs the Rust and
+- `mise build-tests` compiles the test bundle. `mise test` runs the release, Rust and
   hosted macOS tests in a graphical session. The tests create a tiny synthetic
   GGUF, use isolated data and capture only the test window under `dist/hancho-ui`.
 - Regenerate the project with `mise exec -- xcodegen generate` after editing
@@ -83,20 +104,18 @@ for their weights. The staged application includes dependency notices.
 
 ## Website
 
-[hancho.app](https://hancho.app) uses Cloudflare Workers Static Assets. The
-site serves its own images, fonts and model list. Search and filtering happen
-in the browser. The app works independently of the website.
+[hancho.app](https://hancho.app) uses Cloudflare Workers Static Assets and
+a private R2 bucket for the signed Sparkle feed and disk images. Search and
+filtering happen in the browser. The app works independently of the website.
 
 Run `mise site-catalog` after changing the Fritz pin and commit any changes to
 `website/public/models.json`. It contains only the names, sizes, memory
 recommendations and context limits exported from the app's chat catalog.
-CI checks the generated file. The GitHub and archive links in
-`website/public/index.html` point to a verified app source revision. Update
-both after verifying an app change. Use the synthetic `models` and `conversation` captures from the
-hosted tests for the two WebP previews.
+CI checks the generated file. Use the synthetic `models` and `conversation`
+captures from the hosted tests for the two WebP previews.
 
 Use Node 24 in `website/`. Run `npm ci --ignore-scripts`, `npm test` and
-`npm run build` to check the guide and package the static assets. An authorized
+`npm run build` to check the guide, download routes and Worker. An authorized
 maintainer can run `npm run deploy` with Wrangler signed in to the account
 for hancho.app. The configuration binds only the apex domain and disables
 public preview URLs. Keep credentials outside the checkout.

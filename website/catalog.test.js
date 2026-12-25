@@ -42,6 +42,7 @@ test("every linked static file ships, including full-size native window captures
     const source = readFileSync(new URL(page, root), "utf8");
     const references = source.matchAll(/(?:src=|href=|url\()"\/([^"/][^"]*)"/g);
     for (const [, file] of references) {
+      if (file === "download/beta") continue; // Dynamically served by the Worker.
       assert.ok(readFileSync(new URL(file, root)).length > 0, file);
     }
   }
