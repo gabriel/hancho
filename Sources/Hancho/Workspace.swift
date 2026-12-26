@@ -23,7 +23,6 @@ final class Workspace {
     private var failures: [Int64: String] = [:]
     var storageError: String?
     var editor: ProjectDraft?
-    var showsHistory = false
     var renamingChat: Chat?
     var deletingChat: Chat?
 
@@ -117,37 +116,39 @@ final class Workspace {
     }
 
     func newChat() {
-        guard let project = history.project else { return }
-        change { try db.newChat(in: project.id) }
+        if let project = history.project { newChat(in: project.id) }
     }
 
-    func selectChat(_ id: Int64) {
-        guard let project = history.project, history.chats.contains(where: { $0.id == id && !$0.archived }) else { return }
-        change { try db.selectChat(id, in: project.id) }
-    }
-
-    func updatePreviousChat(_ id: Int64, action: ChatHistoryAction) throws {
-        guard let project = history.project, id != history.chat?.id, id != reply?.chat else { return }
-        history = try db.change { try db.updatePreviousChat(id, in: project.id, action: action) }
-        if action == .delete { failures[id] = nil }
-    }
-
-    func showReply() {
-        guard let reply else { return }
+    func newChat(in project: Int64) {
         change {
-            try db.selectProject(reply.project)
-            try db.selectChat(reply.chat, in: reply.project)
+            if project != history.project?.id { try db.selectProject(project) }
+            try db.newChat(in: project)
         }
     }
 
+    func selectChat(_ id: Int64) {
+        guard id != history.chat?.id, let project = history.project(containing: id),
+              project.chats.contains(where: { $0.id == id && !$0.archived }) else { return }
+        change {
+            if project.id != history.project?.id { try db.selectProject(project.id) }
+            try db.selectChat(id, in: project.id)
+        }
+    }
+
+    func showReply() {
+        if let reply { selectChat(reply.chat) }
+    }
+
     func renameChat(_ id: Int64, title: String) {
-        guard history.chat?.id == id, !title.isEmpty else { return }
+        guard history.project(containing: id) != nil, !title.isEmpty else { return }
         if change({ try db.renameChat(id, title: title) }) { renamingChat = nil }
     }
 
-    func deleteChat(_ id: Int64) {
-        guard let project = history.project, history.chat?.id == id, reply?.chat != id else { return }
-        if change({ try db.deleteChat(id, in: project.id) }) { failures[id] = nil }
+    func updateChat(_ id: Int64, action: ChatHistoryAction) {
+        guard let project = history.project(containing: id), reply?.chat != id else { return }
+        if change({ try db.updateChat(id, in: project.id, action: action) }), action == .delete {
+            failures[id] = nil
+        }
     }
 
     func editDraft(_ draft: String, chat: Int64) {
