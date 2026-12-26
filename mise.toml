@@ -47,7 +47,12 @@ description = "Build and sign the hosted app tests without launching them"
 run = "scripts/with-build.sh scripts/build-app.sh --build-tests"
 
 [tasks.test]
-description = "Run the native runtime and hosted macOS app tests"
+description = "Run and test the pushed Hancho commit on the Mac mini under runner-ci"
+tools = { gh = "2.103.3" }
+run = "python3 scripts/mac_mini.py"
+
+[tasks.test-local]
+description = "Run the native runtime and hosted macOS app tests on this Mac"
 run = "scripts/with-build.sh scripts/build-app.sh --test"
 
 [tasks.test-release]

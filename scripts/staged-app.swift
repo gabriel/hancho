@@ -1,10 +1,10 @@
 import AppKit
 
-// Usage: staged-app.swift APP BUNDLE_ID [DATA_ID --quit|--open SOURCE|--test SOURCE COMMAND ...]
+// Usage: staged-app.swift APP BUNDLE_ID [DATA_ID --quit|--open SOURCE|--smoke SOURCE|--test SOURCE COMMAND ...]
 // The two-argument form only quits the release build at the exact checkout path.
 let arguments = CommandLine.arguments
 guard arguments.count == 3 || (arguments.count == 5 && arguments[4] == "--quit") ||
-        (arguments.count == 6 && arguments[4] == "--open") ||
+        (arguments.count == 6 && ["--open", "--smoke"].contains(arguments[4])) ||
         (arguments.count >= 7 && arguments[4] == "--test") else {
     exit(EX_USAGE)
 }
@@ -29,6 +29,15 @@ struct Failure: LocalizedError {
     return files.fileExists(atPath: url.appending(path: "Contents/PlugIns/HanchoTests.xctest").path)
 }
 
+@MainActor func quit(_ app: NSRunningApplication) throws {
+    guard app.terminate() else { throw Failure("Hancho declined to quit.") }
+    let deadline = Date().addingTimeInterval(20)
+    while !app.isTerminated, Date() < deadline {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    }
+    guard app.isTerminated else { throw Failure("The staged Hancho is still running.") }
+}
+
 @MainActor func prepare() throws {
     var running = runningApps()
     // Xcode and older checkouts can already be testing outside our lock.
@@ -47,18 +56,11 @@ struct Failure: LocalizedError {
         $0.bundleURL?.resolvingSymlinksInPath() == bundle.resolvingSymlinksInPath() &&
             (owner == nil || dataID == owner)
     }
-    if action == "--test" || (action == "--open" && ours.count != running.count) {
+    if action == "--test" || (action != "--quit" && ours.count != running.count) {
         let location = running.first?.bundleURL.map { " at " + $0.path } ?? ""
         throw Failure("Hancho Debug is running\(location). Wait for tests to finish or quit it before continuing.")
     }
-    for app in ours {
-        guard app.terminate() else { throw Failure("Hancho declined to quit.") }
-        let deadline = Date().addingTimeInterval(20)
-        while !app.isTerminated, Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        }
-        guard app.isTerminated else { throw Failure("The staged Hancho is still running.") }
-    }
+    for app in ours { try quit(app) }
 }
 
 @MainActor func run() async throws -> Int32 {
@@ -123,8 +125,13 @@ struct Failure: LocalizedError {
     }
 
     let config = NSWorkspace.OpenConfiguration()
-    config.environment = ProcessInfo.processInfo.environment.filter {
-        ["HANCHO_DATA_DIR", "HANCHO_MODELS_DIR"].contains($0.key) && !$0.value.isEmpty
+    if action == "--smoke" {
+        // Start the ordinary app with a fresh database before swapping in the XCTest host.
+        config.environment = ["HANCHO_DATA_DIR": stage.path, "HANCHO_MODELS_DIR": stage.appending(path: "Models").path]
+    } else {
+        config.environment = ProcessInfo.processInfo.environment.filter {
+            ["HANCHO_DATA_DIR", "HANCHO_MODELS_DIR"].contains($0.key) && !$0.value.isEmpty
+        }
     }
     // Wait for Launch Services to register this instance before releasing the lock.
     let app = try await NSWorkspace.shared.openApplication(at: bundle, configuration: config)
@@ -133,6 +140,19 @@ struct Failure: LocalizedError {
         throw Failure("Launch Services opened a different copy of Hancho.")
     }
     print("Opened \(bundle.path)")
+    if action == "--smoke", let owner {
+        let database = stage.appending(path: "\(owner).sqlite")
+        let deadline = Date().addingTimeInterval(30)
+        while !app.isTerminated, !app.isFinishedLaunching || !files.fileExists(atPath: database.path),
+              Date() < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        guard !app.isTerminated else { throw Failure("Hancho exited during launch.") }
+        let ready = app.isFinishedLaunching && files.fileExists(atPath: database.path)
+        try quit(app)
+        guard ready else { throw Failure("Hancho did not finish opening its test database.") }
+        print("Hancho finished launching and quit cleanly.")
+    }
     return 0
 }
 

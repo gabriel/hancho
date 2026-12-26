@@ -13,7 +13,7 @@ case "${CONFIGURATION:-debug}" in
   *) echo "CONFIGURATION must be debug or release" >&2; exit 1 ;;
 esac
 # Even an optimized test host must never take the installed app's identity.
-if [[ "$config" == Debug || "${1:-}" == --test || "${1:-}" == --build-tests ]]; then
+if [[ "$config" == Debug || "${1:-}" == --test || "${1:-}" == --build-tests || "${1:-}" == --test-built ]]; then
   bundle_id+=.debug
   checkout="$(printf '%s' "$PWD" | shasum -a 256 | cut -c 1-8)"
   debug_dir="$HOME/Library/Developer/Hancho/Debug"
@@ -45,7 +45,7 @@ case "${1:-}" in
   --setup)
     cargo fetch --locked
     exec "${xcode[@]}" -resolvePackageDependencies ;;
-  --build-tests|--test)
+  --build-tests|--test|--test-built)
     if [[ "$1" == --test ]]; then
       python3 -B -m unittest discover -s scripts -p 'test_*.py'
       cargo test --locked
@@ -54,11 +54,16 @@ case "${1:-}" in
     products="$HANCHO_DERIVED_DATA/Build/TestProducts"
     xcode+=(OBJROOT="$HANCHO_DERIVED_DATA/Build/TestIntermediates.noindex"
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$identity" -parallel-testing-enabled NO)
-    "${xcode[@]}" SYMROOT="$products" build-for-testing
+    if [[ "$1" != --test-built ]]; then
+      "${xcode[@]}" SYMROOT="$products" build-for-testing
+    fi
     host="$products/$config/Hancho.app"
     test -d "$host/Contents/PlugIns/HanchoTests.xctest"
     codesign --verify --deep --strict "$host"
-    if [[ "$1" == --test ]]; then
+    if [[ "$1" == --test-built ]]; then
+      debug_session --smoke "$app"
+    fi
+    if [[ "$1" != --build-tests ]]; then
       debug_session --test "$host" "${xcode[@]}" \
         CONFIGURATION_BUILD_DIR="$debug_dir" test-without-building
     fi

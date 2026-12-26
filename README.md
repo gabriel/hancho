@@ -107,7 +107,7 @@ mise setup
 mise dev-open
 ~~~
 
-`mise dev-open` and the hosted tests in `mise test` run from
+`mise dev-open` and the local app tests in `mise test-local` run from
 `~/Library/Developer/Hancho/Debug/Hancho.app`. All checkouts share this path
 and the `dev.fritz.Hancho.debug` bundle identifier. Each checkout keeps its own
 chats, catalog cache and build products. The installed `dev.fritz.Hancho` app
@@ -115,7 +115,7 @@ can stay open.
 
 Only one checkout can use Hancho Debug at a time. Launches wait for an active
 test run to finish. Running `mise dev-open` again restarts your checkout’s
-app. Before switching checkouts or running tests, quit Hancho Debug or run
+app. Before switching checkouts or running local tests, quit Hancho Debug or run
 `mise dev-quit` in the checkout that launched it. Tests temporarily swap in
 the signed XCTest host and restore the previous app when they finish.
 
@@ -175,9 +175,15 @@ Only in-process chat weights appear in its catalog. No model files ship in the a
 
 - `mise check` checks the Fritz and catalog pins in both lockfiles, the chat-only
   Rust feature, formatting and Clippy.
-- `mise build-tests` compiles the test bundle. `mise test` runs the release, Rust and
-  hosted macOS tests in a graphical session. The tests create a tiny synthetic
-  GGUF, use isolated data and capture only the test window under `dist/hancho-ui`.
+- Maintainers can run `mise test`, `make test` or **Run and Test on Mac mini**
+  in Codex after committing and pushing. The command uses GitHub CLI to join
+  or start [CI on the Mac mini](docs/runner-ci.md) as `runner-ci`. It launches
+  and quits the app, runs the full suite and saves the test windows in the
+  `hancho-ui` artifact. You can keep your local Hancho Debug open.
+- `mise build-tests` compiles the test bundle without launching it.
+  `mise test-local` runs the Rust, script and hosted macOS tests on your Mac.
+  The tests create a tiny synthetic GGUF, use isolated data and capture only
+  the test window under `dist/hancho-ui`.
 - Regenerate the project with `mise exec -- xcodegen generate` after editing
   `project.yml`. When upgrading Fritz, update both revision pins, regenerate,
   run `mise exec -- scripts/with-build.sh scripts/build-app.sh --resolve` and
