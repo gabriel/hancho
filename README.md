@@ -54,7 +54,8 @@ across projects. Use **New Chat** (⌘N) in the current project or the compose
 button beside a folder to start one there.
 
 Right-click a folder for **Project Settings** or a chat to rename, archive or
-delete it. Expand **Archived** inside a folder to restore a chat.
+delete it. Deleting the last active chat leaves the project empty. Choose
+**New Chat** to start again or expand **Archived** to restore a chat.
 
 Use **Archived Models** in the Local Models toolbar or on the [catalog page](https://hancho.app/catalog)
 to find older versions. Installed models stay in the main list and chat picker
