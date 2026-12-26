@@ -1,5 +1,11 @@
 # Publishing Hancho
 
+`make beta` and the mise release commands run [macos-release](https://github.com/gabriel/macos-release)
+under this checkout’s build lock. The tool is pinned by commit and SHA-256 in
+`mise.toml`. Update both together, then run `mise install` and `mise test-release`.
+`release.toml` selects the signed feed workflow, build commands, installer art,
+signing identity, Sparkle account and publication destinations.
+
 Use the Apple silicon release Mac and a clean checkout of the reviewed commit
 at the tip of `origin/main`. Run `mise setup` to resolve the pinned Sparkle tools
 for manual commands. The one-command beta runs setup itself.
@@ -14,8 +20,8 @@ builds add the trusted public key and `https://hancho.app/appcast.xml`.
 - Use a Keychain profile for Apple notarization. The default name is `REL`.
   `HANCHO_NOTARY_PROFILE` selects another stored profile.
 - The existing Sparkle Ed25519 key belongs to Keychain account `hancho`.
-  The release task checks its public half against `PUBLIC_KEY` in
-  `scripts/release.py`. If it is missing, unlock or restore the original
+  The release task checks its public half against `public_key` in
+  `release.toml`. If it is missing, unlock or restore the original
   Keychain entry. A new key would strand existing installations.
 - Sign in to GitHub CLI with release access to `gabriel/hancho`. Sign in to
   Wrangler with access to the `hancho` Worker, the private `hancho-updates`
@@ -44,7 +50,7 @@ when Hancho is already provisioned.
 
 ```sh
 release_dir="$HOME/Library/Application Support/Fritz Release"
-scripts/with-build.sh bash -c 'swift -suppress-warnings "$HANCHO_DERIVED_DATA/SourcePackages/checkouts/fritz/scripts/release-keychain.swift" import-sparkle "$1" hancho' _ "$release_dir" < /secure/path/to/hancho-export
+mise exec -- macos-release keychain import-sparkle "$release_dir" hancho < /secure/path/to/hancho-export
 ```
 
 Enable automatic selection only after the checks pass.
@@ -58,8 +64,8 @@ mise check-release-credentials
 For a custom directory set `HANCHO_RELEASE_CREDENTIALS_DIR` to its absolute
 path for every task. The dedicated setting takes precedence over
 `HANCHO_SIGNING_KEYCHAIN` and applies to app and DMG signing, notarization,
-and Sparkle feed generation and verification. The release tasks use Fritz’s
-pinned unlock helper and pipe the Hancho key to Sparkle over standard input.
+and Sparkle feed generation and verification. The release tasks use the
+pinned macos-release unlock helper and pipe the Hancho key to Sparkle over standard input.
 Without the override or Hancho marker, the original interactive setup applies.
 GitHub and Cloudflare authorization remain separate.
 
@@ -77,7 +83,7 @@ the installer, creates a GitHub prerelease, updates the signed Sparkle feed and
 checks the public download at [hancho.app/download/beta](https://hancho.app/download/beta).
 The existing Worker serves the new beta without a site deployment.
 
-Hancho uses the version selector in the pinned Fritz `scripts/next-release.py`.
+Hancho and Fritz share the macos-release version selector.
 It starts from the version in `Cargo.toml`, increments `-beta.N`, and moves to
 the next patch after a stable release. Both the signed feed and local
 `dist/releases/*/work/source.json` records reserve versions and build numbers.

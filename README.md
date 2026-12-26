@@ -96,9 +96,21 @@ mise dev-open
 
 `mise build` stages and signs `dist/Hancho.app` without launching it.
 `CONFIGURATION=release mise build` makes an optimized local build.
-Signing defaults to ad hoc. Set `HANCHO_CODE_SIGN_IDENTITY` to use a signing
-identity. `mise dev-quit` closes this checkout’s staged app. Source builds keep
+Debug builds use a stable `dev.fritz.Hancho.debug` identity across checkouts.
+They keep chats and catalog caches scoped to each checkout. The installed app
+uses `dev.fritz.Hancho`. `mise dev-quit` closes this checkout’s staged app. Source builds keep
 the production Sparkle feed disabled, including optimized builds.
+
+[macos-release](https://github.com/gabriel/macos-release) selects a single valid
+Apple Development certificate so macOS can [recognize rebuilt apps](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements).
+For multiple certificates, set `HANCHO_CODE_SIGN_IDENTITY` to an exact name or
+fingerprint from `security find-identity -v -p codesigning`, or save it on one
+line in `~/.config/hancho/debug-signing-identity` or the shared
+`~/.config/macos-release/debug-signing-identity` (in that order, respecting
+`XDG_CONFIG_HOME`). Only sign trusted checkouts. macOS may ask again for a new
+resource or identity. CI, Macs without a development certificate and optimized
+local builds default to ad hoc signing. Set `HANCHO_CODE_SIGN_IDENTITY=-` to
+request it explicitly. Ad hoc signatures may cause repeated permission prompts.
 
 On the [configured release Mac](docs/releases.md), `mise run beta` or
 `make beta` builds, notarizes and publishes the next beta from the clean
