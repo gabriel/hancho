@@ -24,9 +24,11 @@ files. You can continue chatting offline.
 
 The model catalog updates separately from the app. Hancho checks for signed
 metadata at launch, when Local Models becomes active and every six hours while
-the main window is open. Compatible new models, hardware results and reasoning
-options appear automatically. The check sends no chat text, file paths or list
-of installed models. Downloading weights always requires your action.
+the main window is open. In **Local Models**, click **Refresh Catalog** (⌘R)
+to check immediately and recalculate the memory budget. Compatible new models,
+hardware results and reasoning options appear automatically. The check sends
+no chat text, file paths or list of installed models. Downloading weights
+always requires your action.
 
 ## Start a chat
 

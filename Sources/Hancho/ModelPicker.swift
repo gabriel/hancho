@@ -112,6 +112,8 @@ struct LocalModelsView: View {
                 selection = id.map { ($0, workspace.modelTarget) }
             }), openFile: workspace.chooseFile,
             importStatus: workspace.importState.downloadStatus, importModel: { importing = true },
+            isRefreshingCatalog: workspace.checkingCatalog,
+            refreshCatalog: { await workspace.refreshCatalog(manual: true) },
             actions: { id in
                 if workspace.transferID == id, !workspace.files.contains(where: { $0.id == id }) {
                     Button("Stop Download") { workspace.stopDownload(id) }

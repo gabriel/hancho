@@ -36,9 +36,10 @@ is useful context. The default order gives no preference to size.
    The order is three, two, unknown, one, then zero. Unknown results get a
    chance ahead of models that missed most checks.
 3. Break ties with a recorded run of that exact download on the same chip and
-   memory size, then newer release date and model name. The catalog refreshes
-   the budget when it becomes active or the loaded model's allocation changes.
-   Download progress and individual chat tokens leave the order alone.
+   memory size, then newer release date and model name. The budget updates
+   when the window becomes active, the loaded model’s allocation changes or
+   you choose **Refresh Catalog** (⌘R). Download progress and individual chat
+   tokens leave the order alone.
 4. For the unsearched default list, bring forward up to three current models
    from different families that meet the requirements, pass all three checks
    and have no recorded runtime failure. Each appears once. If none qualify,

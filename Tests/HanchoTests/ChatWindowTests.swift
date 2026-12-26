@@ -361,6 +361,41 @@ import XCTest
         await workspace.shutdown()
     }
 
+    func testRefreshFromEmptyResultsShowsFailureWithoutClearingSearch() async throws {
+        let (workspace, window, _) = try modelsWindow()
+        defer { close(window) }
+        func waitUntil(_ ready: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(2)
+            while !ready() && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        window.layoutIfNeeded()
+        try await waitUntil { window.toolbar?.items.contains { $0 is NSSearchToolbarItem } == true }
+        let search = try XCTUnwrap(window.toolbar?.items.compactMap { $0 as? NSSearchToolbarItem }.first?.searchField)
+        let list = try modelList(in: window)
+        let query = "Missing model for refresh test"
+        search.stringValue = query
+        NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: search)
+        try await waitUntil { list.numberOfRows == 0 }
+        XCTAssertEqual(list.numberOfRows, 0)
+
+        // The isolated runtime has no update service. Manual errors must be
+        // visible even though automatic checks leave the catalog usable.
+        let refresh = try XCTUnwrap(window.toolbar?.items.first { $0.label == "Refresh Catalog" }?.view)
+        let center = NSPoint(x: refresh.bounds.midX, y: refresh.bounds.midY)
+        try click(refresh.convert(center, to: nil), in: window)
+        try await waitUntil { window.attachedSheet?.defaultButtonCell != nil }
+        let ok = try XCTUnwrap(window.attachedSheet?.defaultButtonCell)
+        ok.performClick(nil)
+        try await waitUntil { window.attachedSheet == nil }
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertEqual(search.stringValue, query)
+        XCTAssertEqual(list.numberOfRows, 0)
+        XCTAssertNil(workspace.transferID)
+        await workspace.shutdown()
+    }
+
     private func modelsWindow() throws -> (Workspace, NSPanel, UserDefaults) {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

@@ -18,7 +18,7 @@ final class Workspace {
     let db: ChatDatabase
     let runtime: NativeRuntime
     private(set) var catalog: NativeRuntime.Catalog
-    @ObservationIgnored private var checkingCatalog = false
+    private(set) var checkingCatalog = false
     let modelsDirectory: URL
     let importer = HuggingFaceImport()
     private(set) var history: ChatHistory
@@ -76,18 +76,22 @@ final class Workspace {
     }
     var currentError: String? { history.chat.flatMap { failures[$0.id] } }
 
-    func refreshCatalog() async {
-        guard let updates = runtime.updates, !checkingCatalog, !shuttingDown else { return }
+    @discardableResult
+    func refreshCatalog(manual: Bool = false) async -> String? {
+        guard let updates = runtime.updates else { return "Catalog updates are unavailable." }
+        guard !checkingCatalog, !shuttingDown else { return nil }
         checkingCatalog = true
         defer { checkingCatalog = false }
         do {
-            guard let next = try await updates.check(after: catalog.version, current: catalog.release),
-                  !shuttingDown else { return }
+            guard let next = try await updates.check(after: catalog.version, current: catalog.release, manual: manual),
+                  !shuttingDown else { return nil }
             catalog = try await runtime.installCatalog(next)
             refreshModels()
             try await updates.save(next)
+            return nil
         } catch {
             NativeRuntime.catalogLog.error("Model catalog refresh failed. \(error.localizedDescription, privacy: .private)")
+            return error.localizedDescription
         }
     }
 
