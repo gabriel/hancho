@@ -4,12 +4,15 @@ options:
   deploymentTarget:
     macOS: "15.0"
 packages:
+  SwiftComponentCatalog:
+    url: https://github.com/gabriel/swift-component-catalog.git
+    revision: 12bd823d40d88459933856973cbef603a3488c0a
   SwiftSettingsUI:
     url: https://github.com/gabriel/swift-settings-ui.git
     exactVersion: 0.1.8
   Fritz:
     url: https://github.com/gabriel/fritz.git
-    revision: 3709ebb456614f9c9d8aa156c75af33f4af43278
+    revision: f73cf8187f6a559803bc65a3544039eafb2a565e
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -31,16 +34,18 @@ targets:
         basedOnDependencyAnalysis: false
         outputFiles: ["$(DERIVED_FILE_DIR)/libhancho.a"]
     dependencies:
-      - package: Fritz
+      - package: SwiftComponentCatalog
         product: FritzChatUI
       - package: Fritz
         product: FritzState
-      - package: Fritz
+      - package: SwiftComponentCatalog
         product: FritzChatCore
-      - package: Fritz
+      - package: SwiftComponentCatalog
         product: FritzChatMarkdown
       - package: Fritz
         product: FritzUpdates
+      - package: SwiftComponentCatalog
+        product: FritzUpdateUI
       - package: SwiftSettingsUI
         product: SettingsUI
       - sdk: Accelerate.framework

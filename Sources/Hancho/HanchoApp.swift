@@ -1,4 +1,5 @@
 import FritzChatUI
+import FritzUpdateUI
 import FritzUpdates
 import SwiftUI
 

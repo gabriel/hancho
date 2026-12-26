@@ -1,12 +1,12 @@
 {
-  "originHash" : "14580e15133c4aba6e02a0b362238c07917d9edb6d5c18884f744378a5ac781f",
+  "originHash" : "3724063bc7754afd5916a2105031820d5371dfc3afb0dd871ebd1226456336b3",
   "pins" : [
     {
       "identity" : "fritz",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/gabriel/fritz.git",
       "state" : {
-        "revision" : "3709ebb456614f9c9d8aa156c75af33f4af43278"
+        "revision" : "f73cf8187f6a559803bc65a3544039eafb2a565e"
       }
     },
     {
@@ -24,6 +24,14 @@
       "state" : {
         "revision" : "7653e0fd5fedeac1951de8059ca891396f8b808c",
         "version" : "2.11.1"
+      }
+    },
+    {
+      "identity" : "swift-component-catalog",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/gabriel/swift-component-catalog.git",
+      "state" : {
+        "revision" : "12bd823d40d88459933856973cbef603a3488c0a"
       }
     },
     {
