@@ -6,7 +6,15 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/gabriel/fritz.git",
       "state" : {
-        "revision" : "5bde1a452318686db4180742a93f31858e183cea"
+        "revision" : "4afac5c21b4d02fcd8705dec8cb5151c0c50ed3c"
+      }
+    },
+    {
+      "identity" : "model-catalog",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/gabriel/model-catalog.git",
+      "state" : {
+        "revision" : "0b2764d2a03d234dab801c1cb70eb614506d03a5"
       }
     },
     {

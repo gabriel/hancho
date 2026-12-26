@@ -14,6 +14,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  website:
+    name: Check the homepage and update Worker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.22.2
+      - name: Package the Cloudflare Worker and website without credentials
+        working-directory: website
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit
+          npm test
+          npm run build
+
   macos:
     name: Build Hancho and check the native runtime
     runs-on: macos-26
@@ -45,15 +63,6 @@ jobs:
       - run: mise check
       - name: Check the release workflow without credentials
         run: mise test-release
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24.22.2
-      - name: Package the Cloudflare Worker and website without credentials
-        working-directory: website
-        run: |
-          npm ci --ignore-scripts --no-fund --no-audit
-          npm test
-          npm run build
       - name: Stage and inspect Hancho
         run: |
           mise build
@@ -61,6 +70,8 @@ jobs:
           codesign --verify --deep --strict "$app"
           test "$(ls -1 "$app/Contents/MacOS")" = Hancho
           test ! -d "$app/Contents/PlugIns"
+          test -f "$app/Contents/Resources/Licenses/model-catalog.txt"
+          test -z "$(find "$app" -name ModelCatalog.json -print -quit)"
           test -x "$app/Contents/Frameworks/Sparkle.framework/Sparkle"
           if plutil -extract SUFeedURL raw "$app/Contents/Info.plist"; then
             echo "Development builds must not check the production update feed." >&2

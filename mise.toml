@@ -31,6 +31,7 @@ run = "scripts/with-build.sh scripts/build-app.sh --quit"
 
 [tasks.check]
 description = "Verify library revisions, formatting, and Rust lints"
+tools = { python = "3.12.14" }
 run = "scripts/with-build.sh scripts/check.sh"
 
 [tasks.build-tests]
@@ -46,11 +47,6 @@ run = "scripts/with-build.sh scripts/build-app.sh --test"
 description = "Test release selection and publishing without credentials"
 tools = { python = "3.12.14" }
 run = "scripts/with-build.sh python3 -B -m unittest discover -s scripts"
-
-[tasks.site-catalog]
-description = "Build Hancho's local subset of the pinned Fritz web catalog"
-tools = { node = "24.22.2" }
-run = "scripts/with-build.sh node website/build-catalog.js"
 
 [tasks.check-release-credentials]
 description = "Check Developer ID, Apple notarization and Hancho’s existing Sparkle key"

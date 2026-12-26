@@ -22,7 +22,8 @@ xcode=(xcodebuild -project Hancho.xcodeproj -scheme Hancho -configuration "$conf
        -derivedDataPath "$HANCHO_DERIVED_DATA" -destination "platform=macOS,arch=$(uname -m)")
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then xcode+=(-packageAuthorizationProvider netrc); fi
 if [[ "${1:-}" == --resolve ]]; then
-  cargo generate-lockfile
+  # Keep unrelated package versions locked when updating Fritz and its catalog.
+  cargo fetch
   exec "${xcode[@]}" -resolvePackageDependencies
 fi
 xcode+=(-onlyUsePackageVersionsFromResolvedFile HANCHO_BUILD_ACTIVE="$PWD"
@@ -61,7 +62,7 @@ mkdir -p "$licenses"
 cp LICENSE "$licenses/AGPL-3.0.txt"
 cp "$packages/fritz/Packages/Bonsplit/LICENSE" "$licenses/Bonsplit.txt"
 cp "$packages/fritz"/resources/licenses/llama.cpp-*.txt "$licenses/"
-for package in textual swiftui-math swift-concurrency-extras swift-forms-ui swift-settings-ui; do
+for package in model-catalog textual swiftui-math swift-concurrency-extras swift-forms-ui swift-settings-ui; do
   cp "$packages/$package/LICENSE" "$licenses/$package.txt"
 done
 cp "$HANCHO_DERIVED_DATA/SourcePackages/artifacts/sparkle/Sparkle/LICENSE" "$licenses/Sparkle.txt"
