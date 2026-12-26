@@ -35,11 +35,22 @@ of installed models. Downloading weights always requires your action.
    You can also choose **Create Without Model** and set one up later.
 3. Select **Use Model**, create the project and send a message.
 
-Open **Models → Local Models…** to compare memory, context and download size,
-or to import a public, single-file GGUF from Hugging Face. **Models → Open
-GGUF…** opens a local file in place. Expand a project folder in the sidebar
-to open a chat, or search by title across projects. Use **New Chat** (⌘N) in
-the current project or the compose button beside a folder to start one there.
+Open **Models → Local Models…** to compare downloads. [**For This Mac**](docs/local-model-discovery.md)
+starts with up to three compatible models from different families that passed
+three chat checks. Other models follow in the same list. Choose **Released**
+for newest first, **Runnable** to filter by RAM and Metal, or **Families** to
+compare variants together. Shuffle opens another result from the current search
+and filters.
+
+Select a row for details and **Download**. Collapse it with the disclosure
+arrow or Escape to keep browsing with a small progress bar. Expand it for
+transfer speed, estimated time remaining and **Stop Download**. Choose
+**Use Model** when you're ready. You can also import a public, single-file
+GGUF from Hugging Face or use **Models → Open GGUF…** to open one in place.
+
+Expand a project folder in the sidebar to open a chat, or search by title
+across projects. Use **New Chat** (⌘N) in the current project or the compose
+button beside a folder to start one there.
 
 Right-click a folder for **Project Settings** or a chat to rename, archive or
 delete it. Expand **Archived** inside a folder to restore a chat.
@@ -49,10 +60,11 @@ to find older versions. Installed models stay in the main list and chat picker
 until you remove the files.
 
 Search Local Models or the web catalog for **M2 Pro** to find downloads
-verified on a 32 GB Mac. **GiB left** shows the lowest estimated system
-memory available during completed chats. Open a model for the tested
-window, app, KV cache and starting memory. A result marked **in Fritz**
-was measured only in Fritz. Other apps affect the room available today.
+verified on a 32 GB Mac. When the chip and memory match, **Test** shows the
+lowest estimated system memory available during the recorded chats. Expand
+a model for the tested window, app, KV cache and starting memory. **Likely
+fits** uses the published requirements. Other apps affect the room available
+today.
 
 Open **Model Status** in the toolbar to see free system memory and the loaded
 model’s weights, KV cache and state, and compute buffers. The total reflects
@@ -123,7 +135,7 @@ revision for Swift and Rust. A sibling checkout is unnecessary.
 | Library | Responsibility |
 | --- | --- |
 | `FritzChatUI` | Project setup, transcript, composer, model picker, Local Models window and dialogs |
-| `ModelCatalogTypes`, `ModelCatalogUpdates` and `model-catalog` | Hardware measurements, cache estimates, signed updates and the in-process chat selection |
+| `ModelCatalogTypes`, `ModelCatalogUpdates` and `model-catalog` | Chat checks, hardware measurements, cache estimates, signed updates and the in-process chat selection |
 | `FritzChatCore` | Chat history, model metadata, hardware and reasoning options |
 | `FritzChatMarkdown` | Selectable Markdown rendering with offline attachment handling |
 | `FritzState` | SQLite connections, transactions and migrations |

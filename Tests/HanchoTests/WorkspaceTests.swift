@@ -61,10 +61,26 @@ import XCTest
         XCTAssertEqual(hancho.map(\.minimumAvailableGiB).min(), 3.43)
         XCTAssertEqual(run.contextTokens, 32_768)
         XCTAssertEqual(model.contextTokens, 1_048_576)
+        XCTAssertEqual(model.localEvaluation?.chatChecksPassed, 3)
 
         let file = LocalFile(path: root.appending(path: model.file).path, name: model.name,
                              size: model.size, context: model.contextTokens, repository: nil)
         XCTAssertNil(LocalModel(file: file).hardwareVerifications)
+        XCTAssertNil(LocalModel(file: file).localEvaluation)
+    }
+
+    func testStaleDownloadActionsCannotStopAnotherModelOrChat() async throws {
+        let workspace = try open(directory())
+        let operation = Task<Void, Never> {}
+        workspace.task = operation
+        workspace.stopDownload("first")
+        XCTAssertFalse(operation.isCancelled)
+        workspace.transferID = "second"
+        workspace.stopDownload("first")
+        XCTAssertFalse(operation.isCancelled)
+        workspace.stopDownload("second")
+        XCTAssertTrue(operation.isCancelled)
+        await workspace.shutdown()
     }
 
     func testArchivedModelReturnsToPickerWhileInstalled() throws {

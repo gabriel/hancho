@@ -8,7 +8,7 @@ import XCTest
     func testProjectAndChatStayVisibleAtMinimumWidth() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        addTeardownBlock { try FileManager.default.removeItem(at: root) }
         let url = root.appending(path: "example.sqlite")
         let db = try ChatDatabase(url: url)
         try db.createProject("Reading list")
@@ -50,7 +50,7 @@ import XCTest
         window.appearance = NSAppearance(named: .aqua)
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
-        defer { window.close() }
+        defer { close(window) }
         try await capture(window, name: "empty")
         let split = try XCTUnwrap(find(NSSplitView.self, in: host))
         let sidebar = try XCTUnwrap(split.arrangedSubviews.first)
@@ -103,7 +103,7 @@ import XCTest
         let models = NSHostingController(rootView: LocalModelsView(workspace: workspace))
         window.contentViewController = models
         window.setContentSize(NSSize(width: 900, height: 620))
-        try await capture(window, name: "models")
+        try await capture(window, name: "models-installed")
         XCTAssertLessThanOrEqual(models.view.fittingSize.width, 900)
         // This host is reused between scenes. A toolbar installed by a
         // previous host must not leak into a standalone sheet capture.
@@ -141,6 +141,250 @@ import XCTest
         XCTAssertLessThanOrEqual(settings.view.fittingSize.width, 440)
         await fresh.shutdown()
         await workspace.shutdown()
+    }
+
+    func testLocalModelsExpandInPlaceAndKeepTransfersWhenCollapsed() async throws {
+        let (workspace, window, defaults) = try modelsWindow()
+        defer { close(window) }
+        try await capture(window, name: "models")
+        var list = try modelList(in: window)
+        let count = list.numberOfRows
+        func clickAction(in row: Int) throws {
+            let rect = list.rect(ofRow: row)
+            try click(list.convert(NSPoint(x: rect.maxX - 66, y: rect.maxY - 24), to: nil), in: window)
+        }
+        let row = try firstModelRow(in: list)
+        let model = try XCTUnwrap(workspace.pickerModels.first)
+        let initialHeight = list.rect(ofRow: row).height
+        list.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        try await capture(window, name: "catalog-expanded")
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertEqual(list.numberOfRows, count + 1)
+        XCTAssertGreaterThan(list.rect(ofRow: row + 1).height, initialHeight)
+        XCTAssertNil(workspace.transferID)
+        XCTAssertNil(workspace.editor?.model)
+
+        let size = model.size
+        // Give Stop Download a cancellable operation without any network traffic.
+        let (events, continuation) = AsyncStream<Void>.makeStream()
+        defer { continuation.finish() }
+        let operation = Task { for await _ in events {} }
+        workspace.task = operation
+        workspace.transferID = model.id
+        workspace.transfers[model.id] = .checking
+        try await capture(window, name: "catalog-preparing")
+        XCTAssertTrue(try XCTUnwrap(find(NSProgressIndicator.self, in: list)).isIndeterminate)
+        workspace.transfers[model.id] = .downloading(downloaded: size * 39 / 100, total: size,
+                                                     bytesPerSecond: 32_000_000)
+        try await capture(window, name: "catalog-downloading")
+        let expandedBar = try XCTUnwrap(find(NSProgressIndicator.self, in: list))
+        XCTAssertEqual(expandedBar.doubleValue, 0.39, accuracy: 0.001)
+        let fullWidth = expandedBar.frame.width
+
+        // Keyboard traversal skips the detail row and leaves the transfer running.
+        func press(_ characters: String, code: UInt16, flags: NSEvent.ModifierFlags = []) throws {
+            let key = try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
+            ))
+            window.sendEvent(key)
+        }
+        XCTAssertTrue(window.makeFirstResponder(list))
+        try press(String(UnicodeScalar(NSDownArrowFunctionKey)!), code: 125, flags: [.numericPad, .function])
+        try await capture(window, name: "catalog-next")
+        XCTAssertEqual(list.selectedRow, row + 1)
+        XCTAssertEqual(list.numberOfRows, count + 1)
+        XCTAssertEqual(workspace.transferID, model.id)
+        try press("\u{1b}", code: 53)
+        workspace.transfers[model.id] = .downloading(downloaded: size * 61 / 100, total: size,
+                                                     bytesPerSecond: 35_000_000)
+        try await capture(window, name: "catalog-collapsed")
+        let compactBar = try XCTUnwrap(find(NSProgressIndicator.self, in: list))
+        XCTAssertEqual(compactBar.doubleValue, 0.61, accuracy: 0.001)
+        XCTAssertLessThan(compactBar.frame.width, fullWidth)
+        XCTAssertEqual(list.selectedRow, -1)
+        XCTAssertEqual(list.numberOfRows, count)
+        XCTAssertEqual(list.rect(ofRow: row).height, initialHeight)
+        XCTAssertEqual(workspace.transferID, model.id)
+
+        window.setContentSize(NSSize(width: 860, height: 400))
+        try await capture(window, name: "catalog-narrow")
+        window.appearance = NSAppearance(named: .darkAqua)
+        defaults.set("Families", forKey: "localModels.layout")
+        try await capture(window, name: "catalog-families")
+        list = try modelList(in: window)
+        XCTAssertEqual(list.enclosingScrollView?.scrollerStyle, NSScroller.preferredScrollerStyle)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(window.contentView).fittingSize.width, 860)
+        XCTAssertEqual(workspace.transferID, model.id)
+        let first = try firstModelRow(in: list)
+        list.selectRowIndexes(IndexSet(integer: first), byExtendingSelection: false)
+        try await capture(window, name: "catalog-families-downloading")
+        XCTAssertEqual(try XCTUnwrap(find(NSProgressIndicator.self, in: list)).doubleValue, 0.61, accuracy: 0.001)
+        defaults.set("List", forKey: "localModels.layout")
+        try await capture(window, name: "catalog-switched")
+        list = try modelList(in: window)
+        XCTAssertEqual(list.numberOfRows, count + 1)
+        XCTAssertEqual(list.selectedRow, row)
+
+        XCTAssertFalse(operation.isCancelled)
+        try clickAction(in: row + 1)
+        try await capture(window, name: "catalog-stopping")
+        XCTAssertTrue(operation.isCancelled)
+        workspace.endOperation()
+        workspace.transferID = nil
+        workspace.transfers[model.id] = .failed("The connection was interrupted. Retry to resume the download.")
+        try await capture(window, name: "catalog-retry")
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertNil(workspace.editor?.model)
+        workspace.transfers[model.id] = nil
+        try FileManager.default.createDirectory(at: workspace.modelsDirectory, withIntermediateDirectories: true)
+        try TinyModel.write(to: model.url(in: workspace.modelsDirectory))
+        workspace.refreshModels()
+        XCTAssertTrue(workspace.installed.contains(model.id))
+        try await capture(window, name: "catalog-installed")
+        XCTAssertNil(find(NSProgressIndicator.self, in: list))
+        try clickAction(in: row + 1)
+        try await capture(window, name: "catalog-used")
+        XCTAssertEqual(workspace.editor?.model, model.id)
+        XCTAssertEqual(list.selectedRow, -1)
+        await workspace.shutdown()
+    }
+
+    func testCatalogFiltersShuffleAndLayoutChangesKeepTheRightRowVisible() async throws {
+        let (workspace, window, defaults) = try modelsWindow()
+        defer { close(window) }
+        try await capture(window, name: "catalog-list")
+        var list = try modelList(in: window)
+        let count = list.numberOfRows
+        let model = try XCTUnwrap(workspace.pickerModels.first)
+        let row = try firstModelRow(in: list)
+        // Hide this model while selected. Restoring it must leave all rows collapsed.
+        list.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        try await capture(window, name: "catalog-before-filter")
+        defaults.set("Downloaded", forKey: "localModels.downloadFilter")
+        try await capture(window, name: "catalog-filtered")
+        XCTAssertEqual(list.selectedRow, -1)
+        defaults.set("All Download States", forKey: "localModels.downloadFilter")
+        try await capture(window, name: "catalog-reset")
+        XCTAssertEqual(list.numberOfRows, count)
+        XCTAssertEqual(list.selectedRow, -1)
+
+        window.setContentSize(NSSize(width: 860, height: 400))
+        window.appearance = NSAppearance(named: .darkAqua)
+        func checkSelection() throws {
+            let selected = try XCTUnwrap(list.selectedRowIndexes.first)
+            XCTAssertTrue(list.visibleRect.contains(list.rect(ofRow: selected)))
+            XCTAssertTrue(list.visibleRect.intersects(list.rect(ofRow: selected + 1)))
+        }
+        let last = count - 1
+        list.selectRowIndexes(IndexSet(integer: last), byExtendingSelection: false)
+        try await capture(window, name: "catalog-last")
+        XCTAssertEqual(list.selectedRow, last)
+        for layout in ["Families", "List"] {
+            defaults.set(layout, forKey: "localModels.layout")
+            try await capture(window, name: "catalog-last-\(layout)")
+            list = try modelList(in: window)
+            try checkSelection()
+        }
+
+        let shuffle = try XCTUnwrap(window.toolbar?.items.first { $0.label == "Pick a Random Model" }?.view)
+        let center = NSPoint(x: shuffle.bounds.midX, y: shuffle.bounds.midY)
+        try click(shuffle.convert(center, to: nil), in: window)
+        try await capture(window, name: "catalog-shuffle")
+        try checkSelection()
+        XCTAssertNotEqual(list.selectedRow, last)
+        XCTAssertEqual(list.numberOfRows, count + 1)
+        XCTAssertNil(workspace.transferID)
+        XCTAssertNil(workspace.editor?.model)
+        XCTAssertNil(window.attachedSheet)
+
+        let search = try XCTUnwrap(window.toolbar?.items.compactMap { $0 as? NSSearchToolbarItem }.first?.searchField)
+        func searchModels(_ query: String) {
+            search.stringValue = query
+            NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: search)
+        }
+        searchModels("No such model for this test")
+        try await capture(window, name: "catalog-empty")
+        XCTAssertEqual(list.numberOfRows, 0)
+        XCTAssertEqual(list.selectedRow, -1)
+        searchModels(model.id)
+        try await capture(window, name: "catalog-search")
+        let onlyMatch = try firstModelRow(in: list)
+        XCTAssertEqual(onlyMatch, list.numberOfRows - 1)
+        let position = list.rect(ofRow: onlyMatch)
+        let triangle = list.convert(NSPoint(x: position.minX + 24, y: position.midY), to: nil)
+        try click(triangle, in: window)
+        try await capture(window, name: "catalog-disclose")
+        XCTAssertEqual(list.selectedRow, onlyMatch)
+        try click(triangle, in: window)
+        try await capture(window, name: "catalog-close")
+        XCTAssertEqual(list.selectedRow, -1)
+        await workspace.shutdown()
+    }
+
+    private func modelsWindow() throws -> (Workspace, NSPanel, UserDefaults) {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let workspace = try Workspace(database: root.appending(path: "models.sqlite"),
+                                      modelsDirectory: root.appending(path: "Hancho/Models"), runtime: NativeRuntime())
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: root.lastPathComponent))
+        addTeardownBlock { @MainActor [weak workspace] in
+            UserDefaults(suiteName: root.lastPathComponent)?.removePersistentDomain(forName: root.lastPathComponent)
+            // SwiftUI can retain a closing row for the end of its animation.
+            // Wait for the workspace to release SQLite before removing the file.
+            let deadline = ContinuousClock.now + .seconds(2)
+            while workspace != nil && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            guard workspace == nil else { return XCTFail("The closed catalog retained the workspace.") }
+            try FileManager.default.removeItem(at: root)
+        }
+        let host = NSHostingController(rootView: LocalModelsView(workspace: workspace).defaultAppStorage(defaults))
+        host.sizingOptions = []
+        let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 900, height: 620),
+                             styleMask: [.titled, .resizable, .closable, .miniaturizable, .nonactivatingPanel],
+                             backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.toolbarStyle = .unified
+        window.animationBehavior = .none
+        host.view.frame = NSRect(x: 0, y: 0, width: 900, height: 620)
+        window.contentViewController = host
+        window.setContentSize(NSSize(width: 900, height: 620))
+        window.appearance = NSAppearance(named: .aqua)
+        window.center()
+        window.orderBack(nil)
+        window.makeKey()
+        return (workspace, window, defaults)
+    }
+
+    private func close(_ window: NSWindow) {
+        window.makeFirstResponder(nil)
+        window.toolbar = nil
+        window.contentViewController = nil
+        window.close()
+    }
+
+    private func modelList(in window: NSWindow) throws -> NSTableView {
+        let view = try XCTUnwrap(window.contentView)
+        return try XCTUnwrap(find(NSTableView.self, in: view))
+    }
+
+    private func firstModelRow(in list: NSTableView) throws -> Int {
+        try XCTUnwrap((0..<list.numberOfRows).first {
+            list.rowView(atRow: $0, makeIfNecessary: true)?.isGroupRowStyle == false
+        })
+    }
+
+    private func click(_ point: NSPoint, in window: NSWindow) throws {
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        }
+        // Both events stay inside the hosted test application.
+        NSApp.postEvent(try event(.leftMouseUp), atStart: true)
+        window.sendEvent(try event(.leftMouseDown))
     }
 
     private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
