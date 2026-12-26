@@ -11,7 +11,9 @@ permissions:
 
 concurrency:
   group: hancho-${{ github.ref }}
-  cancel-in-progress: true
+  # Let the active run quit the app and restore the Debug bundle. A new push
+  # replaces the pending run while the active one finishes.
+  cancel-in-progress: false
 
 jobs:
   website:

@@ -18,7 +18,8 @@ Fritz. Under that lock, it opens the signed Debug app at
 `~/Library/Developer/Hancho/Debug/Hancho.app`, checks for a successful launch
 with a fresh database, quits it and runs the hosted XCTest suite. Hancho's
 own app lock protects the swap to the test host and back. Leave both lock
-files in place so all contenders lock the same files.
+files in place so all contenders lock the same files. New pushes replace a
+pending run and let the active run finish restoring the app.
 
 Download **hancho-ui** from the Actions run for seven days. It contains PNGs
 of synthetic windows from the test process. No personal data directories,
