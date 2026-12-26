@@ -30,6 +30,7 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
     private var reasoning: [ModelGuidance.Option]?
     private(set) var releaseDate: String?
     private(set) var runtimeVerified: Bool?
+    private(set) var hardwareVerifications: [LocalModelVerification]?
     private(set) var kvCacheEstimate: KVCacheEstimate?
 
     private enum CodingKeys: String, CodingKey {
@@ -41,6 +42,7 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
         case reasoning = "reasoning_options"
         case releaseDate = "release_date"
         case runtimeVerified = "runtime_verified"
+        case hardwareVerifications = "hardware_verifications"
         case kvCacheEstimate = "kv_cache_estimate"
     }
 

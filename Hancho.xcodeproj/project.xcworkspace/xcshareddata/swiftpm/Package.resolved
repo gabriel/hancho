@@ -6,7 +6,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/gabriel/fritz.git",
       "state" : {
-        "revision" : "954d85d3fa5b7445616eef3125752776774e2973"
+        "revision" : "5bde1a452318686db4180742a93f31858e183cea"
       }
     },
     {

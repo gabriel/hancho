@@ -42,6 +42,12 @@ Use **Archived Models** in the Local Models toolbar or on the [catalog page](htt
 to find older versions. Installed models stay in the main list and chat picker
 until you remove the files.
 
+Search Local Models or the web catalog for **M2 Pro** to find downloads
+verified on a 32 GB Mac. **GiB left** shows the lowest estimated system
+memory available during completed chats. Open a model for the tested
+window, app, KV cache and starting memory. A result marked **in Fritz**
+was measured only in Fritz. Other apps affect the room available today.
+
 Open **Model Status** in the toolbar to see free system memory and the loaded
 model’s weights, KV cache and state, and compute buffers. The total reflects
 buffer sizes at load time. Weights read on demand from disk appear separately.
@@ -117,7 +123,7 @@ A sibling checkout is unnecessary.
 | `swift-settings-ui` | Native macOS Settings form and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/954d85d3fa5b7445616eef3125752776774e2973/docs/libraries.md).
+Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/5bde1a452318686db4180742a93f31858e183cea/docs/libraries.md).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 
