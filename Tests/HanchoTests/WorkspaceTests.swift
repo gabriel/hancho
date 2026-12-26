@@ -1,3 +1,4 @@
+import FritzChatCore
 import SQLite3
 import XCTest
 @testable import Hancho
@@ -62,11 +63,34 @@ import XCTest
         XCTAssertEqual(run.contextTokens, 32_768)
         XCTAssertEqual(model.contextTokens, 1_048_576)
         XCTAssertEqual(model.localEvaluation?.chatChecksPassed, 3)
+        XCTAssertLessThan(model.residentWeightBytes, model.size)
+        XCTAssertNotNil(model.kvCacheEstimate)
 
         let file = LocalFile(path: root.appending(path: model.file).path, name: model.name,
                              size: model.size, context: model.contextTokens, repository: nil)
-        XCTAssertNil(LocalModel(file: file).hardwareVerifications)
-        XCTAssertNil(LocalModel(file: file).localEvaluation)
+        let imported = LocalModel(file: file)
+        XCTAssertNil(imported.hardwareVerifications)
+        XCTAssertNil(imported.localEvaluation)
+        XCTAssertEqual(imported.residentWeightBytes, file.size)
+        XCTAssertNil(imported.kvCacheEstimate)
+    }
+
+    func testPicksCheckTheReferenceCacheAndAvailableRAMForBundledModels() throws {
+        let models = try NativeRuntime().initialCatalog.models
+        let large = try XCTUnwrap(models.first { $0.id == "qwopus3.8-27b-flash-q4_k_m" })
+        let small = try XCTUnwrap(models.first { $0.id == "qwen4-35b-a3b-iq3_xxs" })
+        let candidates = [large, small]
+        // Both recommend 32 GB and pass the chat checks. At their reference
+        // windows the resident weights and cache need 31.8 and 15.5 GiB.
+        func picks(installed: Int, available: UInt64) -> Set<String> {
+            let mac = LocalModelHardware(memoryGB: installed, appleSilicon: true,
+                                         availableMemoryBytes: available << 30)
+            let ranked = mac.recommendations(from: candidates) { $0 }
+            return Set(ranked.picks.map(\.id))
+        }
+        XCTAssertEqual(picks(installed: 64, available: 50), [large.id, small.id])
+        XCTAssertEqual(picks(installed: 32, available: 32), [small.id])
+        XCTAssertTrue(picks(installed: 32, available: 16).isEmpty)
     }
 
     func testStaleDownloadActionsCannotStopAnotherModelOrChat() async throws {
@@ -118,6 +142,38 @@ import XCTest
         XCTAssertNil(workspace.storageError)
     }
 
+    func testLegacyCacheOverrideIsIgnoredForManualLoadAndChat() async throws {
+        let root = try directory()
+        let model = root.appending(path: "previous.gguf")
+        try TinyModel.write(to: model)
+        let database = root.appending(path: "chat.sqlite")
+        try ChatDatabase(url: database).recordSelection(model.path)
+        var connection: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(database.path, &connection), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(connection, "UPDATE model_settings SET quantized = 1", nil, nil, nil), SQLITE_OK)
+        XCTAssertEqual(sqlite3_changes(connection), 1)
+        sqlite3_close(connection)
+
+        let workspace = try open(root)
+        XCTAssertEqual(workspace.recentIDs, [model.path])
+        try firstProject(workspace)
+        let chat = try XCTUnwrap(workspace.history.chat)
+        workspace.openFile(model, for: workspace.modelTarget)
+        try await waitForOperation(workspace)
+        workspace.toggle(model.path)
+        try await waitForOperation(workspace)
+        XCTAssertEqual(workspace.status?.memory?.quantized, false)
+        workspace.toggle(model.path)
+        try await waitForOperation(workspace)
+        XCTAssertNil(workspace.status)
+        workspace.editDraft("Hello", chat: chat.id)
+        workspace.send()
+        try await waitForOperation(workspace)
+        XCTAssertEqual(workspace.history.turns.map(\.response), ["OK"])
+        XCTAssertEqual(workspace.status?.memory?.quantized, false)
+        await workspace.shutdown()
+    }
+
     func testModelStatusTracksLoadedBuffersAndReusedPrompt() async throws {
         let root = try directory()
         let model = root.appending(path: "memory.gguf")
@@ -164,18 +220,13 @@ import XCTest
         XCTAssertLessThanOrEqual(third.cachedInputTokens, second.inputTokens)
         XCTAssertEqual(workspace.history.turns.map(\.response), ["OK", "Again", "Again"])
 
-        workspace.setQuantized(true, for: model.path)
-        XCTAssertEqual(workspace.status?.memory, standard, "Preferences only apply on the next load")
         workspace.toggle(model.path)
         try await waitForOperation(workspace)
         XCTAssertNil(workspace.status)
         XCTAssertNil(workspace.lastTiming)
         workspace.toggle(model.path)
         try await waitForOperation(workspace)
-        let compact = try XCTUnwrap(workspace.status?.memory)
-        XCTAssertTrue(compact.quantized)
-        XCTAssertEqual(compact.contextTokens, standard.contextTokens)
-        XCTAssertLessThan(compact.contextBytes, standard.contextBytes)
+        XCTAssertEqual(workspace.status?.memory, standard)
         XCTAssertNil(workspace.status?.lastUsage)
         await workspace.shutdown()
     }
@@ -191,13 +242,11 @@ import XCTest
             """.utf8))
         workspace.observeLoad(event, model: id)
         XCTAssertEqual(workspace.status?.memory?.quantized, true)
-        XCTAssertFalse(workspace.quantized(id))
         await workspace.shutdown()
 
         let reopened = try open(root)
-        XCTAssertFalse(reopened.quantized(id))
-        XCTAssertEqual(reopened.settings[id]?.quantizedFit, 16_384)
-        XCTAssertNil(reopened.settings[id]?.standardFit)
+        XCTAssertEqual(reopened.contextFits[id]?.quantized, 16_384)
+        XCTAssertNil(reopened.contextFits[id]?.standard)
         await reopened.shutdown()
     }
 
@@ -228,15 +277,14 @@ import XCTest
     }
 
     func testMidChatExpansionReusesOnlyTheSameModelAndExactPrefix() async throws {
-        enum Scenario: CaseIterable { case standard, quantized, edited, replaced }
+        enum Scenario: CaseIterable { case unchanged, edited, replaced }
         for scenario in Scenario.allCases {
             let root = try directory()
             let model = root.appending(path: "grow.gguf")
             try TinyModel.write(to: model, contextLength: 65_536)
             let runtime = try NativeRuntime()
-            let quantized = scenario == .quantized
             var request = ModelRequest(operation: .chat, directory: root.path, model: model.path,
-                                       messages: [Message(role: .user, content: "Hello")], quantized: quantized)
+                                       messages: [Message(role: .user, content: "Hello")])
             var previous: UInt64 = 0
             try await runtime.run(request) { event in
                 if event.type == .complete {
@@ -261,14 +309,14 @@ import XCTest
                 if event.type == .loaded {
                     let memory = try XCTUnwrap(event.modelMemory)
                     windows.append(memory.contextTokens)
-                    XCTAssertEqual(memory.quantized, quantized)
+                    XCTAssertFalse(memory.quantized)
                 }
                 if event.type == .delta { output += try XCTUnwrap(event.text) }
                 if event.type == .complete { cached = event.usage?.cachedInputTokens }
             }
             XCTAssertEqual(windows, [32_768, 65_536], "\(scenario)")
             XCTAssertEqual(output, "Again", "\(scenario)")
-            let shouldReuse = scenario == .standard || scenario == .quantized
+            let shouldReuse = scenario == .unchanged
             XCTAssertEqual(cached, shouldReuse ? previous : 0, "\(scenario)")
             await runtime.shutdown()
         }
@@ -301,7 +349,7 @@ import XCTest
         }
     }
 
-    func testPressureReleasesIdleAndActiveModelsWithoutChangingPreferencesOrLosingDrafts() async throws {
+    func testPressureReleasesIdleAndActiveModelsWithoutLosingDrafts() async throws {
         let root = try directory()
         let model = root.appending(path: "pressure.gguf")
         try TinyModel.write(to: model)
@@ -310,10 +358,9 @@ import XCTest
         let chat = try XCTUnwrap(workspace.history.chat)
         workspace.openFile(model, for: workspace.modelTarget)
         try await waitForOperation(workspace)
-        workspace.setQuantized(true, for: model.path)
         workspace.toggle(model.path)
         try await waitForOperation(workspace)
-        XCTAssertEqual(workspace.status?.memory?.quantized, true)
+        XCTAssertNotNil(workspace.status?.memory)
 
         workspace.releaseForMemoryPressure()
         try await waitForOperation(workspace)
@@ -329,13 +376,12 @@ import XCTest
         XCTAssertEqual(workspace.currentError, Workspace.memoryMessage)
         XCTAssertEqual(workspace.history.draft, draft)
         XCTAssertTrue(workspace.history.turns.isEmpty)
-        XCTAssertTrue(workspace.quantized(model.path))
 
         workspace.send()
         try await waitForOperation(workspace)
         XCTAssertNil(workspace.currentError)
         XCTAssertEqual(workspace.history.turns.map(\.response), ["OK"])
-        XCTAssertEqual(workspace.status?.memory?.quantized, true)
+        XCTAssertNotNil(workspace.status?.memory)
         await workspace.shutdown()
     }
 
@@ -540,7 +586,6 @@ import XCTest
         workspace.selectChat(first.id)
         workspace.use(model, for: target)
         workspace.setEffort(effort)
-        workspace.setQuantized(true, for: model.id)
         workspace.editDraft("Unfinished", chat: first.id)
         workspace.selectChat(second.id)
         workspace.updateChat(first.id, action: .archive)
@@ -556,7 +601,6 @@ import XCTest
         reopened.selectChat(previous.id)
         XCTAssertEqual(reopened.history.draft, "Unfinished")
         XCTAssertEqual(reopened.effort, effort)
-        XCTAssertTrue(reopened.quantized(model.id))
         XCTAssertEqual(reopened.recentIDs.first, model.id)
         reopened.updateChat(second.id, action: .delete)
         XCTAssertEqual(reopened.history.chat?.id, first.id)

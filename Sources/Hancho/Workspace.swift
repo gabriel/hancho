@@ -32,7 +32,7 @@ final class Workspace {
     var files: [LocalModel]
     var installed: Set<String> = []
     var recentIDs: [String]
-    var settings: [String: ModelSettings]
+    var contextFits: [String: ModelContextFits]
     var status: LocalModelStatus?
     var lastTiming: LocalModelTiming? { status?.lastTiming }
     var transferID: String?
@@ -59,7 +59,7 @@ final class Workspace {
         self.modelsDirectory = modelsDirectory
         history = try db.history()
         files = try db.localFiles().map(LocalModel.init(file:))
-        settings = try db.modelSettings()
+        contextFits = try db.contextFits()
         recentIDs = try db.recentModels()
         refreshModels()
         if history.projects.isEmpty { newProject() }
@@ -219,7 +219,7 @@ final class Workspace {
         failures[chat.id] = nil
         reply = Reply(project: project.id, chat: chat.id, turn: turn.id, title: history.chat?.title ?? chat.title)
         let request = ModelRequest(operation: .chat, directory: modelsDirectory.path, model: model, messages: messages,
-                                   effort: chat.effort, quantized: quantized(model))
+                                   effort: chat.effort)
         task = Task { await generate(request, model: model, draft: draft) }
     }
 

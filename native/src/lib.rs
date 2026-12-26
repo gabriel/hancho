@@ -39,8 +39,6 @@ enum Request {
     Load {
         directory: PathBuf,
         model: String,
-        #[serde(default)]
-        quantized: bool,
     },
     Unload {},
     Chat {
@@ -48,8 +46,6 @@ enum Request {
         model: String,
         messages: Vec<Message>,
         effort: Option<String>,
-        #[serde(default)]
-        quantized: bool,
     },
 }
 
@@ -71,9 +67,6 @@ struct Loaded {
     path: PathBuf,
     model: Arc<Model>,
     model_limit: usize,
-    // Compare the user's preference, not the cache selected by the fitter.
-    // A model automatically running Q8 should stay warm on the next turn.
-    force_quantized: bool,
 }
 
 impl Loaded {
@@ -135,7 +128,6 @@ impl Session {
         &mut self,
         directory: &Path,
         id: &str,
-        quantized: bool,
         expansion: Option<ChatWindow>,
         emit: &impl Fn(Value),
     ) -> Result<&Loaded> {
@@ -155,17 +147,13 @@ impl Session {
             || self
                 .loaded
                 .as_ref()
-                .is_none_or(|loaded| loaded.path != path || loaded.force_quantized != quantized)
+                .is_none_or(|loaded| loaded.path != path)
         {
             emit(json!({"type":"loading","fraction":0}));
             // A matching live prefix may fit inside a larger context with the same
             // weights. Otherwise release the old model before a fresh fit.
             let previous = match (expansion, self.loaded.take()) {
-                (Some(_), Some(previous))
-                    if previous.path == path && previous.force_quantized == quantized =>
-                {
-                    Some(previous.model)
-                }
+                (Some(_), Some(previous)) if previous.path == path => Some(previous.model),
                 _ => None,
             };
             let (architecture, model_limit) = if let Some(pin) = pin {
@@ -176,8 +164,9 @@ impl Session {
             };
             let window = expansion.unwrap_or_else(|| ChatWindow::initial(model_limit));
             ensure!(window.target <= model_limit, CONTEXT_ERROR);
+            // Let the fitter choose cache precision for both initial loads and resizes.
             let model = window
-                .load(&path, &architecture, quantized, previous, |fraction| {
+                .load(&path, &architecture, false, previous, |fraction| {
                     emit(json!({"type":"loading","fraction":fraction}))
                 })
                 .await?;
@@ -185,7 +174,6 @@ impl Session {
                 path,
                 model,
                 model_limit,
-                force_quantized: quantized,
             });
         }
         let loaded = self.loaded.as_ref().unwrap();
@@ -237,12 +225,8 @@ impl Session {
                     "path":model,"name":name,"size":model.metadata()?.len(),"context":context
                 }}));
             }
-            Request::Load {
-                directory,
-                model,
-                quantized,
-            } => {
-                self.load(&directory, &model, quantized, None, emit).await?;
+            Request::Load { directory, model } => {
+                self.load(&directory, &model, None, emit).await?;
             }
             Request::Unload {} => {
                 self.loaded = None;
@@ -253,7 +237,6 @@ impl Session {
                 model,
                 mut messages,
                 effort,
-                quantized,
             } => {
                 ensure!(
                     messages.len() % 2 == 1
@@ -280,7 +263,7 @@ impl Session {
                 } else {
                     self.catalog.find(&model)?.thinking(effort.as_deref())?
                 };
-                let loaded = self.load(&directory, &model, quantized, None, emit).await?;
+                let loaded = self.load(&directory, &model, None, emit).await?;
                 let error = match loaded.reply(&settings, &messages, emit).await {
                     Ok(()) => return Ok(()),
                     Err(error) => error,
@@ -292,7 +275,7 @@ impl Session {
                 };
                 let window = ChatWindow::expanded(overflow.required_tokens, loaded.model_limit)
                     .context(CONTEXT_ERROR)?;
-                self.load(&directory, &model, quantized, Some(window), emit)
+                self.load(&directory, &model, Some(window), emit)
                     .await?
                     .reply(&settings, &messages, emit)
                     .await?;
@@ -463,6 +446,7 @@ mod tests {
             "provider",
             "orchestration",
             "overcommit",
+            "quantized",
         ] {
             let mut extra = chat.clone();
             extra[key] = json!(true);
@@ -476,13 +460,16 @@ mod tests {
     }
 
     #[test]
-    fn loading_cannot_bypass_the_memory_budget() {
-        let mut load = json!({
+    fn loading_cannot_override_automatic_fitting() {
+        let load = json!({
             "operation": "load", "directory": "/models", "model": "/models/chat.gguf"
         });
         serde_json::from_value::<Request>(load.clone()).unwrap();
-        load["overcommit"] = json!(true);
-        assert!(serde_json::from_value::<Request>(load).is_err());
+        for key in ["overcommit", "quantized"] {
+            let mut extra = load.clone();
+            extra[key] = json!(true);
+            assert!(serde_json::from_value::<Request>(extra).is_err());
+        }
     }
 
     #[tokio::test]
@@ -506,7 +493,6 @@ mod tests {
                 directory: directory.clone(),
                 model: id.into(),
                 effort: None,
-                quantized: false,
                 messages: vec![Message {
                     role: Role::User,
                     content: "Hi".into(),

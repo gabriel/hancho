@@ -46,12 +46,10 @@ struct ChatHistory {
     }
 }
 
-struct ModelSettings {
-    var quantized = false
-    var standardFit: UInt32?
-    var quantizedFit: UInt32?
+struct ModelContextFits {
+    var standard: UInt32?
+    var quantized: UInt32?
 }
-
 
 /// The sidebar needs titles across projects. Only the open chat loads its full draft and transcript.
 /// An unfinished turn is recoverable even if the process exits during inference.
@@ -252,26 +250,25 @@ struct ChatDatabase {
         }
     }
 
-    func modelSettings() throws -> [String: ModelSettings] {
-        var result: [String: ModelSettings] = [:]
-        for row in try db.query("SELECT * FROM model_settings") {
-            result[try row.text("id")] = ModelSettings(
-                quantized: row["quantized"]?.integer == 1,
-                standardFit: row["standard_fit"]?.integer.flatMap(UInt32.init(exactly:)),
-                quantizedFit: row["quantized_fit"]?.integer.flatMap(UInt32.init(exactly:))
+    // The legacy quantized flag is intentionally ignored. A previous load
+    // describes what fit then and must never force the next cache mode.
+    func contextFits() throws -> [String: ModelContextFits] {
+        var result: [String: ModelContextFits] = [:]
+        for row in try db.query("SELECT id, standard_fit, quantized_fit FROM model_settings") {
+            result[try row.text("id")] = ModelContextFits(
+                standard: row["standard_fit"]?.integer.flatMap(UInt32.init(exactly:)),
+                quantized: row["quantized_fit"]?.integer.flatMap(UInt32.init(exactly:))
             )
         }
         return result
     }
 
-    func saveSettings(_ settings: ModelSettings, for id: String) throws {
+    func saveContextFits(_ fits: ModelContextFits, for id: String) throws {
         try db.execute("""
-            INSERT INTO model_settings(id, quantized, standard_fit, quantized_fit) VALUES (?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET quantized = excluded.quantized, standard_fit = excluded.standard_fit,
-                quantized_fit = excluded.quantized_fit
-            """, [.text(id), .integer(settings.quantized ? 1 : 0),
-                  settings.standardFit.map { .integer(Int64($0)) } ?? .null,
-                  settings.quantizedFit.map { .integer(Int64($0)) } ?? .null])
+            INSERT INTO model_settings(id, standard_fit, quantized_fit) VALUES (?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET standard_fit = excluded.standard_fit, quantized_fit = excluded.quantized_fit
+            """, [.text(id), fits.standard.map { .integer(Int64($0)) } ?? .null,
+                  fits.quantized.map { .integer(Int64($0)) } ?? .null])
     }
 
     func recordSelection(_ id: String) throws {

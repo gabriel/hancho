@@ -98,7 +98,6 @@ struct ModelRequest: Encodable, Sendable {
     var model: String?
     var messages: [Message]?
     var effort: ChatReasoningEffort?
-    var quantized: Bool?
     var repository: String?
     var revision: String?
     var file: String?
