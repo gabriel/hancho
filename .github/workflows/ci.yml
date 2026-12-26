@@ -68,6 +68,9 @@ jobs:
           mise build
           app=dist/Hancho.app
           codesign --verify --deep --strict "$app"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = dev.fritz.Hancho.debug
+          checkout=$(printf '%s' "$PWD" | shasum -a 256 | cut -c 1-8)
+          test "$(plutil -extract HanchoDataIdentifier raw "$app/Contents/Info.plist")" = "dev.fritz.Hancho.debug.$checkout"
           test "$(ls -1 "$app/Contents/MacOS")" = Hancho
           test ! -d "$app/Contents/PlugIns"
           test -f "$app/Contents/Resources/Licenses/model-catalog.txt"

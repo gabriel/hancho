@@ -89,14 +89,15 @@ struct HanchoApp: App {
             let environment = ProcessInfo.processInfo.environment
             let home = FileManager.default.homeDirectoryForCurrentUser
             let models = environment["HANCHO_MODELS_DIR"].map { URL(filePath: $0) } ?? home.appending(path: "Models")
-            let bundleID = Bundle.main.bundleIdentifier ?? "dev.fritz.Hancho"
+            let dataID = Bundle.main.object(forInfoDictionaryKey: "HanchoDataIdentifier") as? String
+                ?? Bundle.main.bundleIdentifier ?? "dev.fritz.Hancho"
             let database: URL
             if let directory = environment["HANCHO_DATA_DIR"] {
-                database = URL(filePath: directory).appending(path: "\(bundleID).sqlite")
+                database = URL(filePath: directory).appending(path: "\(dataID).sqlite")
             } else {
-                database = try PreviousChats.database(in: .applicationSupportDirectory, bundleID: bundleID)
+                database = try PreviousChats.database(in: .applicationSupportDirectory, bundleID: dataID)
             }
-            let catalog = database.deletingLastPathComponent().appending(path: "\(bundleID)-model-catalog-v1.signed")
+            let catalog = database.deletingLastPathComponent().appending(path: "\(dataID)-model-catalog-v1.signed")
             return try Workspace(database: database, modelsDirectory: models, runtime: NativeRuntime(catalogURL: catalog))
         }
         super.init()

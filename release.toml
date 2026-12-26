@@ -1,0 +1,16 @@
+workflow = "signed"
+name = "Hancho"
+prefix = "HANCHO"
+bundle_id = "dev.fritz.Hancho"
+repo = "gabriel/hancho"
+domain = "https://hancho.app"
+bucket = "hancho-updates"
+identity = "Developer ID Application: Gabriel Handford (U2622K69A6)"
+account = "hancho"
+public_key = "GYod9Rfb7h916nNs4vDezgJv7fHYNORbuPBx0eSmxDA="
+credentials_dir = "~/Library/Application Support/Fritz Release"
+marker = "hancho-enabled"
+channel_key = "HanchoUpdateChannel"
+background_svg = "Resources/Installer.svg"
+setup = ["scripts/build-app.sh", "--setup"]
+build = ["scripts/build-app.sh", "--distribution"]

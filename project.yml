@@ -61,6 +61,9 @@ targets:
         OTHER_LDFLAGS: $(inherited) "$(DERIVED_FILE_DIR)/libhancho.a" -lc++
         MARKETING_VERSION: 0.1.0
         CURRENT_PROJECT_VERSION: 1
+      configs:
+        Debug:
+          HANCHO_BUNDLE_ID: dev.fritz.Hancho.debug
     info:
       path: Resources/Info.plist
       properties:
