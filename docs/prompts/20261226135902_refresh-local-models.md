@@ -11,3 +11,11 @@
 ## Follow-up for GPT-6 Luna
 
 > Recheck Hancho PR #17 after the hosted test dismissal fix. Monitor all jobs on the latest head until they finish, fix any failures caused by the change and monitor any further pushes until green. The same repository instructions and limits apply. Report the verified SHA and results.
+
+## Merge request
+
+> merge all
+
+## Follow-up for GPT-6 Luna
+
+> Recheck Hancho #17 after integrating main and pinning merged Fritz #409. Monitor all jobs on the final PR head until they finish. Fix any failures caused by this change and recheck any further pushes until green. Follow the same repository instructions and limits. Report the verified SHA and results.
