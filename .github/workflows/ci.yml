@@ -44,7 +44,7 @@ jobs:
           git diff --exit-code -- Hancho.xcodeproj Resources/Info.plist Cargo.lock
       - run: mise check
       - name: Check the release workflow without credentials
-        run: scripts/with-build.sh python3 -B -m unittest discover -s scripts
+        run: mise test-release
       - uses: actions/setup-node@v5
         with:
           node-version: 24.22.2
