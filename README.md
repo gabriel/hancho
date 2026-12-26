@@ -86,8 +86,12 @@ mise dev-open
 `CONFIGURATION=release mise build` makes an optimized local build.
 Signing defaults to ad hoc. Set `HANCHO_CODE_SIGN_IDENTITY` to use a signing
 identity. `mise dev-quit` closes this checkout’s staged app. Source builds keep
-the production Sparkle feed disabled, including optimized builds. See
-[Publishing Hancho](docs/releases.md) for distribution builds.
+the production Sparkle feed disabled, including optimized builds.
+
+On the [configured release Mac](docs/releases.md), `mise run beta` or
+`make beta` builds, notarizes and publishes the next beta from the clean
+tip of `origin/main`. Run `mise test-release` after setup to test the workflow
+without credentials or uploads.
 
 Downloads go to `~/Models`. Hancho saves conversations and model preferences
 in a separate SQLite database under `~/Library/Application Support/Hancho`.

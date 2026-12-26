@@ -39,7 +39,13 @@ run = "scripts/with-build.sh scripts/build-app.sh --build-tests"
 
 [tasks.test]
 description = "Run the native runtime and hosted macOS app tests"
+tools = { python = "3.12.14" }
 run = "scripts/with-build.sh scripts/build-app.sh --test"
+
+[tasks.test-release]
+description = "Test release selection and publishing without credentials"
+tools = { python = "3.12.14" }
+run = "scripts/with-build.sh python3 -B -m unittest discover -s scripts"
 
 [tasks.site-catalog]
 description = "Build Hancho's local subset of the pinned Fritz web catalog"
@@ -52,8 +58,8 @@ tools = { python = "3.12.14" }
 run = "scripts/with-build.sh python3 -u scripts/release.py check-release-credentials"
 
 [tasks.beta]
-description = "Build and notarize an Apple silicon beta and sign the Sparkle feed"
-tools = { python = "3.12.14" }
+description = "Build and publish the next beta (with VERSION BUILD, prepare only)"
+tools = { python = "3.12.14", node = "24.22.2" }
 run = "scripts/with-build.sh python3 -u scripts/release.py beta"
 
 [tasks.release]

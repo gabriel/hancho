@@ -7,9 +7,11 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import runpy
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import xml.etree.ElementTree as ET
 
 REPO = "gabriel/hancho"
@@ -22,7 +24,9 @@ SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 VERSION = re.compile(r"\d+\.\d+\.\d+(-beta\.[1-9]\d*)?")
 PACKAGES = Path(os.environ["HANCHO_DERIVED_DATA"]) / "SourcePackages"
 TOOLS = PACKAGES / "artifacts/sparkle/Sparkle/bin"
-HELPER = PACKAGES / "checkouts/fritz/scripts/release-keychain.swift"
+FRITZ_SCRIPTS = PACKAGES / "checkouts/fritz/scripts"
+HELPER = FRITZ_SCRIPTS / "release-keychain.swift"
+RELEASES = Path("dist/releases")
 PROFILE = ["--keychain-profile", os.getenv("HANCHO_NOTARY_PROFILE", "REL")]
 
 
@@ -149,6 +153,44 @@ def parse_channel(channel):
     return entries
 
 
+def next_beta(published):
+    # Use Fritz's selector without running its CLI, which rewrites the appcast.
+    # Hancho must preserve the exact bytes of the signed feed.
+    fritz = runpy.run_path(str(FRITZ_SCRIPTS / "next-release.py"))
+    parse = fritz["parse_version"]
+    base, _, _ = parse(tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"])
+    versions = [parse(entry[0]) for entry in published.values()]
+    build = max(published, default=1)
+    for record in RELEASES.glob("*/work/source.json"):
+        source = json.loads(record.read_text())
+        require(source["version"] == record.parents[1].name, f"Invalid version in {record}.")
+        versions.append(parse(source["version"]))
+        build = max(build, fritz["build_number"](str(source["build"])))
+    return fritz["next_prerelease"](base, "beta", versions, False), build + 1
+
+
+def check_github(published, version):
+    require(output("gh", "api", f"repos/{REPO}", "--jq", ".permissions.push") == "true",
+            f"GitHub publication requires write access to {REPO}.")
+    tags = output("gh", "api", "--paginate", f"repos/{REPO}/releases?per_page=100", "--jq", ".[].tag_name")
+    known = {"v" + entry[0] for entry in published.values()}
+    for tag in tags.splitlines():
+        # Existing Hancho releases have no build metadata outside the feed.
+        require(tag in known, f"GitHub {tag} is missing from the feed. Finish or reconcile it before publishing.")
+    require(not output("git", "ls-remote", "origin", f"refs/tags/v{version}"),
+            f"GitHub tag v{version} is already reserved.")
+
+
+def beta_notes(version, build, commit, published):
+    notes = (f"## Hancho {version} (build {build})\n\n"
+             "Open the signed and notarized disk image and drag Hancho to Applications. "
+             "Requires Apple silicon and macOS 15 or later.\n\n")
+    if published:
+        previous = published[max(published)][0]
+        notes += f"[Changes since {previous}](https://github.com/{REPO}/compare/v{previous}...{commit})\n"
+    return notes
+
+
 def notarize(archive, target, receipt):
     # A retry waits on the original submission instead of uploading it again.
     if not receipt.exists():
@@ -270,11 +312,24 @@ def wrangler(*args):
     run("./node_modules/.bin/wrangler", *args, cwd="website")
 
 
+def check_website(*, check_bucket=False):
+    run("npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund", cwd="website")
+    if check_bucket:
+        wrangler("r2", "bucket", "info", BUCKET)
+    run("npm", "run", "build", cwd="website")
+
+
+def check_feed_unchanged(previous, current):
+    current_feed(current)
+    require(current.exists() == previous.exists() and (not current.exists() or sha256(current) == sha256(previous)),
+            "Feed changed during publication. Check the intervening release.")
+
+
 def publish(directory, image, notes, version, channel, commit, previous):
     feed = directory / "appcast.xml"
     work = directory / "work"
-    run("npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund", cwd="website")
-    run("npm", "run", "build", cwd="website")
+    current = work / "current.xml"
+    check_feed_unchanged(previous, current)
     github_release(version, commit, notes, image, directory / "SHA256SUMS.txt", channel)
     # Upload and read the image back first. Updating the feed makes it discoverable.
     key = f"{BUCKET}/updates/{image.name}"
@@ -283,10 +338,7 @@ def publish(directory, image, notes, version, channel, commit, previous):
              "--content-type", "application/x-apple-diskimage")
     wrangler("r2", "object", "get", key, "--remote", "--file", received.resolve())
     require(sha256(received) == sha256(image), "R2 download differs from the notarized disk image.")
-    current = work / "current.xml"
-    current_feed(current)
-    require(current.exists() == previous.exists() and (not current.exists() or sha256(current) == sha256(previous)),
-            "Feed changed during publication. Check the intervening release.")
+    check_feed_unchanged(previous, current)
     wrangler("r2", "object", "put", f"{BUCKET}/appcast.xml", "--remote", "--file", feed.resolve(),
              "--content-type", "application/xml")
     if os.getenv("HANCHO_DEPLOY_SITE") == "1":
@@ -300,6 +352,14 @@ def publish(directory, image, notes, version, channel, commit, previous):
     print(f"Verified {url}\nSHA-256  {sha256(received)}")
 
 
+def release_commit():
+    require(not output("git", "status", "--porcelain"), "Start with a clean checkout.")
+    commit = output("git", "rev-parse", "HEAD")
+    require(output("git", "ls-remote", "origin", "refs/heads/main").split()[0] == commit,
+            "Release the merged origin/main commit.")
+    return commit
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["beta", "release", "publish", "check-release-credentials"])
@@ -310,42 +370,59 @@ def main():
         require(not args.version, "The credential check takes no version or build.")
         check_credentials()
         return
-    require(args.version and args.build is not None, "Specify a version and build number.")
-    version, build = args.version, args.build
-    require(VERSION.fullmatch(version), "Use X.Y.Z or X.Y.Z-beta.N.")
-    channel = "beta" if "-beta." in version else "release"
-    require(args.action in (channel, "publish"), "Version and task must use the same channel.")
+    automatic = args.action == "beta" and args.version is None
+    if not automatic:
+        require(args.version and args.build is not None, "Specify a version and build number.")
+        require(VERSION.fullmatch(args.version), "Use X.Y.Z or X.Y.Z-beta.N.")
+        channel = "beta" if "-beta." in args.version else "release"
+        require(args.action in (channel, "publish"), "Version and task must use the same channel.")
     require(output("uname", "-m") == "arm64", "Prepare Hancho on Apple silicon.")
-    require(not output("git", "status", "--porcelain"), "Start with a clean checkout.")
-    commit = output("git", "rev-parse", "HEAD")
-    require(output("git", "ls-remote", "origin", "refs/heads/main").split()[0] == commit,
-            "Release the merged origin/main commit.")
+    commit = release_commit()
+    if automatic:
+        run("scripts/build-app.sh", "--setup")
     if args.action == "publish":
         check_sparkle()
     else:
         check_credentials()
-    notes = Path(f"docs/releases/{version}.md")
-    require(notes.is_file(), f"Missing {notes}.")
-    directory = Path("dist/releases") / version
-    work = directory / "work"
-    work.mkdir(parents=True, exist_ok=True)
-    record = work / "source.json"
-    source = {"commit": commit, "version": version, "build": build}
-    if record.exists():
-        require(json.loads(record.read_text()) == source, "This version has already been prepared from another build.")
-    else:
-        require(args.action != "publish", "Prepare and notarize this build before publishing.")
-        record.write_text(json.dumps(source))
+    with tempfile.TemporaryDirectory() as tmp:
+        release(args, automatic, commit, Path(tmp) / "previous.xml")
 
-    image = directory / f"Hancho-{version}.dmg"
-    previous = work / "previous.xml"
+
+def release(args, automatic, commit, previous):
     old = current_feed(previous)
-    if not old and args.action != "publish":
+    version, build = args.version, args.build
+    if automatic:
+        version, build = next_beta(old)
+        print(f"Preparing and publishing Hancho {version} ({build}) from {commit}")
+        check_github(old, version)
+        check_website(check_bucket=True)
+    elif not old and args.action != "publish":
         require(output("gh", "release", "list", "--repo", REPO, "--limit", "1", "--json", "tagName") == "[]",
                 "A GitHub release already exists but the old feed is missing.")
     require(build > max(old, default=1), "The build number must increase across both channels.")
     require(all(entry[0] != version for entry in old.values()), "This version is already published.")
+    channel = "beta" if "-beta." in version else "release"
+    directory = RELEASES / version
+    work = directory / "work"
+    require(not automatic or not directory.exists(), f"Inspect existing artifacts in {directory} before continuing.")
+    record = work / "source.json"
+    source = {"commit": commit, "version": version, "build": build}
+    notes = Path(f"docs/releases/{version}.md")
+    if record.exists():
+        require(json.loads(record.read_text()) == source, "This version has already been prepared from another build.")
+        if not notes.is_file():
+            notes = work / "notes.md"
+    else:
+        require(args.action != "publish", "Prepare and notarize this build before publishing.")
+        require(automatic or notes.is_file(), f"Missing {notes}.")
+        work.mkdir(parents=True, exist_ok=True)
+        if not notes.is_file():
+            notes = work / "notes.md"
+            notes.write_text(beta_notes(version, build, commit, old))
+        record.write_text(json.dumps(source))
+    require(notes.is_file(), f"Missing {notes}.")
 
+    image = directory / f"Hancho-{version}.dmg"
     if args.action != "publish":
         prepare(directory, image, notes, version, build, channel, previous)
     require((directory / "SHA256SUMS.txt").read_text() == f"{sha256(image)}  {image.name}\n",
@@ -358,6 +435,9 @@ def main():
     sparkle("sign_update", "--verify", image, signature)
     print(f"Verified {channel} build {build} in {directory}")
     if args.action == "publish":
+        check_website()
+    if automatic or args.action == "publish":
+        require(release_commit() == commit, "Checkout changed during preparation.")
         publish(directory, image, notes, version, channel, commit, previous)
 
 
