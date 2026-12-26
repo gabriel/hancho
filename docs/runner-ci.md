@@ -27,26 +27,15 @@ model weights or desktop screenshots are uploaded.
 
 ## Maintain the runner
 
-1. Keep approval required for **all outside collaborators** on this public
-   repository. Review workflow changes before approving fork runs. External
-   PRs use GitHub-hosted macOS for compilation and package checks. Only the
-   owner’s same-repository PRs, pushes to `main` and manual branch runs use
-   the mini. See [GitHub’s self-hosted runner guidance](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
-2. Sign in graphically as the standard macOS user `runner-ci`. Use a
-   repository-scoped Apple Silicon runner named `runner-mac-mini-hancho`
-   with the default labels plus `runner-ci` and `hancho-isolated-account`.
-   Give it a separate installation and work directory. Keep this account
-   free of personal signing keys. CI signs ad hoc.
-3. Install a reviewed copy of [the job guard](../scripts/runner-ci-guard.sh)
-   in the runner installation outside the checkout. Configure the
-   [job-start hook](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/run-scripts)
-   to use that copy. Review and reinstall it manually when changing the
-   workflow name, repository or trust rules.
-4. After `./svc.sh install`, set `SessionCreate` to false in the LaunchAgent
-   to inherit the graphical login. Under `EnvironmentVariables`, set
-   `ACTIONS_RUNNER_HOOK_JOB_STARTED` to the absolute guard path. Use separate
-   absolute paths under `~/Library/Caches/hancho-ci` for `BUILDS_ROOT`,
-   `MISE_DATA_DIR` and `MISE_CACHE_DIR`. This keeps builds and toolchains
-   on the internal disk without requiring removable-volume access.
-   Load the agent in the user's GUI domain. Confirm the runner is online
-   and run `mise test` from a pushed branch.
+Hancho uses the [shared macos-release workflow and setup guide](https://github.com/gabriel/macos-release/blob/2fc1ee43a24b3f2450b91685e064e45cd61f9c4b/docs/runner-ci.md).
+The [caller](../.github/workflows/ci.yml) supplies the repository, app name
+and screenshot directory. `mise ci-build` selects Xcode, verifies dependencies,
+builds the app and test bundle and checks the native runtime. The shared
+workflow runs `mise ci-test` under the session lock. Keep the workflow commit
+in sync with the [mise CLI pin](../mise.toml) when upgrading.
+
+Register `runner-mac-mini-hancho` only for `gabriel/hancho` with the default
+labels plus `runner-ci` and `hancho-isolated-account`. Use the shared installer
+from the reviewed macos-release pin to configure the LaunchAgent and job guard.
+The trusted actor is `gabriel` and the caller is `ci.yml`. Keep approval for
+all outside contributors enabled. Forks use GitHub-hosted macOS builds.

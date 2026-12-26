@@ -1,8 +1,15 @@
-"""Verify Swift and Rust select the same Fritz and model catalog revisions."""
+"""Verify shared workflow, CLI, Swift and Rust dependency pins."""
 import json
 from pathlib import Path
 import re
 import tomllib
+
+release = tomllib.loads(Path("mise.toml").read_text())["tools"]["http:macos-release"]["version"]
+workflow = "gabriel/macos-release/.github/workflows/runner-ci.yml"
+if (not re.fullmatch("[a-f0-9]{40}", release)
+        or f"    uses: {workflow}@{release}" not in Path(".github/workflows/ci.yml").read_text().splitlines()):
+    raise SystemExit("Pin the macos-release CLI and reusable workflow to the same full commit.")
+print(f"Mac mini workflow and CLI agree on macos-release {release}")
 
 project = Path("Hancho.xcodeproj")
 swift = json.loads((project / "project.xcworkspace/xcshareddata/swiftpm/Package.resolved").read_text())["pins"]

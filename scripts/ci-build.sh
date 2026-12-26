@@ -1,0 +1,47 @@
+#!/bin/bash
+# App-specific checks run on both the Mac mini and GitHub-hosted macOS.
+set -euo pipefail
+cd -P "$(dirname "$0")/.."
+
+select_xcode() {
+  for xcode in "$(xcode-select -p)" /Applications/Xcode*.app/Contents/Developer; do
+    export DEVELOPER_DIR="$xcode"
+    if xcrun swift --version | grep -Eq 'Swift version (6\.([3-9]|[1-9][0-9]+)|[7-9]\.|[1-9][0-9]+\.)'; then
+      xcodebuild -version
+      if [[ -n "${GITHUB_ENV:-}" ]]; then echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"; fi
+      return 0
+    fi
+  done
+  echo "Swift 6.3 or later is required" >&2
+  exit 1
+}
+
+select_xcode
+xcodegen generate
+mise setup
+git diff --exit-code -- Hancho.xcodeproj Resources/Info.plist Cargo.lock
+mise check
+mise test-release
+
+mise build
+app=dist/Hancho.app
+codesign --verify --deep --strict "$app"
+test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = dev.fritz.Hancho.debug
+checkout=$(printf '%s' "$PWD" | shasum -a 256 | cut -c 1-8)
+test "$(plutil -extract HanchoDataIdentifier raw "$app/Contents/Info.plist")" = "dev.fritz.Hancho.debug.$checkout"
+test "$(ls -1 "$app/Contents/MacOS")" = Hancho
+test ! -d "$app/Contents/PlugIns"
+test -f "$app/Contents/Resources/Licenses/model-catalog.txt"
+test -z "$(find "$app" -name ModelCatalog.json -print -quit)"
+test -x "$app/Contents/Frameworks/Sparkle.framework/Sparkle"
+if plutil -extract SUFeedURL raw "$app/Contents/Info.plist"; then
+  echo "Development builds must not check the production update feed." >&2
+  exit 1
+fi
+nm -gU "$app/Contents/MacOS/Hancho" > dist/exported-symbols.txt
+grep -q ' _hancho_request$' dist/exported-symbols.txt
+
+mise build-tests
+if [[ "${MACOS_RELEASE_RUNNER:-}" == self-hosted ]]; then
+  scripts/with-build.sh cargo test --locked
+fi

@@ -174,8 +174,8 @@ Keep common presentation in the [shared libraries](https://github.com/gabriel/fr
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 
-- `mise check` checks the Fritz and catalog pins in both lockfiles, the chat-only
-  Rust feature, formatting and Clippy.
+- `mise check` checks the shared macos-release workflow and CLI pins, the Fritz
+  and catalog revisions, the chat-only Rust feature, formatting and Clippy.
 - Maintainers can run `mise test`, `make test` or **Run and Test on Mac mini**
   in Codex after committing and pushing. The command uses GitHub CLI to join
   or start [CI on the Mac mini](docs/runner-ci.md) as `runner-ci`. It launches

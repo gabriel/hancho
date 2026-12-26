@@ -12,9 +12,9 @@ format = "tar.gz"
 strip_components = 1
 
 [tools."http:macos-release"]
-version = "6ae0760f6b91bb533f8af0fc07bf79760daa5818"
+version = "2fc1ee43a24b3f2450b91685e064e45cd61f9c4b"
 url = "https://codeload.github.com/gabriel/macos-release/tar.gz/{{ version }}"
-checksum = "sha256:75b3e685aba6707c4afbe9c9a7709686d7567d70707f6e85992eb0131382eb8e"
+checksum = "sha256:b9771270a15b9a548de8699ceb33d1ae97fac59618b0fd3584713efb9ac80dbd"
 format = "tar.gz"
 strip_components = 1
 
@@ -49,7 +49,17 @@ run = "scripts/with-build.sh scripts/build-app.sh --build-tests"
 [tasks.test]
 description = "Run and test the pushed Hancho commit on the Mac mini under runner-ci"
 tools = { gh = "2.103.3" }
-run = "python3 scripts/mac_mini.py"
+run = '"$MACOS_RELEASE_ROOT/macos-release" test'
+
+[tasks.ci-build]
+description = "Compile and inspect Hancho and its test host without opening any windows"
+env = { HANCHO_CODE_SIGN_IDENTITY = "-" }
+run = "scripts/ci-build.sh"
+
+[tasks.ci-test]
+description = "Launch Hancho and run hosted tests under the shared Mac mini session lock"
+env = { HANCHO_CODE_SIGN_IDENTITY = "-" }
+run = "scripts/with-build.sh scripts/build-app.sh --test-built"
 
 [tasks.test-local]
 description = "Run the native runtime and hosted macOS app tests on this Mac"

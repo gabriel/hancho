@@ -6,6 +6,7 @@ if [[ "${HANCHO_BUILD_ACTIVE:-}" != "$PWD" ]]; then
 fi
 
 app="$PWD/dist/Hancho.app"
+tool="$MACOS_RELEASE_ROOT/macos-release"
 bundle_id=dev.fritz.Hancho
 case "${CONFIGURATION:-debug}" in
   debug) config=Debug ;;
@@ -15,19 +16,11 @@ esac
 # Even an optimized test host must never take the installed app's identity.
 if [[ "$config" == Debug || "${1:-}" == --test || "${1:-}" == --build-tests || "${1:-}" == --test-built ]]; then
   bundle_id+=.debug
-  checkout="$(printf '%s' "$PWD" | shasum -a 256 | cut -c 1-8)"
-  debug_dir="$HOME/Library/Developer/Hancho/Debug"
 fi
 
-# Keep compilation checkout-local. Only the final launch path is shared.
-debug_session() {
-  swift scripts/staged-app.swift "$debug_dir/Hancho.app" "$bundle_id" "$bundle_id.$checkout" "$@"
-}
-
 if [[ "${1:-}" == --quit ]]; then
-  if [[ "$config" == Release ]]; then exec swift scripts/staged-app.swift "$app" "$bundle_id"; fi
-  debug_session --quit
-  exit
+  if [[ "$config" == Release ]]; then exec "$tool" debug-app quit-release; fi
+  exec "$tool" debug-app quit
 fi
 
 xcode=(xcodebuild -project Hancho.xcodeproj -scheme Hancho -configuration "$config"
@@ -50,7 +43,7 @@ case "${1:-}" in
       python3 -B -m unittest discover -s scripts -p 'test_*.py'
       cargo test --locked
     fi
-    identity="$("$MACOS_RELEASE_ROOT/macos-release" debug-identity)"
+    identity="$("$tool" debug-identity)"
     products="$HANCHO_DERIVED_DATA/Build/TestProducts"
     xcode+=(OBJROOT="$HANCHO_DERIVED_DATA/Build/TestIntermediates.noindex"
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$identity" -parallel-testing-enabled NO)
@@ -61,11 +54,16 @@ case "${1:-}" in
     test -d "$host/Contents/PlugIns/HanchoTests.xctest"
     codesign --verify --deep --strict "$host"
     if [[ "$1" == --test-built ]]; then
-      debug_session --smoke "$app"
+      [[ "${GITHUB_ACTIONS:-}" == true && "$(id -un)" == runner-ci ]] || {
+        echo "Use mise test for the Mac mini or mise test-local for a local run." >&2
+        exit 1
+      }
+      "$tool" debug-app smoke --ready-file '{data_id}.sqlite'
     fi
     if [[ "$1" != --build-tests ]]; then
-      debug_session --test "$host" "${xcode[@]}" \
-        CONFIGURATION_BUILD_DIR="$debug_dir" test-without-building
+      debug_app="$("$tool" debug-app path)"
+      "$tool" debug-app test "$host" "${xcode[@]}" \
+        CONFIGURATION_BUILD_DIR="${debug_app%/*}" test-without-building
     fi
     exit ;;
   ""|--open|--distribution) "${xcode[@]}" -quiet CODE_SIGNING_ALLOWED=NO build ;;
@@ -76,7 +74,7 @@ product="$HANCHO_DERIVED_DATA/Build/Products/$config/Hancho.app"
 test -x "$product/Contents/MacOS/Hancho"
 test ! -d "$product/Contents/PlugIns"
 if [[ "${1:-}" == --open && "$config" == Release ]]; then
-  swift scripts/staged-app.swift "$app" "$bundle_id"
+  "$tool" debug-app quit-release
 fi
 mkdir -p dist
 stage="$(mktemp -d "$PWD/dist/stage.XXXXXX")"
@@ -98,9 +96,10 @@ cp "$packages/swiftui-math/Sources/SwiftUIMath/mathFonts.bundle/LICENSE" "$licen
 identity="${HANCHO_CODE_SIGN_IDENTITY:--}"
 info="$stage/Hancho.app/Contents/Info.plist"
 if [[ "$config" == Debug ]]; then
-  identity="$("$MACOS_RELEASE_ROOT/macos-release" debug-identity)"
+  identity="$("$tool" debug-identity)"
   # Keep existing checkout databases and catalog caches independent of the TCC identity.
-  plutil -insert HanchoDataIdentifier -string "$bundle_id.$checkout" "$info"
+  data_id="$("$tool" debug-app data-id)"
+  plutil -insert HanchoDataIdentifier -string "$data_id" "$info"
   plutil -replace CFBundleDisplayName -string "Hancho Debug" "$info"
 fi
 options=(--sign "$identity")
@@ -111,7 +110,7 @@ if [[ "${1:-}" == --distribution ]]; then
   options+=(--timestamp)
   # The keychain may have locked again while Xcode was building.
   if [[ -n "${HANCHO_RELEASE_CREDENTIALS_DIR:-}" ]]; then
-    "$MACOS_RELEASE_ROOT/macos-release" keychain unlock "$HANCHO_RELEASE_CREDENTIALS_DIR"
+    "$tool" keychain unlock "$HANCHO_RELEASE_CREDENTIALS_DIR"
     options+=(--keychain "$HANCHO_RELEASE_CREDENTIALS_DIR/signing.keychain-db")
   elif [[ -n "${HANCHO_SIGNING_KEYCHAIN:-}" ]]; then
     options+=(--keychain "$HANCHO_SIGNING_KEYCHAIN")
@@ -128,7 +127,7 @@ if [[ "${1:-}" == --distribution ]]; then
   plutil -insert SURequireFeedBundleIdentifier -bool true "$info"
 fi
 
-"$MACOS_RELEASE_ROOT/macos-release" sign-sparkle "$stage/Hancho.app" "${options[@]}"
+"$tool" sign-sparkle "$stage/Hancho.app" "${options[@]}"
 codesign --force "${options[@]}" "$stage/Hancho.app"
 codesign --verify --deep --strict "$stage/Hancho.app"
 if [[ -d "$app" ]]; then mv "$app" "$stage/previous.app"; fi
@@ -136,7 +135,7 @@ mv "$stage/Hancho.app" "$app"
 echo "Built $app"
 if [[ "${1:-}" == --open ]]; then
   if [[ "$config" == Debug ]]; then
-    debug_session --open "$app"
+    "$tool" debug-app open
     exit
   fi
   args=(-n)
