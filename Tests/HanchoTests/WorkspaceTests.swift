@@ -15,6 +15,21 @@ import XCTest
                       runtime: NativeRuntime())
     }
 
+    func testHardwareResultsStayWithTheCatalogDownloadWhenOpeningAMatchingFilename() throws {
+        let root = try directory()
+        let workspace = try open(root)
+        let model = try XCTUnwrap(workspace.models.first { $0.id == "qwen4-35b-a3b-iq3_xxs" })
+        let run = try XCTUnwrap(model.hardwareVerifications?.first)
+        let hancho = run.measurements.filter { $0.app == "Hancho" }
+        XCTAssertEqual(hancho.map(\.minimumAvailableGiB).min(), 3.43)
+        XCTAssertEqual(run.contextTokens, 32_768)
+        XCTAssertEqual(model.contextTokens, 1_048_576)
+
+        let file = LocalFile(path: root.appending(path: model.file).path, name: model.name,
+                             size: model.size, context: model.contextTokens, repository: nil)
+        XCTAssertNil(LocalModel(file: file).hardwareVerifications)
+    }
+
     func testArchivedModelReturnsToPickerWhileInstalled() throws {
         let directory = try directory()
         let workspace = try open(directory)

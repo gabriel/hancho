@@ -29,7 +29,15 @@ test("the website and JSON list the same in-process GGUF models", () => {
     assert.ok(Number(cells[3].dataset.value) > 0);
     assert.equal(Number(cells[4].dataset.value), model.tokens);
     assert.match(cells[6].querySelector("a").href, /^https:\/\/huggingface\.co\//);
-    assert.equal(JSON.parse(row.querySelector(".metadata pre").textContent).sha256, model.sha256);
+    const pin = JSON.parse(row.querySelector(".metadata pre").textContent);
+    assert.equal(pin.sha256, model.sha256);
+    assert.deepEqual(model.hardware_verifications, pin.hardware_verifications, model.id);
+    const runs = model.hardware_verifications ?? [];
+    assert.equal(row.querySelectorAll(".hardware-results").length, runs.length, model.id);
+    if (runs.length) {
+      const low = Math.min(...runs[0].measurements.map(result => result.minimum_available_gib));
+      assert.ok(row.querySelector("summary").textContent.includes(`${low.toFixed(2)} GiB left`), model.id);
+    }
     assert.ok(row.querySelector(".guidance"));
   }
   assert.deepEqual(models, [...models].sort((a, b) => a.memory - b.memory || a.bytes - b.bytes));
