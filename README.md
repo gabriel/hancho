@@ -106,15 +106,27 @@ mise setup
 mise dev-open
 ~~~
 
-`mise build` stages and signs `dist/Hancho.app` without launching it.
-`CONFIGURATION=release mise build` makes an optimized local build.
-Debug builds use a stable `dev.fritz.Hancho.debug` identity across checkouts.
-They keep chats and catalog caches scoped to each checkout. The installed app
-uses `dev.fritz.Hancho`. `mise dev-quit` closes this checkout’s staged app. Source builds keep
-the production Sparkle feed disabled, including optimized builds.
+`mise dev-open` and the hosted tests in `mise test` run from
+`~/Library/Developer/Hancho/Debug/Hancho.app`. All checkouts share this path
+and the `dev.fritz.Hancho.debug` bundle identifier. Each checkout keeps its own
+chats, catalog cache and build products. The installed `dev.fritz.Hancho` app
+can stay open.
 
-[macos-release](https://github.com/gabriel/macos-release) selects a single valid
-Apple Development certificate so macOS can [recognize rebuilt apps](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements).
+Only one checkout can use Hancho Debug at a time. Launches wait for an active
+test run to finish. Running `mise dev-open` again restarts your checkout’s
+app. Before switching checkouts or running tests, quit Hancho Debug or run
+`mise dev-quit` in the checkout that launched it. Tests temporarily swap in
+the signed XCTest host and restore the previous app when they finish.
+
+`mise build` stages and signs `dist/Hancho.app` without touching the shared app.
+`CONFIGURATION=release mise build` makes an optimized local build.
+Use the mise commands for coordinated launches. Opening a build directly or
+running from Xcode bypasses the shared path and lock. Source builds keep the
+production Sparkle feed disabled, including optimized builds.
+
+[macos-release](https://github.com/gabriel/macos-release) selects the same
+Apple Development certificate for the debug app and test host so macOS can
+[recognize rebuilt apps](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements).
 For multiple certificates, set `HANCHO_CODE_SIGN_IDENTITY` to an exact name or
 fingerprint from `security find-identity -v -p codesigning`, or save it on one
 line in `~/.config/hancho/debug-signing-identity` or the shared
