@@ -30,7 +30,12 @@ struct Failure: LocalizedError {
 }
 
 @MainActor func quit(_ app: NSRunningApplication) throws {
-    guard app.terminate() else { throw Failure("Hancho declined to quit.") }
+    // The app may finish its smoke launch and exit on its own before we send
+    // the quit request. Treat that as a successful stop, but only for this
+    // exact NSRunningApplication instance.
+    if !app.isTerminated, !app.terminate(), !app.isTerminated {
+        throw Failure("Hancho declined to quit.")
+    }
     let deadline = Date().addingTimeInterval(20)
     while !app.isTerminated, Date() < deadline {
         RunLoop.current.run(until: Date().addingTimeInterval(0.1))
