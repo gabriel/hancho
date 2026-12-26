@@ -26,6 +26,7 @@
 		B27AF871751DB76BC4A9D826 /* WorkspaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B29D10EA0D07E3215A4C3C2 /* WorkspaceTests.swift */; };
 		BD6B4B3ABB5B38F3CFBEB926 /* ProjectEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BC4615BC7990C8130704A59 /* ProjectEditor.swift */; };
 		C8E2BA920E868F6A41FB34E3 /* ModelEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7F3E38BF20FBFE09F4CC669 /* ModelEvent.swift */; };
+		CB379D49CB5586643685AB07 /* ProjectSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C40C59834E0406F37FC716D /* ProjectSidebar.swift */; };
 		D55746A671B2C9E18773F4A2 /* FritzChatMarkdown in Frameworks */ = {isa = PBXBuildFile; productRef = B67C5AF54C07EF617B05992E /* FritzChatMarkdown */; };
 		D98C368AA756AC2ADA22E9AA /* NativeRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08C54BC6476260E32AF360A3 /* NativeRuntime.swift */; };
 		DC4E50A4E100A64BEC168672 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0E355C618374C31B228C7F5A /* Metal.framework */; };
@@ -53,6 +54,7 @@
 		08C54BC6476260E32AF360A3 /* NativeRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeRuntime.swift; sourceTree = "<group>"; };
 		0A828346C2E444C1BED3F9B9 /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
 		0BC4615BC7990C8130704A59 /* ProjectEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectEditor.swift; sourceTree = "<group>"; };
+		0C40C59834E0406F37FC716D /* ProjectSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectSidebar.swift; sourceTree = "<group>"; };
 		0E355C618374C31B228C7F5A /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
 		10878AE3A981A461497432C8 /* Workspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Workspace.swift; sourceTree = "<group>"; };
 		17F5D1A7B7B0DC30D59794F6 /* HanchoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HanchoApp.swift; sourceTree = "<group>"; };
@@ -166,6 +168,7 @@
 				08C54BC6476260E32AF360A3 /* NativeRuntime.swift */,
 				4CF42AE9B7F0D6C7C89D1232 /* PreviousChats.swift */,
 				0BC4615BC7990C8130704A59 /* ProjectEditor.swift */,
+				0C40C59834E0406F37FC716D /* ProjectSidebar.swift */,
 				10878AE3A981A461497432C8 /* Workspace.swift */,
 				63FCBF3E319E88FBA922B34F /* WorkspaceModels.swift */,
 			);
@@ -322,6 +325,7 @@
 				D98C368AA756AC2ADA22E9AA /* NativeRuntime.swift in Sources */,
 				F151BC0FD915049076691FE8 /* PreviousChats.swift in Sources */,
 				BD6B4B3ABB5B38F3CFBEB926 /* ProjectEditor.swift in Sources */,
+				CB379D49CB5586643685AB07 /* ProjectSidebar.swift in Sources */,
 				E577972C9FA28E126B781324 /* Workspace.swift in Sources */,
 				2FCC2B1068F7BD837D671631 /* WorkspaceModels.swift in Sources */,
 			);

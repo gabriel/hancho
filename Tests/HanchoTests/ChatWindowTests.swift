@@ -55,7 +55,9 @@ import XCTest
         let split = try XCTUnwrap(find(NSSplitView.self, in: host))
         let sidebar = try XCTUnwrap(split.arrangedSubviews.first)
         let detail = try XCTUnwrap(split.arrangedSubviews.last)
-        workspace.selectProject(try XCTUnwrap(workspace.history.projects.last?.id))
+        let list = try XCTUnwrap(find(NSTableView.self, in: sidebar))
+        let firstChatRow = try XCTUnwrap(list.selectedRowIndexes.first)
+        workspace.selectChat(chat.id)
         let compact = try XCTUnwrap(workspace.models.min(by: { $0.name.count < $1.name.count }))
         try TinyModel.write(to: compact.url(in: root))
         workspace.refreshModels()
@@ -65,6 +67,14 @@ import XCTest
         window.setContentSize(NSSize(width: 900, height: 620))
         split.setPosition(248, ofDividerAt: 0)
         try await capture(window, name: "conversation")
+
+        // Both projects stay expanded. A child in another folder can be opened directly.
+        XCTAssertGreaterThan(list.selectedRow, firstChatRow)
+        list.selectRowIndexes(IndexSet(integer: firstChatRow), byExtendingSelection: false)
+        try await capture(window, name: "other-project")
+        XCTAssertEqual(workspace.history.project?.id, firstProject.id)
+        XCTAssertEqual(workspace.history.chat?.id, firstProject.currentChat)
+        workspace.selectChat(chat.id)
 
         // Exercise truncation separately from the ordinary conversation.
         let model = try XCTUnwrap(workspace.models.max(by: { $0.name.count < $1.name.count }))
