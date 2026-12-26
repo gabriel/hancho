@@ -10,7 +10,7 @@ bundle_id=dev.fritz.Hancho
 case "${CONFIGURATION:-debug}" in
   debug)
     config=Debug
-    bundle_id+=".debug.$(printf '%s' "$PWD" | shasum -a 256 | cut -c 1-8)" ;;
+    bundle_id+=.debug ;;
   release) config=Release ;;
   *) echo "CONFIGURATION must be debug or release" >&2; exit 1 ;;
 esac
@@ -39,7 +39,7 @@ case "${1:-}" in
     if [[ "$1" == --test ]]; then
       python3 -B -m unittest discover -s scripts -p 'test_*.py'
       cargo test --locked
-      action=test
+      action="test"
     fi
     exec "${xcode[@]}" SYMROOT="$HANCHO_DERIVED_DATA/Build/TestProducts" \
       OBJROOT="$HANCHO_DERIVED_DATA/Build/TestIntermediates.noindex" \
@@ -70,6 +70,14 @@ cp "$packages/textual/LICENSE-3rdparty.csv" "$licenses/"
 cp "$packages/swiftui-math/Sources/SwiftUIMath/mathFonts.bundle/LICENSE" "$licenses/math-fonts.txt"
 
 identity="${HANCHO_CODE_SIGN_IDENTITY:--}"
+info="$stage/Hancho.app/Contents/Info.plist"
+if [[ "$config" == Debug ]]; then
+  identity="$("$MACOS_RELEASE_ROOT/macos-release" debug-identity)"
+  # Keep existing checkout databases and catalog caches independent of the TCC identity.
+  checkout="$(printf '%s' "$PWD" | shasum -a 256 | cut -c 1-8)"
+  plutil -insert HanchoDataIdentifier -string "$bundle_id.$checkout" "$info"
+  plutil -replace CFBundleDisplayName -string "Hancho Debug" "$info"
+fi
 options=(--sign "$identity")
 if [[ "$identity" != - ]]; then options+=(--options runtime); fi
 if [[ "${1:-}" == --distribution ]]; then
@@ -78,17 +86,16 @@ if [[ "${1:-}" == --distribution ]]; then
   options+=(--timestamp)
   # The keychain may have locked again while Xcode was building.
   if [[ -n "${HANCHO_RELEASE_CREDENTIALS_DIR:-}" ]]; then
-    swift -suppress-warnings "$packages/fritz/scripts/release-keychain.swift" unlock "$HANCHO_RELEASE_CREDENTIALS_DIR"
+    "$MACOS_RELEASE_ROOT/macos-release" keychain unlock "$HANCHO_RELEASE_CREDENTIALS_DIR"
     options+=(--keychain "$HANCHO_RELEASE_CREDENTIALS_DIR/signing.keychain-db")
   elif [[ -n "${HANCHO_SIGNING_KEYCHAIN:-}" ]]; then
     options+=(--keychain "$HANCHO_SIGNING_KEYCHAIN")
   fi
-  info="$stage/Hancho.app/Contents/Info.plist"
   plutil -replace CFBundleVersion -string "$HANCHO_BUILD_NUMBER" "$info"
   plutil -replace CFBundleShortVersionString -string "$HANCHO_VERSION" "$info"
   plutil -insert HanchoUpdateChannel -string "$HANCHO_CHANNEL" "$info"
-  plutil -insert SUFeedURL -string "https://hancho.app/appcast.xml" "$info"
-  plutil -insert SUPublicEDKey -string "$HANCHO_SPARKLE_PUBLIC_KEY" "$info"
+  plutil -insert SUFeedURL -string "$HANCHO_SPARKLE_FEED_URL" "$info"
+  plutil -insert SUPublicEDKey -string "$HANCHO_SPARKLE_PUBLIC_ED_KEY" "$info"
   plutil -insert SUEnableAutomaticChecks -bool true "$info"
   plutil -insert SUVerifyUpdateBeforeExtraction -bool true "$info"
   plutil -insert SUAllowsPackageUpdates -bool false "$info"
@@ -96,12 +103,7 @@ if [[ "${1:-}" == --distribution ]]; then
   plutil -insert SURequireFeedBundleIdentifier -bool true "$info"
 fi
 
-# Sign nested XPC services and executables before their containers.
-framework="$stage/Hancho.app/Contents/Frameworks/Sparkle.framework"
-for nested in XPCServices/Downloader.xpc XPCServices/Installer.xpc Updater.app Autoupdate; do
-  codesign --force "${options[@]}" "$framework/Versions/Current/$nested"
-done
-codesign --force "${options[@]}" "$framework"
+"$MACOS_RELEASE_ROOT/macos-release" sign-sparkle "$stage/Hancho.app" "${options[@]}"
 codesign --force "${options[@]}" "$stage/Hancho.app"
 codesign --verify --deep --strict "$stage/Hancho.app"
 if [[ -d "$app" ]]; then mv "$app" "$stage/previous.app"; fi
