@@ -42,7 +42,10 @@ model weights or desktop screenshots are uploaded.
    to use that copy. Review and reinstall it manually when changing the
    workflow name, repository or trust rules.
 4. After `./svc.sh install`, set `SessionCreate` to false in the LaunchAgent
-   to inherit the graphical login. Set `EnvironmentVariables.BUILDS_ROOT`
-   to a writable build volume and `EnvironmentVariables.ACTIONS_RUNNER_HOOK_JOB_STARTED`
-   to the absolute guard path. Load the agent in the user's GUI domain.
-   Confirm the runner is online and run `mise test` from a pushed branch.
+   to inherit the graphical login. Under `EnvironmentVariables`, set
+   `ACTIONS_RUNNER_HOOK_JOB_STARTED` to the absolute guard path. Use separate
+   absolute paths under `~/Library/Caches/hancho-ci` for `BUILDS_ROOT`,
+   `MISE_DATA_DIR` and `MISE_CACHE_DIR`. This keeps builds and toolchains
+   on the internal disk without requiring removable-volume access.
+   Load the agent in the user's GUI domain. Confirm the runner is online
+   and run `mise test` from a pushed branch.
