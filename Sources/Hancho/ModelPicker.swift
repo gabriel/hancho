@@ -115,6 +115,8 @@ struct LocalModelsView: View {
                 selection = id.map { ($0, workspace.modelTarget) }
             }), openFile: workspace.chooseFile,
             importStatus: workspace.importState.downloadStatus, importModel: { importing = true },
+            isRefreshingCatalog: workspace.checkingCatalog,
+            refreshCatalog: { await workspace.refreshCatalog(manual: true) },
             kinds: {
                 let hardware = LocalModelHardware.current
                 Label(hardware.chip.map { "\($0) · \(hardware.memoryGB) GB" } ?? hardware.summary, systemImage: "cpu")
