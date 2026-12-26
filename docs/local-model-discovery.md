@@ -9,12 +9,12 @@ There is no carousel, automatic download or random change to the order.
 
 ## What changed on a 32 GB M2 Pro
 
-The [catalog at version 45](https://github.com/gabriel/model-catalog/blob/4c7c3e54fefd2ede6604a24866bed6d737c84f53/Sources/ModelCatalog/ModelCatalog.json)
-contains 45 current Hancho downloads across 22 families and six archived
-downloads. Of the 45, 43 meet the published RAM and Metal recommendations
+The [catalog at version 46](https://github.com/gabriel/model-catalog/blob/387a61a166e636dd414a0292eeaa474a5e53237c/Sources/ModelCatalog/ModelCatalog.json)
+contains 46 current Hancho downloads across 22 families and six archived
+downloads. Of the 46, 44 meet the published RAM and Metal recommendations
 on this Mac. With 23.40 GiB available and a 24.96 GiB Metal working set
-before allocations, the model budget is 18.72 GiB. At that budget, 34 of
-the 45 also fit at their reference context. The example below uses that
+before allocations, the model budget is 18.72 GiB. At that budget, 35 of
+the 46 also fit at their reference context. The example below uses that
 budget and an empty installation. Other apps can change which models qualify.
 
 | First three rows | Released, newest first | For This Mac | Why it appears |
