@@ -2,6 +2,7 @@ import Foundation
 import FritzChatCore
 import FritzChatUI
 import Observation
+import OSLog
 
 @MainActor @Observable
 final class Workspace {
@@ -16,6 +17,8 @@ final class Workspace {
 
     let db: ChatDatabase
     let runtime: NativeRuntime
+    private(set) var catalog: NativeRuntime.Catalog
+    @ObservationIgnored private var checkingCatalog = false
     let modelsDirectory: URL
     let importer = HuggingFaceImport()
     private(set) var history: ChatHistory
@@ -51,6 +54,7 @@ final class Workspace {
         let db = try ChatDatabase(url: database)
         self.db = db
         self.runtime = runtime
+        catalog = runtime.initialCatalog
         self.readPressure = readPressure
         self.modelsDirectory = modelsDirectory
         history = try db.history()
@@ -71,6 +75,21 @@ final class Workspace {
         !busy && history.chat?.model != nil && !history.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     var currentError: String? { history.chat.flatMap { failures[$0.id] } }
+
+    func refreshCatalog() async {
+        guard let updates = runtime.updates, !checkingCatalog, !shuttingDown else { return }
+        checkingCatalog = true
+        defer { checkingCatalog = false }
+        do {
+            guard let next = try await updates.check(after: catalog.version, current: catalog.release),
+                  !shuttingDown else { return }
+            catalog = try await runtime.installCatalog(next)
+            refreshModels()
+            try await updates.save(next)
+        } catch {
+            NativeRuntime.catalogLog.error("Model catalog refresh failed. \(error.localizedDescription, privacy: .private)")
+        }
+    }
 
     func newProject() {
         let suggested = recentIDs.first(where: installed.contains) ?? models.first(where: { installed.contains($0.id) })?.id

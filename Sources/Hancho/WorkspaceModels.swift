@@ -23,7 +23,7 @@ extension Workspace {
         }
     }
 
-    var models: [LocalModel] { files + runtime.catalog }
+    var models: [LocalModel] { files + catalog.models }
     var pickerModels: [LocalModel] {
         models.filter { !$0.belongsInArchive(installed: installed.contains($0.id)) }
     }

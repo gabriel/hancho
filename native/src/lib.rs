@@ -2,7 +2,7 @@
 //! Network operations are limited to user-requested GGUF discovery and downloads.
 use anyhow::{Context, Result, ensure};
 use fritz_gguf::{
-    catalog::{CHAT_MODELS, chat_model},
+    catalog::{BUNDLED_VERSION, CHAT_MODELS, ChatCatalog, MAX_BYTES},
     chat::ChatWindow,
     hugging_face, literal_text,
     native::{ContextOverflow, LocalMemoryWarning, Model, gguf_metadata},
@@ -112,6 +112,7 @@ const CONTEXT_ERROR: &str =
 #[derive(Default)]
 pub struct Session {
     loaded: Option<Loaded>,
+    catalog: ChatCatalog,
 }
 
 fn validate_file(path: &Path) -> Result<()> {
@@ -146,7 +147,7 @@ impl Session {
         let (path, pin) = if selected.is_absolute() {
             (selected.to_owned(), None)
         } else {
-            let pin = chat_model(id)?;
+            let pin = self.catalog.find(id)?;
             (directory.join(&pin.file), Some(pin))
         };
         validate_file(&path)?;
@@ -199,7 +200,10 @@ impl Session {
                     directory.is_absolute(),
                     "Choose an absolute model directory."
                 );
-                chat_model(&model)?.download(&directory, emit).await?;
+                self.catalog
+                    .find(&model)?
+                    .download(&directory, emit)
+                    .await?;
             }
             Request::Lookup { repository } => {
                 let result = hugging_face::lookup(&repository).await?;
@@ -274,7 +278,7 @@ impl Session {
                     );
                     json!({"disable_thinking":true})
                 } else {
-                    chat_model(&model)?.thinking(effort.as_deref())?
+                    self.catalog.find(&model)?.thinking(effort.as_deref())?
                 };
                 let loaded = self.load(&directory, &model, quantized, None, emit).await?;
                 let error = match loaded.reply(&settings, &messages, emit).await {
@@ -301,6 +305,30 @@ impl Session {
 #[unsafe(no_mangle)]
 pub extern "C" fn hancho_catalog() -> *const c_char {
     CHAT_MODELS.as_ptr()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hancho_bundled_catalog_version() -> u64 {
+    BUNDLED_VERSION
+}
+
+/// Returns the new version, or zero without altering the loaded model or pins.
+///
+/// # Safety
+/// The caller exclusively owns this session, as for hancho_request, and
+/// provides a readable buffer for the duration of this synchronous call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hancho_apply_catalog(
+    session: *mut Session,
+    input: *const u8,
+    len: usize,
+) -> u64 {
+    if session.is_null() || input.is_null() || !(65..=MAX_BYTES).contains(&len) {
+        return 0;
+    }
+    let bytes = unsafe { slice::from_raw_parts(input, len) };
+    let session = unsafe { &mut *session };
+    session.catalog.apply(bytes).unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
@@ -392,6 +420,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rejected_catalog_preserves_session_pins() {
+        let mut session = Session::default();
+        let data = CHAT_MODELS.to_bytes();
+        let models: Vec<Value> = serde_json::from_slice(data).unwrap();
+        let id = models[0]["id"].as_str().unwrap();
+        assert!(session.catalog.find(id).is_ok());
+        assert_eq!(hancho_bundled_catalog_version(), BUNDLED_VERSION);
+        for invalid in [&data[..0], &data[..64], data] {
+            assert_eq!(
+                unsafe { hancho_apply_catalog(&mut session, invalid.as_ptr(), invalid.len()) },
+                0
+            );
+        }
+        assert!(session.catalog.find(id).is_ok());
+        assert!(session.loaded.is_none());
+    }
+
+    #[test]
     fn context_growth_respects_the_prompt_model_and_runtime_limits() {
         let small = ChatWindow::initial(1024);
         assert_eq!((small.minimum, small.target), (1024, 1024));
@@ -452,7 +498,10 @@ mod tests {
             "bosun",
         ] {
             // A wrongly accepted pin would otherwise start an actual download.
-            assert!(chat_model(id).is_err(), "unexpected local pin {id}");
+            assert!(
+                session.catalog.find(id).is_err(),
+                "unexpected local pin {id}"
+            );
             let chat = Request::Chat {
                 directory: directory.clone(),
                 model: id.into(),
