@@ -11,3 +11,7 @@ The screenshot shows two matching conversation titles and two New Chat rows unde
 ## Delegated prompt for GPT-6 Luna
 
 > Monitor the ready PR for gabriel/hancho branch fix/fritz-chat-threads in /Users/gabe/.codex/worktrees/c8ce/hancho using gh. Check every automatic job on the latest head through completion. Fix failures caused by this change, commit and push necessary fixes, and monitor every updated head until green. Notify me immediately if the head changes. Preserve unrelated work. Do not merge, deploy, launch apps or run local tests. Report the final SHA, PR link, checks and any blockers. This prompt is logged in docs/prompts/20261226141820_project-chat-threads.md.
+
+## Follow-up for GPT-6 Luna
+
+> The Hancho UI test cleanup has been pushed. Monitor the updated head of gabriel/hancho PR #20 through completion, including the native build and homepage. Wait through queued or in-progress runs, fix change-related failures, and verify any new head. Keep the original scope and report the final SHA and results.

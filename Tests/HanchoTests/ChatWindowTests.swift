@@ -8,13 +8,13 @@ import XCTest
     func testCreatingAndDeletingChatsUpdatesSidebarRows() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock { try FileManager.default.removeItem(at: root) }
         let database = root.appending(path: "sidebar.sqlite")
         let db = try ChatDatabase(url: database)
         try db.createProject("First Project")
         let original = try XCTUnwrap(db.history().chat)
         try db.renameChat(original.id, title: "Where can I go see snow?")
         let workspace = try Workspace(database: database, modelsDirectory: root, runtime: NativeRuntime())
+        removeFixture(root, afterClosing: workspace)
         let window = chatWindow(workspace)
         window.appearance = NSAppearance(named: .darkAqua)
         window.makeKeyAndOrderFront(nil)
@@ -408,16 +408,9 @@ import XCTest
         let workspace = try Workspace(database: root.appending(path: "models.sqlite"),
                                       modelsDirectory: root.appending(path: "Hancho/Models"), runtime: NativeRuntime())
         let defaults = try XCTUnwrap(UserDefaults(suiteName: root.lastPathComponent))
-        addTeardownBlock { @MainActor [weak workspace] in
+        removeFixture(root, afterClosing: workspace)
+        addTeardownBlock {
             UserDefaults(suiteName: root.lastPathComponent)?.removePersistentDomain(forName: root.lastPathComponent)
-            // SwiftUI can retain a closing row for the end of its animation.
-            // Wait for the workspace to release SQLite before removing the file.
-            let deadline = ContinuousClock.now + .seconds(2)
-            while workspace != nil && ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            guard workspace == nil else { return XCTFail("The closed catalog retained the workspace.") }
-            try FileManager.default.removeItem(at: root)
         }
         let host = NSHostingController(rootView: LocalModelsView(workspace: workspace).defaultAppStorage(defaults))
         host.sizingOptions = []
@@ -435,6 +428,19 @@ import XCTest
         window.orderBack(nil)
         window.makeKey()
         return (workspace, window, defaults)
+    }
+
+    private func removeFixture(_ root: URL, afterClosing workspace: Workspace) {
+        addTeardownBlock { @MainActor [weak workspace] in
+            // SwiftUI can retain a closing row for the end of its animation.
+            // Wait for the workspace to release SQLite before removing the file.
+            let deadline = ContinuousClock.now + .seconds(2)
+            while workspace != nil && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            guard workspace == nil else { return XCTFail("The closed window retained the workspace.") }
+            try FileManager.default.removeItem(at: root)
+        }
     }
 
     private func close(_ window: NSWindow) {
