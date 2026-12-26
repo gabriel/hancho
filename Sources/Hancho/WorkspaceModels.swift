@@ -25,7 +25,9 @@ extension Workspace {
 
     var models: [LocalModel] { files + catalog.models }
     var pickerModels: [LocalModel] {
-        models.filter { !$0.belongsInArchive(installed: installed.contains($0.id)) }
+        let current = models.filter { !$0.belongsInArchive(installed: installed.contains($0.id)) }
+        let ranked = LocalModelHardware.current.recommendations(from: current) { $0 }
+        return ranked.picks + ranked.remaining
     }
 
     var selectedModel: LocalModel? { models.first { $0.id == history.chat?.model } }
@@ -95,6 +97,12 @@ extension Workspace {
     func install(_ model: LocalModel) {
         guard !model.isFile else { return }
         transfer(ModelRequest(operation: .download, directory: modelsDirectory.path, model: model.id), id: model.id)
+    }
+
+    func stopDownload(_ id: String) {
+        // The menu can outlive its transfer. Never cancel a later chat or another model.
+        guard transferID == id else { return }
+        stop()
     }
 
     func importModel(_ repository: HuggingFaceRepository, file: HuggingFaceRepository.File) {

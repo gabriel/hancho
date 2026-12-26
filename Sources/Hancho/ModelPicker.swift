@@ -36,6 +36,7 @@ struct SetupRequest: Identifiable {
 struct ModelSetup: View {
     let workspace: Workspace
     let request: SetupRequest
+    var collapseRow: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -43,17 +44,23 @@ struct ModelSetup: View {
         let state = workspace.installState(model)
         let installed = state == .installed
         let canUse = request.target != nil && workspace.modelTarget == request.target
+        let reopen = model.isFile && !installed && collapseRow != nil
         LocalModelSetupDialog(
             model: model, guidance: model.guidance, state: state,
             installedDirectory: installed ? model.url(in: workspace.modelsDirectory).deletingLastPathComponent() : nil,
+            inline: collapseRow != nil,
             quantizedKVCache: Binding(get: { workspace.quantized(model.id) },
                                       set: { workspace.setQuantized($0, for: model.id) }),
-            primaryActionTitle: primaryTitle(state), canSubmit: installed ? canUse : !workspace.busy && !model.isFile,
-            isDownloading: workspace.transferID == model.id, close: { dismiss() }, stopDownload: workspace.stop,
+            primaryActionTitle: reopen ? "Open GGUF…" : primaryTitle(state),
+            canSubmit: installed ? canUse : !workspace.busy && (!model.isFile || reopen),
+            isDownloading: !model.isFile && workspace.transferID == model.id,
+            close: close, stopDownload: { workspace.stopDownload(model.id) },
             submit: {
                 if installed {
                     workspace.use(model, for: request.target)
-                    dismiss()
+                    close()
+                } else if reopen {
+                    workspace.chooseFile()
                 } else {
                     workspace.install(model)
                 }
@@ -61,6 +68,11 @@ struct ModelSetup: View {
         ) {
             ModelDirectoryLabel(workspace.modelsDirectory)
         }
+    }
+
+    private func close() {
+        if let collapseRow { collapseRow() }
+        else { dismiss() }
     }
 
     private func primaryTitle(_ state: LocalModelInstallState) -> String {
@@ -74,7 +86,7 @@ struct ModelSetup: View {
 
 struct LocalModelsView: View {
     @Bindable var workspace: Workspace
-    @State private var setup: SetupRequest?
+    @State private var selection: (id: String, target: Workspace.ModelTarget?)?
     @State private var importing = false
     @Environment(\.scenePhase) private var phase
 
@@ -86,27 +98,40 @@ struct LocalModelsView: View {
             return LocalModelRow(
                 id: model.id, name: model.name, help: [model.id, model.guidance.details].joined(separator: "\n"),
                 searchTerms: [model.file, model.family], descriptor: model,
-                status: state.downloadStatus ?? status?.title ?? (state == .installed ? "Downloaded" : "Not Downloaded"),
+                status: status?.title,
                 isRunning: status?.phase == .running || status?.phase == .loaded, installed: state == .installed,
                 cache: .init(quantized: cached.quantized, active: status?.memory,
-                             standardFit: cached.standardFit, quantizedFit: cached.quantizedFit)
+                             standardFit: cached.standardFit, quantizedFit: cached.quantizedFit),
+                download: model.isFile && state.isBusy ? nil : state
             )
         }
     }
 
     var body: some View {
         LocalModelsCatalog(
-            rows: rows, openFile: workspace.chooseFile,
+            rows: rows, selection: Binding(get: { selection?.id }, set: { id in
+                // Keep the original chat or project while the model downloads.
+                guard selection?.id != id else { return }
+                selection = id.map { ($0, workspace.modelTarget) }
+            }), openFile: workspace.chooseFile,
             importStatus: workspace.importState.downloadStatus, importModel: { importing = true },
-            setUp: { id in
-                if let model = workspace.models.first(where: { $0.id == id }) {
-                    setup = SetupRequest(model: model, target: workspace.modelTarget)
+            kinds: {
+                let hardware = LocalModelHardware.current
+                Label(hardware.chip.map { "\($0) · \(hardware.memoryGB) GB" } ?? hardware.summary, systemImage: "cpu")
+                    .font(.callout).foregroundStyle(.secondary)
+            },
+            actions: { id in
+                if workspace.transferID == id, !workspace.files.contains(where: { $0.id == id }) {
+                    Button("Stop Download") { workspace.stopDownload(id) }
                 }
-            }, actions: { id in
-                if workspace.transferID == id { Button("Stop Download", action: workspace.stop) }
             }
-        )
-        .sheet(item: $setup) { ModelSetup(workspace: workspace, request: $0) }
+        ) { id in
+            if let model = workspace.models.first(where: { $0.id == id }) {
+                ModelSetup(workspace: workspace, request: SetupRequest(model: model, target: selection?.target)) {
+                    selection = nil
+                }
+            }
+        }
         .sheet(isPresented: $importing) { importDialog }
         .fileImporter(isPresented: $workspace.choosingFile, allowedContentTypes: [UTType(filenameExtension: "gguf") ?? .data]) { result in
             do { workspace.openFile(try result.get(), for: workspace.fileTarget) }

@@ -1,0 +1,79 @@
+# Choosing a local model
+
+**For This Mac** gives someone who wants to start chatting a short list of
+compatible downloads with evidence behind them. The picks occupy at most
+three ordinary rows. Every other matching download follows in the same list.
+There is no carousel, automatic download or random change to the order.
+
+![Local Models with a short list of picks above the other downloads](../website/public/models.webp)
+
+## What changed on a 32 GB M2 Pro
+
+The [catalog at version 45](https://github.com/gabriel/model-catalog/blob/4c7c3e54fefd2ede6604a24866bed6d737c84f53/Sources/ModelCatalog/ModelCatalog.json)
+contains 45 current Hancho downloads across 22 families and six archived
+downloads. Of the 45, 43 meet the RAM and Metal recommendations on this Mac.
+Only 32 have a recorded conversation evaluation. Two have measurements on a
+matching Mac. An empty installation illustrates the difference between sorts.
+
+| First three rows | Released, newest first | For This Mac | Why it appears |
+| --- | --- | --- | --- |
+| 1 | OpenZeka Bilge 9B | Qwen4 35B-A3B (IQ3_XXS) | Passed three checks and ran on this chip and memory configuration |
+| 2 | Ametrine 8B | Minico M2 1.7B (Q4_K_M) | Passed three checks, recent release and a 1.10 GB download |
+| 3 | FineRich 4B | Inkling 2 Mini (UD-IQ3_XXS) | Next qualifying family after Qwen and Minico |
+
+All three newest downloads lack results in this evaluation. They remain
+searchable and appear first again with **Released**. The download size above
+is useful context. The default order gives no preference to size.
+
+## How the order works
+
+1. Apply the chosen search, filters and archive view. **Runnable** is optional.
+   Installed or running archived weights stay in the main list.
+2. Put downloads meeting the Mac's RAM and Metal requirements first. Within
+   each group, order by conversation checks passed. The order is three, two,
+   unknown, one, then zero. Unknown results get a chance ahead of models
+   that missed most checks.
+3. Break ties with a recorded run of that exact download on the same chip and
+   memory size, then newer release date and model name. Free memory fluctuates,
+   so it never reshuffles the list during a chat.
+4. For the unsearched default list, bring forward up to three current models
+   from different families that meet the requirements, pass all three checks
+   and have no recorded runtime failure. Each appears once. If none qualify,
+   skip this section. The compact picker uses the same order within its usual
+   recent, installed and available choices.
+
+The [Fritz evaluation](https://github.com/gabriel/fritz/blob/d1c57ba71d0a40be88fae7d8a82d90c144b885ce/evals/results/2026-12-14-local-models.md)
+tested retaining details, revising an answer across turns and calculating a
+departure time. Hancho excludes both file tasks. A single run cannot establish
+general intelligence, coding quality or speed. Results belong to the tested
+file and quantization. A similarly named GGUF opened from disk inherits none
+of them. Future evaluation suites need their own interpretation.
+
+**Test** shows historical minimum available system memory, with per-app and
+cache measurements in the expanded row. **Likely fits** uses the published
+requirements. **Less context** flags a reference memory estimate that fills
+the Mac's RAM. The [runtime](local-inference.md) checks actual memory at load
+time and may shorten the context or stop.
+
+## Why these controls
+
+- **List and Families** present the same results. A [segmented control](https://developer.apple.com/design/human-interface-guidelines/segmented-controls)
+  in the toolbar changes their arrangement. Each family follows its highest
+  ranked match. Search and selection survive the switch.
+- **Released**, **Runnable** and **Pick a Random Model** answer separate
+  questions. [LM Studio](https://lmstudio.ai/changelog/lmstudio) also separates
+  hardware fit from sorting. [Google's guidance on ranking](https://developers.google.com/machine-learning/recommendation/dnn/re-ranking)
+  treats freshness and diversity separately. Here one pick per family keeps
+  variants from filling the shortlist. Shuffle samples the filtered results,
+  excluding the current selection, and only opens the row.
+- **One expanded row** keeps nearby alternatives visible. It follows Apple's
+  [disclosure guidance](https://developer.apple.com/design/human-interface-guidelines/disclosure-controls)
+  and the [progressive disclosure principle](https://www.nngroup.com/articles/progressive-disclosure/).
+  The selected row contains the description, evidence, cache preference,
+  destination and actions. Arrow keys change selection. Escape or the
+  disclosure arrow collapses the row.
+- **Download progress** stays with the model. A known total produces a bar and
+  percentage. An unknown total uses an indeterminate bar, following Apple's
+  [progress guidance](https://developer.apple.com/design/human-interface-guidelines/progress-indicators).
+  Expand for bytes, speed, remaining time when available, and Stop or Retry.
+  Finishing a download leaves **Use Model** as a separate decision.
