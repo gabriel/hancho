@@ -5,6 +5,80 @@ import XCTest
 @testable import Hancho
 
 @MainActor final class ChatWindowTests: XCTestCase {
+    func testCreatingAndDeletingChatsUpdatesSidebarRows() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        let database = root.appending(path: "sidebar.sqlite")
+        let db = try ChatDatabase(url: database)
+        try db.createProject("First Project")
+        let original = try XCTUnwrap(db.history().chat)
+        try db.renameChat(original.id, title: "Where can I go see snow?")
+        let workspace = try Workspace(database: database, modelsDirectory: root, runtime: NativeRuntime())
+        let window = chatWindow(workspace)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.makeKeyAndOrderFront(nil)
+        defer { close(window) }
+        try await capture(window, name: "threads-start")
+        let list = try XCTUnwrap(find(NSTableView.self, in: try XCTUnwrap(window.contentView)))
+        let first = try XCTUnwrap(list.selectedRowIndexes.first)
+        let folder = list.rect(ofRow: first - 1)
+        func create(_ name: String) async throws {
+            try click(list.convert(NSPoint(x: folder.maxX - 24, y: folder.midY), to: nil), in: window)
+            try await capture(window, name: name)
+        }
+        func delete(_ row: Int, _ name: String, cancel: Bool = false) async throws {
+            let rect = list.rect(ofRow: row)
+            let point = list.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            let actions = try XCTUnwrap(list.menu(for: event))
+            let item = try XCTUnwrap(actions.item(withTitle: "Delete Chat…"))
+            actions.performActionForItem(at: actions.index(of: item))
+            let deadline = ContinuousClock.now + .seconds(3)
+            while window.attachedSheet == nil && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let content = try XCTUnwrap(window.attachedSheet?.contentView)
+            let button = try XCTUnwrap(find(NSButton.self, in: content) { $0.title == (cancel ? "Cancel" : "Delete") })
+            button.performClick(nil)
+            while window.attachedSheet != nil && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertNil(window.attachedSheet)
+            try await capture(window, name: name)
+        }
+        // Exercise the project compose button and the actual row menus, including
+        // a non-selected chat whose title matches the selected one.
+        try await create("threads-one")
+        XCTAssertEqual(list.numberOfRows, first + 2)
+        let older = try XCTUnwrap(workspace.history.chat)
+        XCTAssertNotEqual(older.id, original.id)
+        try await create("threads-two")
+        let newer = try XCTUnwrap(workspace.history.chat)
+        XCTAssertNotEqual(newer.id, older.id)
+        XCTAssertEqual(list.numberOfRows, first + 3)
+        try await delete(first + 1, "threads-cancel", cancel: true)
+        XCTAssertEqual(list.numberOfRows, first + 3)
+        XCTAssertEqual(try db.history().project?.chats.map(\.id), [newer.id, older.id, original.id])
+        try await delete(first + 1, "threads-remove-older")
+        XCTAssertEqual(workspace.history.project?.chats.map(\.id), [newer.id, original.id])
+        XCTAssertEqual(workspace.history.chat?.id, newer.id)
+        XCTAssertEqual(list.selectedRow, first)
+        XCTAssertEqual(list.numberOfRows, first + 2)
+        try await delete(first, "threads-remove-newer")
+        XCTAssertEqual(workspace.history.chat?.id, original.id)
+        XCTAssertEqual(list.numberOfRows, first + 1)
+        try await delete(first, "threads-empty")
+        XCTAssertEqual(list.numberOfRows, first)
+        XCTAssertNil(try db.history().chat)
+        try await create("threads-recreated")
+        XCTAssertEqual(list.numberOfRows, first + 1)
+        XCTAssertEqual(workspace.history.chat?.title, "New Chat")
+        await workspace.shutdown()
+    }
+
     func testProjectAndChatStayVisibleAtMinimumWidth() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -34,19 +108,8 @@ import XCTest
             """, outcome: .complete, error: nil)
         try db.selectProject(firstProject.id)
         let workspace = try Workspace(database: url, modelsDirectory: root, runtime: NativeRuntime())
-        let controller = NSHostingController(rootView: ChatWindow(workspace: workspace))
-        controller.sizingOptions = []
-        let host = controller.view
-        // Match the app scene so the transcript can scroll beneath the unified toolbar.
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 700),
-                              styleMask: [.titled, .resizable, .closable, .miniaturizable, .fullSizeContentView],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.toolbarStyle = .unified
-        window.titleVisibility = .hidden
-        window.contentViewController = controller
-        window.setContentSize(NSSize(width: 940, height: 700))
-        window.center()
+        let window = chatWindow(workspace)
+        let host = try XCTUnwrap(window.contentView)
         window.appearance = NSAppearance(named: .aqua)
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
@@ -323,6 +386,22 @@ import XCTest
         await workspace.shutdown()
     }
 
+    private func chatWindow(_ workspace: Workspace) -> NSWindow {
+        let controller = NSHostingController(rootView: ChatWindow(workspace: workspace))
+        controller.sizingOptions = []
+        // Match the app scene so the transcript can scroll beneath the unified toolbar.
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 700),
+                              styleMask: [.titled, .resizable, .closable, .miniaturizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.toolbarStyle = .unified
+        window.titleVisibility = .hidden
+        window.contentViewController = controller
+        window.setContentSize(NSSize(width: 940, height: 700))
+        window.center()
+        return window
+    }
+
     private func modelsWindow() throws -> (Workspace, NSPanel, UserDefaults) {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -387,10 +466,10 @@ import XCTest
         window.sendEvent(try event(.leftMouseDown))
     }
 
-    private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
-        if let match = view as? T { return match }
+    private func find<T: NSView>(_ type: T.Type, in view: NSView, matching: (T) -> Bool = { _ in true }) -> T? {
+        if let match = view as? T, matching(match) { return match }
         for child in view.subviews {
-            if let match = find(type, in: child) { return match }
+            if let match = find(type, in: child, matching: matching) { return match }
         }
         return nil
     }
