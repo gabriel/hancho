@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 
 // Usage: staged-app.swift APP BUNDLE_ID [DATA_ID --quit|--open SOURCE|--smoke SOURCE|--test SOURCE COMMAND ...]
 // The two-argument form only quits the release build at the exact checkout path.
@@ -19,6 +20,12 @@ struct Failure: LocalizedError {
     init(_ message: String) { errorDescription = message }
 }
 
+func processExists(_ pid: pid_t) -> Bool {
+    guard pid > 0 else { return false }
+    if Darwin.kill(pid, 0) == 0 { return true }
+    return errno != ESRCH
+}
+
 @MainActor func runningApps() -> [NSRunningApplication] {
     NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
         .filter { !$0.isTerminated }
@@ -31,16 +38,17 @@ struct Failure: LocalizedError {
 
 @MainActor func quit(_ app: NSRunningApplication) throws {
     // The app may finish its smoke launch and exit on its own before we send
-    // the quit request. Treat that as a successful stop, but only for this
-    // exact NSRunningApplication instance.
-    if !app.isTerminated, !app.terminate(), !app.isTerminated {
+    // the quit request. AppKit can cache isTerminated, so verify the captured
+    // process ID directly and only treat ESRCH for this process as a stop.
+    let pid = app.processIdentifier
+    if processExists(pid), !app.terminate(), processExists(pid) {
         throw Failure("Hancho declined to quit.")
     }
     let deadline = Date().addingTimeInterval(20)
-    while !app.isTerminated, Date() < deadline {
+    while processExists(pid), Date() < deadline {
         RunLoop.current.run(until: Date().addingTimeInterval(0.1))
     }
-    guard app.isTerminated else { throw Failure("The staged Hancho is still running.") }
+    guard !processExists(pid) else { throw Failure("The staged Hancho is still running.") }
 }
 
 @MainActor func prepare() throws {
@@ -146,13 +154,14 @@ struct Failure: LocalizedError {
     }
     print("Opened \(bundle.path)")
     if action == "--smoke", let owner {
+        let pid = app.processIdentifier
         let database = stage.appending(path: "\(owner).sqlite")
         let deadline = Date().addingTimeInterval(30)
-        while !app.isTerminated, !app.isFinishedLaunching || !files.fileExists(atPath: database.path),
+        while processExists(pid), !app.isFinishedLaunching || !files.fileExists(atPath: database.path),
               Date() < deadline {
             try await Task.sleep(for: .milliseconds(100))
         }
-        guard !app.isTerminated else { throw Failure("Hancho exited during launch.") }
+        guard processExists(pid) else { throw Failure("Hancho exited during launch.") }
         let ready = app.isFinishedLaunching && files.fileExists(atPath: database.path)
         try quit(app)
         guard ready else { throw Failure("Hancho did not finish opening its test database.") }
