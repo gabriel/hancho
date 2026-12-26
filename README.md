@@ -120,9 +120,10 @@ the signed XCTest host and restore the previous app when they finish.
 
 `mise build` stages and signs `dist/Hancho.app` without touching the shared app.
 `CONFIGURATION=release mise build` makes an optimized local build.
-Use the mise commands for coordinated launches. Opening a build directly or
-running from Xcode bypasses the shared path and lock. Source builds keep the
-production Sparkle feed disabled, including optimized builds.
+Use the mise commands for coordinated launches. Direct Xcode launches and older
+checkouts bypass the lock. If a hosted test is already running outside it, mise
+waits up to two minutes before reporting that Hancho Debug is busy. Source
+builds keep the production Sparkle feed disabled, including optimized builds.
 
 [macos-release](https://github.com/gabriel/macos-release) selects the same
 Apple Development certificate for the debug app and test host so macOS can

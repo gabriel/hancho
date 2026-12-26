@@ -19,9 +19,28 @@ struct Failure: LocalizedError {
     init(_ message: String) { errorDescription = message }
 }
 
-@MainActor func prepare() throws {
-    let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+@MainActor func runningApps() -> [NSRunningApplication] {
+    NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
         .filter { !$0.isTerminated }
+}
+
+@MainActor func isTestHost(_ app: NSRunningApplication) -> Bool {
+    guard let url = app.bundleURL else { return false }
+    return files.fileExists(atPath: url.appending(path: "Contents/PlugIns/HanchoTests.xctest").path)
+}
+
+@MainActor func prepare() throws {
+    var running = runningApps()
+    // Xcode and older checkouts can already be testing outside our lock.
+    // Give a hosted run time to finish without closing anyone's interactive app.
+    if action != "--quit", !running.isEmpty, running.allSatisfy(isTestHost) {
+        FileHandle.standardError.write(Data("Waiting for an existing Hancho test run to finish…\n".utf8))
+        let deadline = Date().addingTimeInterval(120)
+        repeat {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            running = runningApps()
+        } while !running.isEmpty && running.allSatisfy(isTestHost) && Date() < deadline
+    }
     guard !running.isEmpty else { return }
     let dataID = Bundle(url: bundle)?.object(forInfoDictionaryKey: "HanchoDataIdentifier") as? String
     let ours = running.filter {
