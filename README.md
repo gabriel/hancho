@@ -54,7 +54,8 @@ across projects. Use **New Chat** (⌘N) in the current project or the compose
 button beside a folder to start one there.
 
 Right-click a folder for **Project Settings** or a chat to rename, archive or
-delete it. Expand **Archived** inside a folder to restore a chat.
+delete it. Deleting the last active chat leaves the project empty. Choose
+**New Chat** to start again or expand **Archived** to restore a chat.
 
 Use **Archived Models** in the Local Models toolbar or on the [catalog page](https://hancho.app/catalog)
 to find older versions. Installed models stay in the main list and chat picker
@@ -165,7 +166,7 @@ A sibling checkout is unnecessary.
 
 | Library | Responsibility |
 | --- | --- |
-| `FritzChatUI` | Project setup, transcript, composer, model picker, Local Models window and dialogs |
+| `FritzChatUI` | Project setup, project and chat sidebar, transcript, composer, model picker, Local Models window and dialogs |
 | `ModelCatalogTypes`, `ModelCatalogUpdates` and `model-catalog` | Chat checks, hardware measurements, cache estimates, signed updates and the in-process chat selection |
 | `FritzChatCore` | Chat history, model metadata, hardware and reasoning options |
 | `FritzChatMarkdown` | Selectable Markdown rendering with offline attachment handling |
@@ -175,7 +176,7 @@ A sibling checkout is unnecessary.
 | `swift-settings-ui` | Native macOS Settings form and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/12bd823d40d88459933856973cbef603a3488c0a/Sources).
+Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/158e877df31f8d50d167c5e26de9aed986bac487/Sources).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 

@@ -591,7 +591,7 @@
 			repositoryURL = "https://github.com/gabriel/fritz.git";
 			requirement = {
 				kind = revision;
-				revision = f73cf8187f6a559803bc65a3544039eafb2a565e;
+				revision = 5af4dcd54a059debc0de85fe18440a19c24dbb01;
 			};
 		};
 		A13FCFA186F5F0A30593F655 /* XCRemoteSwiftPackageReference "swift-settings-ui" */ = {
@@ -607,7 +607,7 @@
 			repositoryURL = "https://github.com/gabriel/swift-component-catalog.git";
 			requirement = {
 				kind = revision;
-				revision = 12bd823d40d88459933856973cbef603a3488c0a;
+				revision = 158e877df31f8d50d167c5e26de9aed986bac487;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

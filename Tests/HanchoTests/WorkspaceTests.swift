@@ -523,6 +523,27 @@ import XCTest
         await workspace.shutdown()
     }
 
+    func testRestoreIntoEmptyProjectReopensArchivedDraftAfterRelaunch() async throws {
+        let root = try directory()
+        let workspace = try open(root)
+        try firstProject(workspace)
+        let archived = try XCTUnwrap(workspace.history.chat)
+        workspace.editDraft("Keep these notes", chat: archived.id)
+        workspace.newChat()
+        let active = try XCTUnwrap(workspace.history.chat)
+        workspace.updateChat(archived.id, action: .archive)
+        workspace.updateChat(active.id, action: .delete)
+        await workspace.shutdown()
+
+        let reopened = try open(root)
+        XCTAssertNil(reopened.history.chat)
+        XCTAssertEqual(reopened.history.project?.chats.map(\.id), [archived.id])
+        reopened.updateChat(archived.id, action: .restore)
+        XCTAssertEqual(reopened.history.chat?.id, archived.id)
+        XCTAssertEqual(reopened.history.draft, "Keep these notes")
+        await reopened.shutdown()
+    }
+
     func testPreviousChatsAndModelChoicesStayWithTheRightProject() async throws {
         let root = try directory()
         let workspace = try open(root)
