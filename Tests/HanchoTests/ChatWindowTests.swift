@@ -326,13 +326,20 @@ import XCTest
     func testRefreshFromEmptyResultsShowsFailureWithoutClearingSearch() async throws {
         let (workspace, window, _) = try modelsWindow()
         defer { close(window) }
-        try await capture(window, name: "catalog-before-refresh")
+        func waitUntil(_ ready: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(2)
+            while !ready() && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        window.layoutIfNeeded()
+        try await waitUntil { window.toolbar?.items.contains { $0 is NSSearchToolbarItem } == true }
         let search = try XCTUnwrap(window.toolbar?.items.compactMap { $0 as? NSSearchToolbarItem }.first?.searchField)
+        let list = try modelList(in: window)
         let query = "Missing model for refresh test"
         search.stringValue = query
         NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: search)
-        try await capture(window, name: "catalog-refresh-empty")
-        let list = try modelList(in: window)
+        try await waitUntil { list.numberOfRows == 0 }
         XCTAssertEqual(list.numberOfRows, 0)
 
         // The isolated runtime has no update service. Manual errors must be
@@ -340,12 +347,11 @@ import XCTest
         let refresh = try XCTUnwrap(window.toolbar?.items.first { $0.label == "Refresh Catalog" }?.view)
         let center = NSPoint(x: refresh.bounds.midX, y: refresh.bounds.midY)
         try click(refresh.convert(center, to: nil), in: window)
-        let deadline = ContinuousClock.now + .seconds(2)
-        while window.attachedSheet == nil && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        let alert = try XCTUnwrap(window.attachedSheet)
-        window.endSheet(alert)
+        try await waitUntil { window.attachedSheet?.defaultButtonCell != nil }
+        let ok = try XCTUnwrap(window.attachedSheet?.defaultButtonCell)
+        ok.performClick(nil)
+        try await waitUntil { window.attachedSheet == nil }
+        XCTAssertNil(window.attachedSheet)
         XCTAssertEqual(search.stringValue, query)
         XCTAssertEqual(list.numberOfRows, 0)
         XCTAssertNil(workspace.transferID)
