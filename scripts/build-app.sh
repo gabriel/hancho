@@ -8,14 +8,26 @@ fi
 app="$PWD/dist/Hancho.app"
 bundle_id=dev.fritz.Hancho
 case "${CONFIGURATION:-debug}" in
-  debug)
-    config=Debug
-    bundle_id+=.debug ;;
+  debug) config=Debug ;;
   release) config=Release ;;
   *) echo "CONFIGURATION must be debug or release" >&2; exit 1 ;;
 esac
+# Even an optimized test host must never take the installed app's identity.
+if [[ "$config" == Debug || "${1:-}" == --test || "${1:-}" == --build-tests ]]; then
+  bundle_id+=.debug
+  checkout="$(printf '%s' "$PWD" | shasum -a 256 | cut -c 1-8)"
+  debug_dir="$HOME/Library/Developer/Hancho/Debug"
+fi
+
+# Keep compilation checkout-local. Only the final launch path is shared.
+debug_session() {
+  swift scripts/staged-app.swift "$debug_dir/Hancho.app" "$bundle_id" "$bundle_id.$checkout" "$@"
+}
+
 if [[ "${1:-}" == --quit ]]; then
-  exec swift scripts/quit-staged-app.swift "$app" "$bundle_id"
+  if [[ "$config" == Release ]]; then exec swift scripts/staged-app.swift "$app" "$bundle_id"; fi
+  debug_session --quit
+  exit
 fi
 
 xcode=(xcodebuild -project Hancho.xcodeproj -scheme Hancho -configuration "$config"
@@ -34,16 +46,23 @@ case "${1:-}" in
     cargo fetch --locked
     exec "${xcode[@]}" -resolvePackageDependencies ;;
   --build-tests|--test)
-    # Keep test plug-ins out of the staged application.
-    action=build-for-testing
     if [[ "$1" == --test ]]; then
       python3 -B -m unittest discover -s scripts -p 'test_*.py'
       cargo test --locked
-      action="test"
     fi
-    exec "${xcode[@]}" SYMROOT="$HANCHO_DERIVED_DATA/Build/TestProducts" \
-      OBJROOT="$HANCHO_DERIVED_DATA/Build/TestIntermediates.noindex" \
-      CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO "$action" ;;
+    identity="$("$MACOS_RELEASE_ROOT/macos-release" debug-identity)"
+    products="$HANCHO_DERIVED_DATA/Build/TestProducts"
+    xcode+=(OBJROOT="$HANCHO_DERIVED_DATA/Build/TestIntermediates.noindex"
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$identity" -parallel-testing-enabled NO)
+    "${xcode[@]}" SYMROOT="$products" build-for-testing
+    host="$products/$config/Hancho.app"
+    test -d "$host/Contents/PlugIns/HanchoTests.xctest"
+    codesign --verify --deep --strict "$host"
+    if [[ "$1" == --test ]]; then
+      debug_session --test "$host" "${xcode[@]}" \
+        CONFIGURATION_BUILD_DIR="$debug_dir" test-without-building
+    fi
+    exit ;;
   ""|--open|--distribution) "${xcode[@]}" -quiet CODE_SIGNING_ALLOWED=NO build ;;
   *) echo "Unknown option: $1" >&2; exit 1 ;;
 esac
@@ -51,7 +70,9 @@ esac
 product="$HANCHO_DERIVED_DATA/Build/Products/$config/Hancho.app"
 test -x "$product/Contents/MacOS/Hancho"
 test ! -d "$product/Contents/PlugIns"
-if [[ "${1:-}" == --open ]]; then swift scripts/quit-staged-app.swift "$app" "$bundle_id"; fi
+if [[ "${1:-}" == --open && "$config" == Release ]]; then
+  swift scripts/staged-app.swift "$app" "$bundle_id"
+fi
 mkdir -p dist
 stage="$(mktemp -d "$PWD/dist/stage.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
@@ -74,7 +95,6 @@ info="$stage/Hancho.app/Contents/Info.plist"
 if [[ "$config" == Debug ]]; then
   identity="$("$MACOS_RELEASE_ROOT/macos-release" debug-identity)"
   # Keep existing checkout databases and catalog caches independent of the TCC identity.
-  checkout="$(printf '%s' "$PWD" | shasum -a 256 | cut -c 1-8)"
   plutil -insert HanchoDataIdentifier -string "$bundle_id.$checkout" "$info"
   plutil -replace CFBundleDisplayName -string "Hancho Debug" "$info"
 fi
@@ -110,6 +130,10 @@ if [[ -d "$app" ]]; then mv "$app" "$stage/previous.app"; fi
 mv "$stage/Hancho.app" "$app"
 echo "Built $app"
 if [[ "${1:-}" == --open ]]; then
+  if [[ "$config" == Debug ]]; then
+    debug_session --open "$app"
+    exit
+  fi
   args=(-n)
   for name in HANCHO_DATA_DIR HANCHO_MODELS_DIR; do
     if [[ -n "${!name:-}" ]]; then args+=(--env "$name=${!name}"); fi
