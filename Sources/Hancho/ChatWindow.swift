@@ -44,6 +44,10 @@ struct ChatWindow: View {
         Group {
             if let chat = workspace.history.chat {
                 ConversationView(workspace: workspace, chat: chat).id(chat.id)
+            } else if workspace.history.project != nil {
+                FritzButton(action: workspace.newChat) {
+                    Label("New Chat", systemImage: "square.and.pencil")
+                }
             } else {
                 ChatNewProjectButton(create: workspace.newProject)
             }

@@ -124,6 +124,9 @@ struct ChatDatabase {
         guard let project else {
             return ChatHistory(projects: [], project: nil, chat: nil, draft: "", turns: [])
         }
+        if project.currentChat == nil && !project.chats.contains(where: { !$0.archived }) {
+            return ChatHistory(projects: projects, project: project, chat: nil, draft: "", turns: [])
+        }
         guard let chat = project.chats.first(where: { $0.id == project.currentChat && !$0.archived }) else {
             throw StateDatabaseError("This project has no chat.")
         }
@@ -192,14 +195,21 @@ struct ChatDatabase {
         case .delete: "DELETE FROM chats"
         }
         try db.execute("\(change) WHERE id = ? AND project = ?", [.integer(id), .integer(project)])
-        guard action != .restore else { return }
+        if action == .restore {
+            try db.execute("""
+                UPDATE projects SET current_chat = ? WHERE id = ? AND current_chat IS NULL
+                """, [.integer(id), .integer(project)])
+            return
+        }
         guard try db.query("SELECT id FROM projects WHERE id = ? AND current_chat = ?",
                            [.integer(project), .integer(id)]).first != nil else { return }
         if let next = try db.query("SELECT id FROM chats WHERE project = ? AND archived = 0 ORDER BY updated_at DESC, id DESC LIMIT 1",
                                    [.integer(project)]).first?.id() {
             try selectChat(next, in: project)
-        } else {
+        } else if action == .archive {
             try newChat(in: project)
+        } else {
+            try db.execute("UPDATE projects SET current_chat = NULL WHERE id = ?", [.integer(project)])
         }
     }
 
