@@ -111,11 +111,13 @@ debug profile into the first checkout. A custom data directory skips the import.
 ## Development
 
 The Xcode project and Cargo manifest pin the same public Fritz revision.
-A sibling checkout is unnecessary.
+Fritz brings in the same [model catalog](https://github.com/gabriel/model-catalog)
+revision for Swift and Rust. A sibling checkout is unnecessary.
 
 | Library | Responsibility |
 | --- | --- |
 | `FritzChatUI` | Project setup, transcript, composer, model picker, Local Models window and dialogs |
+| `ModelCatalogTypes` and `model-catalog` | Hardware measurements, cache estimates and the in-process chat selection |
 | `FritzChatCore` | Chat history, model metadata, hardware and reasoning options |
 | `FritzChatMarkdown` | Selectable Markdown rendering with offline attachment handling |
 | `FritzState` | SQLite connections, transactions and migrations |
@@ -123,11 +125,12 @@ A sibling checkout is unnecessary.
 | `swift-settings-ui` | Native macOS Settings form and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/5bde1a452318686db4180742a93f31858e183cea/docs/libraries.md).
+Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/4afac5c21b4d02fcd8705dec8cb5151c0c50ed3c/docs/libraries.md).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 
-- `mise check` checks the dependency pins, Rust formatting and Clippy.
+- `mise check` checks the Fritz and catalog pins in both lockfiles, the chat-only
+  Rust feature, formatting and Clippy.
 - `mise build-tests` compiles the test bundle. `mise test` runs the release, Rust and
   hosted macOS tests in a graphical session. The tests create a tiny synthetic
   GGUF, use isolated data and capture only the test window under `dist/hancho-ui`.
@@ -149,19 +152,19 @@ for their weights. The staged application includes dependency notices.
 a private R2 bucket for the signed Sparkle feed and disk images. Search and
 filtering happen in the browser. The app works independently of the website.
 
-The [model catalog](https://hancho.app/catalog) uses Fritz’s
-`Sources/Fritz/ModelCatalog.json`, web renderer, stylesheet and browser module
-from the same pinned checkout as the app. The site keeps only rows selected
-by `fritz_gguf::catalog::CHAT_MODELS`. The generated HTML, browser assets and
-`/models.json` stay out of Git. No Fritz service is needed at runtime.
-The homepage reads the size from a HEAD request to the actual download link.
+The [model catalog](https://hancho.app/catalog), [JSON list](https://hancho.app/models.json)
+and catalog assets publish automatically from [gabriel/model-catalog](https://github.com/gabriel/model-catalog).
+One tested release serves both Hancho and Fritz. Hancho's page uses the same
+chat selector as `fritz_gguf::catalog::CHAT_MODELS`. A new web release can
+precede the app's next dependency update. Installed apps use their pinned
+selection offline. See [publishing and recovery](https://github.com/gabriel/model-catalog/blob/main/docs/publishing.md).
 
-Run `mise setup` first. With Node 24 in `website/`, run
-`npm ci --ignore-scripts`, `npm test` and `npm run build`. The test, build and
-deploy commands regenerate the catalog with `mise site-catalog`. Run that task
-from the repository root before a standalone `npx wrangler dev --local` preview
-in `website/`. Use the synthetic `models` and `conversation` captures from the
-hosted tests for the two WebP previews.
+The homepage reads the size from a HEAD request to the beta download. With
+Node 24 in `website/`, run `npm ci --ignore-scripts`, `npm test` and `npm run build`.
+Use `npx wrangler dev --local` for a homepage preview. The catalog runs on a
+separate Worker in production. Homepage builds are independent of Xcode, Rust
+and model data. Use the synthetic `models` and `conversation` captures from
+the hosted tests for the two WebP previews.
 
 An authorized maintainer can run `npm run deploy` with Wrangler signed in to the account
 for hancho.app. The configuration binds only the apex domain and disables

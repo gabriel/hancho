@@ -1,0 +1,6 @@
+# Ignore files left behind by builds before catalog publishing moved to model-catalog.
+/catalog.html
+/catalog.css
+/catalog.mjs
+/hancho-catalog.css
+/models.json
