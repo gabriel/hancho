@@ -314,6 +314,44 @@ import XCTest
         await workspace.shutdown()
     }
 
+    func testCatalogSortMenuKeepsItsItemsDuringDownloadUpdates() async throws {
+        let (workspace, window, defaults) = try modelsWindow()
+        defer { close(window) }
+        try await capture(window, name: "sort-default")
+        let content = try XCTUnwrap(window.contentView)
+        func sortButton() throws -> NSPopUpButton {
+            try XCTUnwrap(find(NSPopUpButton.self, in: content))
+        }
+        let menu = try XCTUnwrap(sortButton().menu)
+        func choose(_ title: String) throws {
+            let item = try XCTUnwrap(menu.item(withTitle: title))
+            menu.performActionForItem(at: menu.index(of: item))
+        }
+
+        try choose("Released")
+        try await capture(window, name: "sort-released")
+        XCTAssertEqual(try sortButton().title, "Released")
+        let newestFirst = try XCTUnwrap(defaults.data(forKey: "localModels.sortOrder"))
+
+        // AppKit tracks a particular menu item while the pointer is over it.
+        let target = try XCTUnwrap(menu.item(withTitle: "Released"))
+        let model = try XCTUnwrap(workspace.pickerModels.first)
+        workspace.transfers[model.id] = .downloading(downloaded: 40, total: 100, bytesPerSecond: 10)
+        try await capture(window, name: "sort-downloading")
+        XCTAssertTrue(try sortButton().menu?.item(withTitle: "Released") === target)
+        XCTAssertEqual(defaults.data(forKey: "localModels.sortOrder"), newestFirst)
+
+        try choose("Released")
+        try await capture(window, name: "sort-reversed")
+        XCTAssertEqual(try sortButton().title, "Released")
+        XCTAssertNotEqual(try XCTUnwrap(defaults.data(forKey: "localModels.sortOrder")), newestFirst)
+        try choose("For This Mac")
+        try await capture(window, name: "sort-automatic")
+        XCTAssertNil(defaults.data(forKey: "localModels.sortOrder"))
+        XCTAssertEqual(try sortButton().title, "For This Mac")
+        await workspace.shutdown()
+    }
+
     func testCatalogFiltersShuffleAndLayoutChangesKeepTheRightRowVisible() async throws {
         let (workspace, window, defaults) = try modelsWindow()
         defer { close(window) }

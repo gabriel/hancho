@@ -15,3 +15,5 @@ The screenshot shows two matching conversation titles and two New Chat rows unde
 ## Follow-up for GPT-6 Luna
 
 > The Hancho UI test cleanup has been pushed. Monitor the updated head of gabriel/hancho PR #20 through completion, including the native build and homepage. Wait through queued or in-progress runs, fix change-related failures, and verify any new head. Keep the original scope and report the final SHA and results.
+
+> I’m resolving the main branch conflict from #16 now. Please leave the merge to me and keep monitoring the resulting head through CI.
