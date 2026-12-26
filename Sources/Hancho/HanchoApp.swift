@@ -10,7 +10,15 @@ struct HanchoApp: App {
     var body: some Scene {
         Window("Hancho", id: "main") {
             switch delegate.workspace {
-            case .success(let workspace): ChatWindow(workspace: workspace)
+            case .success(let workspace):
+                ChatWindow(workspace: workspace)
+                    .task {
+                        while !Task.isCancelled {
+                            await workspace.refreshCatalog()
+                            do { try await Task.sleep(for: .seconds(6 * 60 * 60)) }
+                            catch { return }
+                        }
+                    }
             case .failure(let error):
                 ContentUnavailableView("Couldn’t Open Chats", systemImage: "exclamationmark.triangle",
                                        description: Text(error.localizedDescription))
@@ -88,7 +96,8 @@ struct HanchoApp: App {
             } else {
                 database = try PreviousChats.database(in: .applicationSupportDirectory, bundleID: bundleID)
             }
-            return try Workspace(database: database, modelsDirectory: models, runtime: NativeRuntime())
+            let catalog = database.deletingLastPathComponent().appending(path: "\(bundleID)-model-catalog-v1.signed")
+            return try Workspace(database: database, modelsDirectory: models, runtime: NativeRuntime(catalogURL: catalog))
         }
         super.init()
     }

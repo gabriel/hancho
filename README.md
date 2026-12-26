@@ -22,6 +22,12 @@ Updates** to check only when you choose **Hancho → Check for Updates**.
 Checking for updates contacts hancho.app without sending conversations or model
 files. You can continue chatting offline.
 
+The model catalog updates separately from the app. Hancho checks for signed
+metadata at launch, when Local Models becomes active and every six hours while
+the main window is open. Compatible new models, hardware results and reasoning
+options appear automatically. The check sends no chat text, file paths or list
+of installed models. Downloading weights always requires your action.
+
 ## Start a chat
 
 1. Enter a project name and choose **Continue**.
@@ -117,7 +123,7 @@ revision for Swift and Rust. A sibling checkout is unnecessary.
 | Library | Responsibility |
 | --- | --- |
 | `FritzChatUI` | Project setup, transcript, composer, model picker, Local Models window and dialogs |
-| `ModelCatalogTypes` and `model-catalog` | Hardware measurements, cache estimates and the in-process chat selection |
+| `ModelCatalogTypes`, `ModelCatalogUpdates` and `model-catalog` | Hardware measurements, cache estimates, signed updates and the in-process chat selection |
 | `FritzChatCore` | Chat history, model metadata, hardware and reasoning options |
 | `FritzChatMarkdown` | Selectable Markdown rendering with offline attachment handling |
 | `FritzState` | SQLite connections, transactions and migrations |
@@ -125,7 +131,7 @@ revision for Swift and Rust. A sibling checkout is unnecessary.
 | `swift-settings-ui` | Native macOS Settings form and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/4afac5c21b4d02fcd8705dec8cb5151c0c50ed3c/docs/libraries.md).
+Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/d1c57ba71d0a40be88fae7d8a82d90c144b885ce/docs/libraries.md).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 
@@ -155,9 +161,16 @@ filtering happen in the browser. The app works independently of the website.
 The [model catalog](https://hancho.app/catalog), [JSON list](https://hancho.app/models.json)
 and catalog assets publish automatically from [gabriel/model-catalog](https://github.com/gabriel/model-catalog).
 One tested release serves both Hancho and Fritz. Hancho's page uses the same
-chat selector as `fritz_gguf::catalog::CHAT_MODELS`. A new web release can
-precede the app's next dependency update. Installed apps use their pinned
-selection offline. See [publishing and recovery](https://github.com/gabriel/model-catalog/blob/main/docs/publishing.md).
+chat selector as `fritz_gguf::catalog::CHAT_MODELS`. The shared client checks
+[the native feed](https://hancho.app/catalog/native-v1.json) with conditional
+requests. Swift and Rust verify the Ed25519 signature, audience, schema and
+increasing version. The runtime switches pins on its serial queue after current
+work finishes. It retains the loaded model and never changes user-opened GGUFs.
+
+The app saves accepted releases beside the chat database. Offline it uses the
+last verified release or its bundled chat catalog. Changes that need a newer
+engine or a different feed schema still require an app update. See
+[publishing and recovery](https://github.com/gabriel/model-catalog/blob/main/docs/publishing.md).
 
 The homepage reads the size from a HEAD request to the beta download. With
 Node 24 in `website/`, run `npm ci --ignore-scripts`, `npm test` and `npm run build`.

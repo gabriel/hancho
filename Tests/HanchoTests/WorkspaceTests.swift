@@ -15,6 +15,43 @@ import XCTest
                       runtime: NativeRuntime())
     }
 
+    func testBadOfflineCatalogCannotDisplaceBundledModelsOrInstallFiles() async throws {
+        let root = try directory()
+        let cache = root.appending(path: "catalog.signed")
+        let unsigned = Data(#"{"catalog_version":1000000,"native_feed":"hancho","native_schema":1,"models":[]}"#.utf8)
+        try unsigned.write(to: cache)
+        let runtime = try NativeRuntime(catalogURL: cache)
+        let bundled = try NativeRuntime()
+        XCTAssertEqual(runtime.initialCatalog.version, bundled.initialCatalog.version)
+        XCTAssertEqual(runtime.initialCatalog.models.map(\.id), bundled.initialCatalog.models.map(\.id))
+        XCTAssertFalse(runtime.initialCatalog.models.isEmpty)
+        XCTAssertNil(runtime.initialCatalog.release)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["catalog.signed"])
+        await runtime.shutdown()
+        await bundled.shutdown()
+    }
+
+    func testNewCatalogRowsSortBySizeAndCannotReplaceOpenedFiles() throws {
+        let row: [String: Any] = ["id": "new", "name": "New", "file": "new.gguf", "family": "test",
+                                  "size": 20, "memory_gb": 4, "context": 4096]
+        func decode(_ models: [[String: Any]]) throws -> [LocalModel] {
+            let data = try JSONSerialization.data(withJSONObject: ["models": models])
+            return try NativeRuntime.Catalog.models(from: data)
+        }
+        var small = row
+        small["id"] = "small"
+        small["file"] = "small.gguf"
+        small["size"] = 10
+        let models = try decode([row, small])
+        XCTAssertEqual(models.map(\.id), ["small", "new"])
+        XCTAssertEqual(models.last?.contextTokens, 4096)
+        XCTAssertThrowsError(try decode([]))
+        XCTAssertThrowsError(try decode([row, row]))
+        XCTAssertThrowsError(try decode([row, ["id": "incomplete"]]))
+        small["id"] = "/private/existing.gguf"
+        XCTAssertThrowsError(try decode([row, small]))
+    }
+
     func testHardwareResultsStayWithTheCatalogDownloadWhenOpeningAMatchingFilename() throws {
         let root = try directory()
         let workspace = try open(root)

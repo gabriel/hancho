@@ -118,6 +118,9 @@ struct LocalModelsView: View {
         )) { Button("OK") {} } message: { Text(workspace.modelError ?? "") }
         .onAppear { workspace.refreshModels() }
         .onChange(of: phase) { if phase == .active { workspace.refreshModels() } }
+        .task(id: phase) {
+            if phase == .active { await workspace.refreshCatalog() }
+        }
     }
 
     private var importDialog: some View {
