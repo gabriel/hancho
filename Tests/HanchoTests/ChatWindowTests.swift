@@ -323,6 +323,35 @@ import XCTest
         await workspace.shutdown()
     }
 
+    func testRefreshFromEmptyResultsShowsFailureWithoutClearingSearch() async throws {
+        let (workspace, window, _) = try modelsWindow()
+        defer { close(window) }
+        try await capture(window, name: "catalog-before-refresh")
+        let search = try XCTUnwrap(window.toolbar?.items.compactMap { $0 as? NSSearchToolbarItem }.first?.searchField)
+        let query = "Missing model for refresh test"
+        search.stringValue = query
+        NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: search)
+        try await capture(window, name: "catalog-refresh-empty")
+        let list = try modelList(in: window)
+        XCTAssertEqual(list.numberOfRows, 0)
+
+        // The isolated runtime has no update service. Manual errors must be
+        // visible even though automatic checks leave the catalog usable.
+        let refresh = try XCTUnwrap(window.toolbar?.items.first { $0.label == "Refresh Catalog" }?.view)
+        let center = NSPoint(x: refresh.bounds.midX, y: refresh.bounds.midY)
+        try click(refresh.convert(center, to: nil), in: window)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while window.attachedSheet == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let alert = try XCTUnwrap(window.attachedSheet)
+        window.endSheet(alert)
+        XCTAssertEqual(search.stringValue, query)
+        XCTAssertEqual(list.numberOfRows, 0)
+        XCTAssertNil(workspace.transferID)
+        await workspace.shutdown()
+    }
+
     private func modelsWindow() throws -> (Workspace, NSPanel, UserDefaults) {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
