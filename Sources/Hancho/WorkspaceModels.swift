@@ -26,7 +26,10 @@ extension Workspace {
     var models: [LocalModel] { files + catalog.models }
     var pickerModels: [LocalModel] {
         let current = models.filter { !$0.belongsInArchive(installed: installed.contains($0.id)) }
-        let ranked = LocalModelHardware.current.recommendations(from: current) { $0 }
+        let hardware = LocalModelHardware.current(replacing: status?.memory)
+        let ranked = hardware.recommendations(from: current, quantized: {
+            $0.id == status?.id && status?.memory?.quantized == true
+        }) { $0 }
         return ranked.picks + ranked.remaining
     }
 
@@ -43,23 +46,6 @@ extension Workspace {
             let url = model.url(in: modelsDirectory)
             return FileManager.default.isReadableFile(atPath: url.path) ? model.id : nil
         })
-    }
-
-    func quantized(_ id: String) -> Bool { settings[id]?.quantized == true }
-
-    func setQuantized(_ value: Bool, for id: String) {
-        var current = settings[id] ?? ModelSettings()
-        current.quantized = value
-        saveSettings(current, for: id)
-    }
-
-    private func saveSettings(_ value: ModelSettings, for id: String) {
-        do {
-            try db.saveSettings(value, for: id)
-            settings[id] = value
-        } catch {
-            storageError = error.localizedDescription
-        }
     }
 
     func installState(_ model: LocalModel) -> LocalModelInstallState {
@@ -182,12 +168,17 @@ extension Workspace {
         }
         status = loaded
         if let memory = event.modelMemory {
-            var current = settings[model] ?? ModelSettings()
-            let lastFit = memory.quantized ? current.quantizedFit : current.standardFit
+            var fits = contextFits[model] ?? ModelContextFits()
+            let lastFit = memory.quantized ? fits.quantized : fits.standard
             guard lastFit != memory.contextTokens else { return }
-            if memory.quantized { current.quantizedFit = memory.contextTokens }
-            else { current.standardFit = memory.contextTokens }
-            saveSettings(current, for: model)
+            if memory.quantized { fits.quantized = memory.contextTokens }
+            else { fits.standard = memory.contextTokens }
+            do {
+                try db.saveContextFits(fits, for: model)
+                contextFits[model] = fits
+            } catch {
+                storageError = error.localizedDescription
+            }
         }
     }
 
@@ -216,8 +207,7 @@ extension Workspace {
             releaseForMemoryPressure()
             return
         }
-        let request = ModelRequest(operation: .load, directory: modelsDirectory.path, model: id,
-                                   quantized: quantized(id))
+        let request = ModelRequest(operation: .load, directory: modelsDirectory.path, model: id)
         task = Task {
             defer { endOperation() }
             do {

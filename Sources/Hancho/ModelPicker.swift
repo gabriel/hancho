@@ -49,8 +49,6 @@ struct ModelSetup: View {
             model: model, guidance: model.guidance, state: state,
             installedDirectory: installed ? model.url(in: workspace.modelsDirectory).deletingLastPathComponent() : nil,
             inline: collapseRow != nil,
-            quantizedKVCache: Binding(get: { workspace.quantized(model.id) },
-                                      set: { workspace.setQuantized($0, for: model.id) }),
             primaryActionTitle: reopen ? "Open GGUF…" : primaryTitle(state),
             canSubmit: installed ? canUse : !workspace.busy && (!model.isFile || reopen),
             isDownloading: !model.isFile && workspace.transferID == model.id,
@@ -94,14 +92,13 @@ struct LocalModelsView: View {
         workspace.models.map { model in
             let state = workspace.installState(model)
             let status = workspace.status.flatMap { $0.id == model.id ? $0 : nil }
-            let cached = workspace.settings[model.id] ?? ModelSettings()
+            let fits = workspace.contextFits[model.id]
             return LocalModelRow(
                 id: model.id, name: model.name, help: [model.id, model.guidance.details].joined(separator: "\n"),
                 searchTerms: [model.file, model.family], descriptor: model,
                 status: status?.title,
                 isRunning: status?.phase == .running || status?.phase == .loaded, installed: state == .installed,
-                cache: .init(quantized: cached.quantized, active: status?.memory,
-                             standardFit: cached.standardFit, quantizedFit: cached.quantizedFit),
+                cache: .init(active: status?.memory, standardFit: fits?.standard, quantizedFit: fits?.quantized),
                 download: model.isFile && state.isBusy ? nil : state
             )
         }
@@ -117,11 +114,6 @@ struct LocalModelsView: View {
             importStatus: workspace.importState.downloadStatus, importModel: { importing = true },
             isRefreshingCatalog: workspace.checkingCatalog,
             refreshCatalog: { await workspace.refreshCatalog(manual: true) },
-            kinds: {
-                let hardware = LocalModelHardware.current
-                Label(hardware.chip.map { "\($0) · \(hardware.memoryGB) GB" } ?? hardware.summary, systemImage: "cpu")
-                    .font(.callout).foregroundStyle(.secondary)
-            },
             actions: { id in
                 if workspace.transferID == id, !workspace.files.contains(where: { $0.id == id }) {
                     Button("Stop Download") { workspace.stopDownload(id) }
