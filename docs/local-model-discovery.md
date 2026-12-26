@@ -9,7 +9,7 @@ There is no carousel, automatic download or random change to the order.
 
 ## What changed on a 32 GB M2 Pro
 
-The [catalog at version 45](https://github.com/gabriel/model-catalog/blob/b10b24e5640e84b0f790212b24d499f0a96235f9/Sources/ModelCatalog/ModelCatalog.json)
+The [catalog at version 45](https://github.com/gabriel/model-catalog/blob/4c7c3e54fefd2ede6604a24866bed6d737c84f53/Sources/ModelCatalog/ModelCatalog.json)
 contains 45 current Hancho downloads across 22 families and six archived
 downloads. Of the 45, 43 meet the RAM and Metal recommendations on this Mac.
 Only 32 have a recorded conversation evaluation. Two have measurements on a
