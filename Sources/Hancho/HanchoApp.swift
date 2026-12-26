@@ -32,11 +32,6 @@ struct HanchoApp: App {
                     chatActions: {
                         Divider()
                         let canEdit = workspace.editor == nil && workspace.history.chat != nil
-                        Button("Previous Chats") {
-                            openWindow(id: "main")
-                            workspace.showsHistory = true
-                        }
-                        .disabled(!canEdit)
                         Button("Rename Chat…") {
                             openWindow(id: "main")
                             workspace.renamingChat = workspace.history.chat

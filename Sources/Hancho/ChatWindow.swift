@@ -1,4 +1,3 @@
-import FritzChatCore
 import FritzChatUI
 import SwiftUI
 
@@ -13,14 +12,14 @@ struct ChatWindow: View {
                 ProjectEditor(workspace: workspace, draft: editor)
                     .fritzWindowBackground()
             } else {
-                ChatProjectsSplitView(
-                    projects: workspace.history.projects.map { ChatProjectItem(id: $0.id, name: $0.name) },
-                    selection: Binding(get: { workspace.history.project?.id },
-                                       set: { if let id = $0 { workspace.selectProject(id) } }),
-                    create: workspace.newProject, edit: workspace.editProject
-                ) {
-                    detail
+                NavigationSplitView {
+                    ProjectSidebar(workspace: workspace)
+                        .navigationSplitViewColumnWidth(min: 180, ideal: 250, max: 360)
+                } detail: {
+                    detail.navigationSplitViewColumnWidth(min: 320, ideal: ChatLayout.contentMaxWidth)
                 }
+                .navigationSplitViewStyle(.balanced)
+                .frame(minWidth: ChatLayout.minimumWindowWidth, minHeight: 440)
                 // Leave the toolbar background automatic so macOS blurs the transcript beneath it.
                 .containerBackground(FritzWindowStyle.workspaceBackground, for: .window)
                 .sheet(item: $workspace.editor) { ProjectEditor(workspace: workspace, draft: $0) }
@@ -31,7 +30,7 @@ struct ChatWindow: View {
         .alert("Delete Chat?", isPresented: Binding(
             get: { workspace.deletingChat != nil }, set: { if !$0 { workspace.deletingChat = nil } }
         ), presenting: workspace.deletingChat) { chat in
-            Button("Delete", role: .destructive) { workspace.deleteChat(chat.id) }
+            Button("Delete", role: .destructive) { workspace.updateChat(chat.id, action: .delete) }
             Button("Cancel", role: .cancel) {}
         } message: { chat in
             Text("“\(chat.title)” and its chat history and draft will be permanently deleted.")
@@ -51,17 +50,28 @@ struct ChatWindow: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .toolbar {
-            ChatWorkspaceToolbar(
-                projectName: workspace.history.project?.name,
-                canStart: workspace.history.project != nil, canSwitch: workspace.history.chat != nil,
-                newChat: workspace.newChat, showsHistory: $workspace.showsHistory
-            ) {
-                ChatHistoryPopover(
-                    canSwitch: workspace.history.chat != nil, canEdit: { workspace.reply?.chat != $0 },
-                    load: { workspace.history.previous }, select: { workspace.selectChat($0) },
-                    update: { try workspace.updatePreviousChat($0, action: $1) }
-                )
-            } actions: {
+            ToolbarItem(placement: .navigation) {
+                Button("New Chat", systemImage: "square.and.pencil", action: workspace.newChat)
+                    .help("New Chat (⌘N)")
+                    .disabled(workspace.history.project == nil)
+            }
+            if let project = workspace.history.project {
+                let title = ToolbarItem(placement: .principal) {
+                    Text(project.name)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: 240)
+                        .accessibilityAddTraits(.isHeader)
+                        .help(project.name)
+                }
+                if #available(macOS 26.0, *) {
+                    title.sharedBackgroundVisibility(.hidden)
+                } else {
+                    title
+                }
+            }
+            ToolbarItem(placement: .primaryAction) {
                 ModelStatusButton(
                     models: workspace.status.map { [$0] } ?? [], chatModel: workspace.status,
                     modelWeights: workspace.status.flatMap { status in

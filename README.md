@@ -1,7 +1,7 @@
 # Hancho
 
-[Hancho](https://hancho.app) is a native macOS chat app for GGUF models. It uses the same chat window
-and Local Models interface as [Fritz](https://github.com/gabriel/fritz).
+[Hancho](https://hancho.app) is a native macOS chat app for GGUF models. It shares its chat composer,
+transcript and Local Models interface with [Fritz](https://github.com/gabriel/fritz).
 Projects keep their own threads, drafts and model choices. One model runs
 inside the app using llama.cpp and Metal.
 
@@ -31,8 +31,12 @@ files. You can continue chatting offline.
 
 Open **Models → Local Models…** to compare memory, context and download size,
 or to import a public, single-file GGUF from Hugging Face. **Models → Open
-GGUF…** opens a local file in place. Use **New Chat** (⌘N) and **Previous Chats**
-to start, find, archive or restore a conversation in the selected project.
+GGUF…** opens a local file in place. Expand a project folder in the sidebar
+to open a chat, or search by title across projects. Use **New Chat** (⌘N) in
+the current project or the compose button beside a folder to start one there.
+
+Right-click a folder for **Project Settings** or a chat to rename, archive or
+delete it. Expand **Archived** inside a folder to restore a chat.
 
 Use **Archived Models** in the Local Models toolbar or on the [catalog page](https://hancho.app/catalog)
 to find older versions. Installed models stay in the main list and chat picker
@@ -88,8 +92,12 @@ mise dev-open
 `CONFIGURATION=release mise build` makes an optimized local build.
 Signing defaults to ad hoc. Set `HANCHO_CODE_SIGN_IDENTITY` to use a signing
 identity. `mise dev-quit` closes this checkout’s staged app. Source builds keep
-the production Sparkle feed disabled, including optimized builds. See
-[Publishing Hancho](docs/releases.md) for distribution builds.
+the production Sparkle feed disabled, including optimized builds.
+
+On the [configured release Mac](docs/releases.md), `mise run beta` or
+`make beta` builds, notarizes and publishes the next beta from the clean
+tip of `origin/main`. Run `mise test-release` after setup to test the workflow
+without credentials or uploads.
 
 Downloads go to `~/Models`. Hancho saves conversations and model preferences
 in a separate SQLite database under `~/Library/Application Support/Hancho`.
@@ -107,7 +115,7 @@ A sibling checkout is unnecessary.
 
 | Library | Responsibility |
 | --- | --- |
-| `FritzChatUI` | Project setup, sidebar, history, transcript, composer, model picker, Local Models window and dialogs |
+| `FritzChatUI` | Project setup, transcript, composer, model picker, Local Models window and dialogs |
 | `FritzChatCore` | Chat history, model metadata, hardware and reasoning options |
 | `FritzChatMarkdown` | Selectable Markdown rendering with offline attachment handling |
 | `FritzState` | SQLite connections, transactions and migrations |

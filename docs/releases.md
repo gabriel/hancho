@@ -1,7 +1,8 @@
 # Publishing Hancho
 
 Use the Apple silicon release Mac and a clean checkout of the reviewed commit
-at the tip of `origin/main`. Run `mise setup` to resolve the pinned Sparkle tools.
+at the tip of `origin/main`. Run `mise setup` to resolve the pinned Sparkle tools
+for manual commands. The one-command beta runs setup itself.
 Ordinary debug and optimized builds omit the update feed. Only distribution
 builds add the trusted public key and `https://hancho.app/appcast.xml`.
 
@@ -62,24 +63,57 @@ pinned unlock helper and pipe the Hancho key to Sparkle over standard input.
 Without the override or Hancho marker, the original interactive setup applies.
 GitHub and Cloudflare authorization remain separate.
 
-## Prepare and inspect
+## Publish the next beta
+
+On the configured release Mac, run either `make beta` or
+
+```sh
+mise run beta
+```
+
+With no arguments this **publishes immediately** after verification. It checks
+signing credentials, GitHub access and the R2 bucket, then prepares and verifies
+the installer, creates a GitHub prerelease, updates the signed Sparkle feed and
+checks the public download at [hancho.app/download/beta](https://hancho.app/download/beta).
+The existing Worker serves the new beta without a site deployment.
+
+Hancho uses the version selector in the pinned Fritz `scripts/next-release.py`.
+It starts from the version in `Cargo.toml`, increments `-beta.N`, and moves to
+the next patch after a stable release. Both the signed feed and local
+`dist/releases/*/work/source.json` records reserve versions and build numbers.
+If GitHub has a release missing from the feed, finish or reconcile that
+publication first. Hancho cannot infer its build number from the tag alone.
+
+Optionally commit `docs/releases/<version>.md` for custom notes. Otherwise
+the command saves installation instructions and a link to the changes since
+the last build in `dist/releases/<version>/work/notes.md`. Source files stay
+unchanged.
+
+For an interrupted run, use the version and build printed at the start.
+Resume preparation with `mise beta VERSION BUILD` if needed, then run
+`mise publish VERSION BUILD` from the same checkout. Running `mise beta`
+without arguments again selects a new version. If the feed already includes
+the build, check the live download before taking further action.
+
+## Prepare and inspect manually
 
 Commit release notes at `docs/releases/<version>.md`. Use a unique version
 and a build number greater than every previous build across both channels.
 Build 1 is reserved for source builds. A beta version ends in `-beta.N`.
 
-For example, the commands for the first beta are
+With both arguments, `mise beta` stops after verification. For example, to
+inspect the second beta before publishing it, run the two commands separately.
 
 ```sh
-mise beta 0.1.0-beta.1 2
-mise publish 0.1.0-beta.1 2
+mise beta 0.1.0-beta.2 3
+mise publish 0.1.0-beta.2 3
 ```
 
 For a later stable release, use a new build number and stable version.
 
 ```sh
-mise release 0.1.0 3
-mise publish 0.1.0 3
+mise release 0.1.0 4
+mise publish 0.1.0 4
 ```
 
 Run the prepare command first. It signs the nested Sparkle helpers and the app
