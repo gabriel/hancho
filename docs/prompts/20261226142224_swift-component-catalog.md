@@ -25,3 +25,11 @@
 ## Monitor the initial split layout revision
 
 > Monitor the latest head of gabriel/hancho PR #22 after pinning the catalog with stable initial split layout. Verify every active check through completion and report the head SHA and CI URL. Keep the original instructions in effect.
+
+## Follow-up request
+
+> merge all
+
+## Monitor the merged Fritz revision with GPT-6 Luna
+
+> Monitor gabriel/hancho PR #22 after updating its Swift and Cargo pins to the squash merge of Fritz #413. Verify the latest PR head through completion and report its SHA, check results, run link and blockers. Keep the original instructions in effect, coordinate with me before any edits and do not merge.
