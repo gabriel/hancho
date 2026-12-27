@@ -21,3 +21,7 @@
 ## Preserve the newly merged Fritz workspace changes
 
 > Monitor the latest head of gabriel/hancho PR #22 with dependency revisions that preserve Fritz’s newly merged AppKit workspace. Verify all active checks through completion and report the head SHA, CI URL and any blockers. Keep the original instructions in effect.
+
+## Monitor the initial split layout revision
+
+> Monitor the latest head of gabriel/hancho PR #22 after pinning the catalog with stable initial split layout. Verify every active check through completion and report the head SHA and CI URL. Keep the original instructions in effect.
