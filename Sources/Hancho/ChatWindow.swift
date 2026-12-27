@@ -71,16 +71,24 @@ struct ChatWindow: View {
                 }
             }
             ToolbarItem(placement: .primaryAction) {
+                Button("Models", action: openLocalModels)
+                    .help("Open Local Models")
+            }
+            ToolbarItem(placement: .primaryAction) {
                 ModelStatusButton(
                     models: workspace.status.map { [$0] } ?? [], chatModel: workspace.status,
                     modelWeights: workspace.status.flatMap { status in
                         guard status.memory == nil else { return nil }
                         return workspace.models.first { $0.id == status.id }?.residentWeightBytes
                     },
-                    openLocalModels: { openWindow(id: "local-models") }, selectModel: { selectedStatus = $0 }
+                    openLocalModels: openLocalModels, selectModel: { selectedStatus = $0 }
                 )
             }
         }
+    }
+
+    private func openLocalModels() {
+        openWindow(id: "local-models")
     }
 }
 
