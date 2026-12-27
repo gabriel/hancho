@@ -9,3 +9,7 @@
 ## Delegated prompt for GPT-6 Luna
 
 > Monitor the ready PR for gabriel/hancho branch codex/swift-component-catalog in /Users/gabe/.codex/worktrees/cc1a/Hancho. Use gh to verify all automatic checks on the latest head through completion. Diagnose failures, notify the parent before editing, fix any caused by this change in this checkout only, commit and push necessary fixes, and monitor each updated head until green. Preserve unrelated changes and follow repository guidance. Do not merge, deploy, publish releases, run local tests, launch apps locally, use credentials for testing or change the other repositories. Report the PR link, latest SHA, checks, run links and any blockers. This delegation is logged in docs/prompts/20261226142224_swift-component-catalog.md.
+
+## Monitor the sidebar, available memory and catalog revisions
+
+> Monitor the new head of gabriel/hancho PR #22 after bringing in the project thread sidebar and updating the dependencies. Verify all checks through completion, including any Mac mini checks. Report SHA and run URLs. Keep the original instructions in effect and let me know before editing this checkout.
