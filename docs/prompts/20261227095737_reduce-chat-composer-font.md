@@ -47,3 +47,11 @@ The screenshot shows the memory percentage in the Model Status toolbar button.
 > Recheck Swift Component Catalog PR #5 after syncing its branch with main for Fritz compatibility. Monitor all automatic jobs through completion, fix any change-related failures, and report the final SHA and results. Do not merge the PR or launch apps locally.
 
 > Monitor the gabriel/fritz PR for codex/model-status-hit-area in /var/folders/84/7q50__3j4yscqtt4qmrv8rtr0000gn/T/hancho-status.HOIognRhWz/fritz using gh. Follow the current head’s automatic checks, fix and push any change-related failures and recheck updated heads. If the Mac mini is offline, verify available checks and report the blocker. Do not merge or run local tests or apps. Report the SHA, PR link and results.
+
+## Merge request
+
+> merge PRs (fix conflcicts)
+
+## Merge verification with GPT-6 Luna
+
+> Monitor gabriel/hancho PR #23 again on the final head pinned to the merged Fritz #417 revision in /Users/gabe/.codex/worktrees/44c3/hancho. Use gh to follow the automatic website and macOS checks through completion. Fix and push any change-related failures and recheck updated heads. Do not merge or launch apps locally. Report the final SHA, check results and run link.
