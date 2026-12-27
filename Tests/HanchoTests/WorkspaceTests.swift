@@ -53,6 +53,21 @@ import XCTest
         XCTAssertThrowsError(try decode([row, small]))
     }
 
+    func testEveryBundledDownloadHasComparableSpecificationsAndAScore() throws {
+        let models = try NativeRuntime().initialCatalog.models
+        XCTAssertTrue(models.contains(where: \.isArchived))
+        for model in models {
+            let comparison = model.comparison
+            let total = try XCTUnwrap(model.modelSpecs?.parametersB, model.id)
+            let active = try XCTUnwrap(model.modelSpecs?.activeParametersB, model.id)
+            XCTAssertGreaterThan(active, 0, model.id)
+            XCTAssertLessThanOrEqual(active, total, model.id)
+            XCTAssertNotNil(model.quantization, model.id)
+            XCTAssertEqual(comparison.quantization?.name, model.quantization, model.id)
+            XCTAssertTrue((0...100).contains(comparison.score.points), model.id)
+        }
+    }
+
     func testHardwareResultsStayWithTheCatalogDownloadWhenOpeningAMatchingFilename() throws {
         let root = try directory()
         let workspace = try open(root)
@@ -63,6 +78,18 @@ import XCTest
         XCTAssertEqual(run.contextTokens, 32_768)
         XCTAssertEqual(model.contextTokens, 1_048_576)
         XCTAssertEqual(model.localEvaluation?.chatChecksPassed, 3)
+        let comparison = model.comparison
+        XCTAssertEqual(model.family, "Qwen")
+        XCTAssertEqual(comparison.version, "4")
+        XCTAssertEqual(comparison.parametersB, 35)
+        XCTAssertEqual(comparison.activeParametersB, 3)
+        XCTAssertEqual(comparison.quantization?.format, "IQ3")
+        XCTAssertEqual(comparison.quantization?.variant, "XXS")
+        XCTAssertEqual(comparison.score.reference?.model, "Qwen4-35B-A3B")
+        let other = try XCTUnwrap(workspace.models.first { $0.id == "qwen4-35b-a3b-iq1_m" })
+        XCTAssertEqual(other.comparison.score.reference, comparison.score.reference)
+        XCTAssertEqual(other.comparison.quantization?.variant, "M")
+        XCTAssertGreaterThan(comparison.score.points, other.comparison.score.points)
         XCTAssertLessThan(model.residentWeightBytes, model.size)
         XCTAssertNotNil(model.kvCacheEstimate)
 
@@ -71,6 +98,12 @@ import XCTest
         let imported = LocalModel(file: file)
         XCTAssertNil(imported.hardwareVerifications)
         XCTAssertNil(imported.localEvaluation)
+        XCTAssertEqual(imported.family, model.family)
+        XCTAssertEqual(imported.comparison.parametersB, comparison.parametersB)
+        XCTAssertEqual(imported.comparison.activeParametersB, comparison.activeParametersB)
+        XCTAssertEqual(imported.comparison.quantization, comparison.quantization)
+        XCTAssertNil(imported.comparison.score.reference)
+        XCTAssertNil(imported.comparison.score.checks)
         XCTAssertEqual(imported.residentWeightBytes, file.size)
         XCTAssertNil(imported.kvCacheEstimate)
     }

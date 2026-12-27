@@ -1,33 +1,74 @@
 # Choosing a local model
 
-**For This Mac** gives someone who wants to start chatting a short list of
-compatible downloads with evidence behind them. The picks occupy at most
-three ordinary rows. Every other matching download follows in the same list.
-There is no carousel, automatic download or random change to the order.
+**Models → Local Models…** opens in **List** with the highest estimated
+**Score** first. Click a heading to sort by that column, then click it again
+to reverse the order. Missing values stay at the end in either direction.
+Hancho remembers your sort and layout.
 
-![Local Models with a short list of picks above the other downloads](../website/public/models.webp)
+## Compare one family
 
-## What changed on a 32 GB M2 Pro
+In **Families**, click the disclosure arrow next to **Qwen** to hide its
+models. The group stays closed across searches, catalog refreshes and
+relaunches. Its heading still shows the number of matches. **Filters →
+Expand All Families** reopens every group.
 
-The [catalog at version 46](https://github.com/gabriel/model-catalog/blob/387a61a166e636dd414a0292eeaa474a5e53237c/Sources/ModelCatalog/ModelCatalog.json)
-contains 46 current Hancho downloads across 22 families and six archived
-downloads. Of the 46, 44 meet the published RAM and Metal recommendations
-on this Mac. With 23.40 GiB available and a 24.96 GiB Metal working set
-before allocations, the model budget is 18.72 GiB. At that budget, 35 of
-the 46 also fit at their reference context. The example below uses that
-budget and an empty installation. Other apps can change which models qualify.
+Choose **Show Only** on the heading, even while it’s closed. You can also
+choose a family from **All Families** in either layout or Control-click a
+model. Search, filters and **Archived Models** still apply within the
+selected family. Choose **All Families** or click the × to return to the
+previous layout and its saved groups. Shuffle picks only visible results.
+Hiding a selected model closes its details and leaves any transfer running.
 
-| First three rows | Released, newest first | For This Mac | Why it appears |
-| --- | --- | --- | --- |
-| 1 | OpenZeka Bilge 9B | Qwen4 35B-A3B (IQ3_XXS) | Passed three checks and ran on this chip and memory configuration |
-| 2 | Ametrine 8B | Minico M2 1.7B (Q4_K_M) | Passed three checks, recent release and a 1.10 GB download |
-| 3 | FineRich 4B | Inkling 2 Mini (UD-IQ3_XXS) | Next qualifying family after Qwen and Minico |
+| Model | Family | Version | Size | Active | Quant | Variant |
+| --- | --- | --- | --- | --- | --- | --- |
+| Qwen4 35B-A3B (IQ3_XXS) | Qwen | 4 | 35B | 3B | IQ3 | XXS |
+| Qwen 4 35B-A3B (IQ1_M) | Qwen | 4 | 35B | 3B | IQ1 | M |
 
-All three newest downloads lack results in this evaluation. They remain
-searchable and appear first again with **Released**. The download size above
-is useful context. The default order gives no preference to size.
+**Size** counts parameters in billions (B) or millions (M). **Active**
+counts the parameters used per token, including effective counts where
+published. **Download** sorts by file bytes. **Quant** identifies the
+quantization method and **Variant** its grade. Versions sort in numeric
+parts, so 3.10 follows 3.9. A narrow window keeps the active sort column
+visible. Use the sort menu to choose another or expand a row for more detail.
 
-## How the order works
+## How the score works
+
+**Score** is an estimated chat capability ranking out of 100. Expand a row
+or hover over the score for its sources. Hardware fit, download progress,
+release date and installation status do not change it.
+
+- For an exact upstream model match, Hancho uses the general [Epoch AI
+  Capabilities Index](https://epoch.ai/eci). It subtracts 60 and limits the
+  result to 0–100. This describes the base model before GGUF quantization.
+- **≈** marks a missing base benchmark. The fallback starts at 50 for 4B
+  parameters, adding five points per doubling or subtracting five per
+  halving, within 25–70. An import with unknown size starts at 50. Size is
+  a rough proxy and cannot distinguish equally large models on its own.
+- When this exact download has recorded [Fritz chat checks](https://github.com/gabriel/fritz/blob/d1c57ba71d0a40be88fae7d8a82d90c144b885ce/evals/results/2026-12-14-local-models.md),
+  the baseline supplies 70% and each pass adds ten points. With no checks,
+  the baseline stands alone. Hancho rounds once, then breaks ties by name.
+
+For example, both Qwen4 downloads above share an ECI of 150.88. The IQ3_XXS
+file passed all three checks, giving **94**. The IQ1_M file passed none,
+giving **64**. The tests cover retaining details, revising an answer and
+calculating a departure time. Hancho excludes the two file tasks. This one
+run gives limited evidence about writing, coding and other tasks. Opening
+a similarly named GGUF from disk never copies a catalog score or test result.
+
+[Catalog version 47](https://github.com/gabriel/model-catalog/blob/8590ee71410031660b5bf26d608ebe053d4dac19/Sources/ModelCatalog/ModelCatalog.json)
+has 46 current and six archived downloads. Eleven have a matching ECI, 38
+have recorded chat checks and ten have both. The remaining 13 rely on size
+alone. [SemiAnalysis GDPx](https://gdpx.semianalysis.com/) had no matching
+entries for these downloads when checked on December 27, 2026. The
+[Epoch AI data](https://epoch.ai/data/eci_scores.csv) retrieved that day
+are attributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The conversion and weighting are Hancho’s own.
+
+## For This Mac
+
+Choose **For This Mac** from the sort menu for a short list of compatible
+models with recorded chat results. The compact chat picker keeps this
+hardware-aware order within its recent, installed and available choices.
 
 1. Apply the chosen search, filters and archive view. **Runnable** is optional.
    Installed or running archived weights stay in the main list.
@@ -40,18 +81,10 @@ is useful context. The default order gives no preference to size.
    when the window becomes active, the loaded model’s allocation changes or
    you choose **Refresh Catalog** (⌘R). Download progress and individual chat
    tokens leave the order alone.
-4. For the unsearched default list, bring forward up to three current models
+4. For an unsearched list, bring forward up to three current models
    from different families that meet the requirements, pass all three checks
    and have no recorded runtime failure. Each appears once. If none qualify,
-   skip this section. The compact picker uses the same order within its usual
-   recent, installed and available choices.
-
-The [Fritz evaluation](https://github.com/gabriel/fritz/blob/d1c57ba71d0a40be88fae7d8a82d90c144b885ce/evals/results/2026-12-14-local-models.md)
-tested retaining details, revising an answer across turns and calculating a
-departure time. Hancho excludes both file tasks. A single run cannot establish
-general intelligence, coding quality or speed. Results belong to the tested
-file and quantization. A similarly named GGUF opened from disk inherits none
-of them. Future evaluation suites need their own interpretation.
+   skip this section.
 
 ## Reading the memory estimate
 
@@ -79,12 +112,12 @@ automatically and can decline a load if memory is tight.
 
 - **List and Families** present the same results. A [segmented control](https://developer.apple.com/design/human-interface-guidelines/segmented-controls)
   in the toolbar changes their arrangement. Each family follows its highest
-  ranked match. Search and selection survive the switch.
+  ranked match. Search and any still-visible selection survive the switch.
 - **Released**, **Runnable** and **Pick a Random Model** answer separate
   questions. [LM Studio](https://lmstudio.ai/changelog/lmstudio) also separates
   hardware fit from sorting. [Google's guidance on ranking](https://developers.google.com/machine-learning/recommendation/dnn/re-ranking)
   treats freshness and diversity separately. Here one pick per family keeps
-  variants from filling the shortlist. Shuffle samples the filtered results,
+  variants from filling the shortlist. Shuffle samples the visible results,
   excluding the current selection, and only opens the row.
 - **One expanded row** keeps nearby alternatives visible. It follows Apple's
   [disclosure guidance](https://developer.apple.com/design/human-interface-guidelines/disclosure-controls)

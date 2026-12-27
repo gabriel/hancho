@@ -33,6 +33,7 @@ test "$(ls -1 "$app/Contents/MacOS")" = Hancho
 test ! -d "$app/Contents/PlugIns"
 test -f "$app/Contents/Resources/Licenses/swift-component-catalog.txt"
 test -f "$app/Contents/Resources/Licenses/Bonsplit.txt"
+test -f "$app/Contents/Resources/Licenses/Epoch-AI.txt"
 test -f "$app/Contents/Resources/Licenses/model-catalog.txt"
 test -z "$(find "$app" -name ModelCatalog.json -print -quit)"
 test -x "$app/Contents/Frameworks/Sparkle.framework/Sparkle"

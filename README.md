@@ -37,12 +37,17 @@ always requires your action.
    You can also choose **Create Without Model** and set one up later.
 3. Select **Use Model**, create the project and send a message.
 
-Open **Models → Local Models…** to compare downloads. [**For This Mac**](docs/local-model-discovery.md)
-starts with up to three compatible models from different families that passed
-three chat checks. Other models follow in the same list. Choose **Released**
-for newest first, **Runnable** to see models that fit the estimated memory
-budget at their reference context, or **Families** to compare variants together.
-Shuffle opens another result from the current search and filters.
+Open **Models → Local Models…** to compare downloads. The highest estimated
+[**Score**](docs/local-model-discovery.md#how-the-score-works) comes first.
+Expand a model to see the evidence. The ≈ mark means Hancho lacks a matching
+base benchmark. Click a column to sort by version, total or active parameters,
+quantization or variant. Click again to reverse the order.
+
+Choose **Families** to collapse a group or **Show Only** to compare its models.
+**All Families** restores the previous view. Shuffle picks another visible
+result. **Runnable** filters by the memory budget at the reference context.
+Choose **For This Mac** for up to three compatible picks from different
+families that passed three chat checks.
 
 Select a row for details and **Download**. Collapse it with the disclosure
 arrow or Escape to keep browsing with a small progress bar. Expand it for
@@ -174,7 +179,7 @@ A sibling checkout is unnecessary.
 | Library | Responsibility |
 | --- | --- |
 | `FritzChatUI` | Project setup, project and chat sidebar, transcript, composer, model picker, Local Models window and dialogs |
-| `ModelCatalogTypes`, `ModelCatalogUpdates` and `model-catalog` | Chat checks, hardware measurements, cache estimates, signed updates and the in-process chat selection |
+| `ModelCatalogTypes`, `ModelCatalogUpdates` and `model-catalog` | Model specifications, benchmark references, chat checks, hardware measurements, cache estimates, signed updates and the in-process chat selection |
 | `FritzChatCore` | Chat history, model metadata, hardware and reasoning options |
 | `FritzChatMarkdown` | Selectable Markdown rendering with offline attachment handling |
 | `FritzState` | SQLite connections, transactions and migrations |
@@ -183,7 +188,7 @@ A sibling checkout is unnecessary.
 | `swift-settings-ui` | Native macOS Settings form and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/6dbe242eda7e560cb25ee59d97514129e4232489/Sources).
+Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/f0918aa9d49ebb27ee70f1ee9ecc646e7d9fa710/Sources).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 
