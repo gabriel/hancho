@@ -60,7 +60,7 @@ struct ChatWindow: View {
                     .disabled(workspace.history.project == nil)
             }
             if let project = workspace.history.project {
-                let title = ToolbarItem(placement: .principal) {
+                ToolbarItem(placement: .principal) {
                     Text(project.name)
                         .font(.headline)
                         .lineLimit(1)
@@ -69,11 +69,10 @@ struct ChatWindow: View {
                         .accessibilityAddTraits(.isHeader)
                         .help(project.name)
                 }
-                if #available(macOS 26.0, *) {
-                    title.sharedBackgroundVisibility(.hidden)
-                } else {
-                    title
-                }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button("Models", action: openLocalModels)
+                    .help("Open Local Models")
             }
             ToolbarItem(placement: .primaryAction) {
                 ModelStatusButton(
@@ -82,10 +81,14 @@ struct ChatWindow: View {
                         guard status.memory == nil else { return nil }
                         return workspace.models.first { $0.id == status.id }?.residentWeightBytes
                     },
-                    openLocalModels: { openWindow(id: "local-models") }, selectModel: { selectedStatus = $0 }
+                    openLocalModels: openLocalModels, selectModel: { selectedStatus = $0 }
                 )
             }
         }
+    }
+
+    private func openLocalModels() {
+        openWindow(id: "local-models")
     }
 }
 

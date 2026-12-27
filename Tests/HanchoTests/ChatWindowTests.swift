@@ -160,6 +160,13 @@ import XCTest
             XCTAssertGreaterThanOrEqual(left.minX, 0)
             XCTAssertLessThanOrEqual(right.maxX, width)
             XCTAssertGreaterThanOrEqual(min(width, right.maxX) - max(left.maxX, right.minX), 320)
+            if width == 560 {
+                // Put the first message behind the project title to check toolbar contrast.
+                let clip = transcript.contentView
+                clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + 80))
+                transcript.reflectScrolledClipView(clip)
+                try await capture(window, name: "chat-scrolled")
+            }
         }
         window.appearance = NSAppearance(named: .aqua)
         window.styleMask.remove(.fullSizeContentView)
@@ -417,8 +424,9 @@ import XCTest
         try await capture(window, name: "catalog-search")
         let onlyMatch = try firstModelRow(in: list)
         XCTAssertEqual(onlyMatch, list.numberOfRows - 1)
-        let position = list.rect(ofRow: onlyMatch)
-        let triangle = list.convert(NSPoint(x: position.minX + 24, y: position.midY), to: nil)
+        let position = list.frameOfOutlineCell(atRow: onlyMatch)
+        XCTAssertFalse(position.isEmpty)
+        let triangle = list.convert(NSPoint(x: position.midX, y: position.midY), to: nil)
         try click(triangle, in: window)
         try await capture(window, name: "catalog-disclose")
         XCTAssertEqual(list.selectedRow, onlyMatch)
@@ -527,9 +535,9 @@ import XCTest
         window.close()
     }
 
-    private func modelList(in window: NSWindow) throws -> NSTableView {
+    private func modelList(in window: NSWindow) throws -> NSOutlineView {
         let view = try XCTUnwrap(window.contentView)
-        return try XCTUnwrap(find(NSTableView.self, in: view))
+        return try XCTUnwrap(find(NSOutlineView.self, in: view))
     }
 
     private func firstModelRow(in list: NSTableView, startingAt start: Int = 0) throws -> Int {
