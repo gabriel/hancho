@@ -13,3 +13,7 @@
 ## Monitor the sidebar, available memory and catalog revisions
 
 > Monitor the new head of gabriel/hancho PR #22 after bringing in the project thread sidebar and updating the dependencies. Verify all checks through completion, including any Mac mini checks. Report SHA and run URLs. Keep the original instructions in effect and let me know before editing this checkout.
+
+## Monitor the final preview revision
+
+> Monitor the latest head of gabriel/hancho PR #22 after aligning both dependency revisions with the new preview check. Verify all automatic jobs through completion, report the head SHA, run URL and blockers. Keep the original instructions in effect.
