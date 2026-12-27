@@ -11,9 +11,9 @@ import XCTest
         return url
     }
 
-    private func open(_ directory: URL) throws -> Workspace {
+    private func open(_ directory: URL, pressure: DispatchSource.MemoryPressureEvent? = .normal) throws -> Workspace {
         try Workspace(database: directory.appending(path: "chat.sqlite"), modelsDirectory: directory,
-                      runtime: NativeRuntime())
+                      runtime: NativeRuntime(), readPressure: { pressure })
     }
 
     func testBadOfflineCatalogCannotDisplaceBundledModelsOrInstallFiles() async throws {
@@ -328,21 +328,21 @@ import XCTest
             let root = try directory()
             let model = root.appending(path: "paused.gguf")
             try TinyModel.write(to: model)
-            let workspace = try Workspace(database: root.appending(path: "chat.sqlite"), modelsDirectory: root,
-                                          runtime: NativeRuntime(), readPressure: { level })
+            let workspace = try open(root, pressure: level)
+            let reason = level == nil ? "Hancho couldn’t check memory pressure on this Mac. Try again." : Workspace.memoryMessage
             try firstProject(workspace)
             let chat = try XCTUnwrap(workspace.history.chat)
             workspace.openFile(model, for: workspace.modelTarget)
             try await waitForOperation(workspace)
             workspace.toggle(model.path)
             XCTAssertFalse(workspace.busy)
-            XCTAssertNotNil(workspace.storageError)
+            XCTAssertEqual(workspace.storageError, reason)
             workspace.storageError = nil
             workspace.editDraft("Hold this question", chat: chat.id)
             workspace.send()
             XCTAssertFalse(workspace.busy)
             XCTAssertNil(workspace.status)
-            XCTAssertNotNil(workspace.currentError)
+            XCTAssertEqual(workspace.currentError, reason)
             XCTAssertEqual(workspace.history.draft, "Hold this question")
             XCTAssertTrue(workspace.history.turns.isEmpty)
             await workspace.shutdown()
