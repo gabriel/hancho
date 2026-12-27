@@ -217,6 +217,9 @@ import XCTest
             try click(list.convert(NSPoint(x: rect.maxX - 66, y: rect.maxY - 24), to: nil), in: window)
         }
         let row = try firstModelRow(in: list)
+        // Expanding a model inserts a detail row below it. After moving down,
+        // the old detail disappears, so use the collapsed list's model index.
+        let nextModelRow = try firstModelRow(in: list, startingAt: row + 1)
         let model = try XCTUnwrap(workspace.pickerModels.first)
         let initialHeight = list.rect(ofRow: row).height
         list.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
@@ -243,11 +246,6 @@ import XCTest
         let expandedBar = try XCTUnwrap(find(NSProgressIndicator.self, in: list))
         XCTAssertEqual(expandedBar.doubleValue, 0.39, accuracy: 0.001)
         let fullWidth = expandedBar.frame.width
-        let detailRow = row + 1
-        XCTAssertGreaterThan(list.rect(ofRow: detailRow).height, initialHeight)
-        let nextModelRow = try XCTUnwrap(((detailRow + 1)..<list.numberOfRows).first {
-            list.rowView(atRow: $0, makeIfNecessary: true)?.isGroupRowStyle == false
-        })
 
         // Keyboard traversal skips the detail row and leaves the transfer running.
         func press(_ characters: String, code: UInt16, flags: NSEvent.ModifierFlags = []) throws {
@@ -263,7 +261,7 @@ import XCTest
         try await capture(window, name: "catalog-next")
         XCTAssertEqual(list.selectedRow, nextModelRow)
         XCTAssertEqual(list.numberOfRows, count + 1)
-        XCTAssertGreaterThan(list.rect(ofRow: detailRow).height, initialHeight)
+        XCTAssertGreaterThan(list.rect(ofRow: nextModelRow + 1).height, initialHeight)
         XCTAssertEqual(workspace.transferID, model.id)
         try press("\u{1b}", code: 53)
         workspace.transfers[model.id] = .downloading(downloaded: size * 61 / 100, total: size,
@@ -534,8 +532,8 @@ import XCTest
         return try XCTUnwrap(find(NSTableView.self, in: view))
     }
 
-    private func firstModelRow(in list: NSTableView) throws -> Int {
-        try XCTUnwrap((0..<list.numberOfRows).first {
+    private func firstModelRow(in list: NSTableView, startingAt start: Int = 0) throws -> Int {
+        try XCTUnwrap((start..<list.numberOfRows).first {
             list.rowView(atRow: $0, makeIfNecessary: true)?.isGroupRowStyle == false
         })
     }
