@@ -1,6 +1,6 @@
 # Choosing a local model
 
-**Models → Local Models…** opens in **List** with the highest estimated
+**Models → Local Models…** opens in **List** with the highest
 **Score** first. Click a heading to sort by that column, then click it again
 to reverse the order. Missing values stay at the end in either direction.
 Hancho remembers your sort and layout.
@@ -33,36 +33,69 @@ visible. Use the sort menu to choose another or expand a row for more detail.
 
 ## How the score works
 
-**Score** is an estimated chat capability ranking out of 100. Expand a row
-or hover over the score for its sources. Hardware fit, download progress,
-release date and installation status do not change it.
+**Score** ranks language models by capability out of 100. Expand a row for
+the evidence behind it. A score without **≈** is measured on this download.
+**≈** marks an estimate. Speed, fit, release date and download state have
+no effect on the ranking. Small differences across builds or tests may
+not carry over to your tasks.
 
-- For an exact upstream model match, Hancho uses the general [Epoch AI
-  Capabilities Index](https://epoch.ai/eci). It subtracts 60 and limits the
-  result to 0–100. This describes the base model before GGUF quantization.
-- **≈** marks a missing base benchmark. The fallback starts at 50 for 4B
-  parameters, adding five points per doubling or subtracting five per
-  halving, within 25–70. An import with unknown size starts at 50. Size is
-  a rough proxy and cannot distinguish equally large models on its own.
-- When this exact download has recorded [Fritz chat checks](https://github.com/gabriel/fritz/blob/d1c57ba71d0a40be88fae7d8a82d90c144b885ce/evals/results/2026-12-14-local-models.md),
-  the baseline supplies 70% and each pass adds ten points. With no checks,
-  the baseline stands alone. Hancho rounds once, then breaks ties by name.
+### Consumer hardware results
 
-For example, both Qwen4 downloads above share an ECI of 150.88. The IQ3_XXS
-file passed all three checks, giving **94**. The IQ1_M file passed none,
-giving **64**. The tests cover retaining details, revising an answer and
-calculating a departure time. Hancho excludes the two file tasks. This one
-run gives limited evidence about writing, coding and other tasks. Opening
-a similarly named GGUF from disk never copies a catalog score or test result.
+[Kingy AI’s Local AI Scoreboard](https://kingy.ai/local-ai-scoreboard/)
+runs nine practical tasks three times each using llama.cpp. Tasks include
+building sites, fixing bugs, answering questions about a report and
+using tools. Each task has equal weight. Hancho uses the median quality
+across selected Mac configurations, or other non-rented consumer machines
+where no Mac results exist. The measured tokens per second apply to the
+listed hardware, model build and test settings.
 
-[Catalog version 47](https://github.com/gabriel/model-catalog/blob/8590ee71410031660b5bf26d608ebe053d4dac19/Sources/ModelCatalog/ModelCatalog.json)
-has 46 current and six archived downloads. Eleven have a matching ECI, 38
-have recorded chat checks and ten have both. The remaining 13 rely on size
-alone. [SemiAnalysis GDPx](https://gdpx.semianalysis.com/) had no matching
-entries for these downloads when checked on December 27, 2026. The
-[Epoch AI data](https://epoch.ai/data/eci_scores.csv) retrieved that day
-are attributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-The conversion and weighting are Hancho’s own.
+The [reviewed edition](https://github.com/kingy-ai/open-data/tree/e2f698a066aaf0e6fd474f3f0e900c5e04004c65/datasets/kingy-local-ai-scoreboard)
+uses job set 0.3 and the December 27, 2026 grading. If the GGUF’s full
+SHA-256 matches, Hancho uses that result directly. For example, Kingy AI
+measured Qwen3 8B Q4_K_M at 69.8, 66.1 and 73.8 across three Macs, giving a
+median of **69.8**.
+
+### Estimated scores
+
+Hancho uses the first available baseline, in this order.
+
+1. The Kingy AI median for other explicitly matched builds of the same
+   release. The details list which files were actually tested.
+2. The upstream model’s general [Epoch AI Capabilities Index](https://epoch.ai/eci),
+   minus 60 and limited to 0–100. It describes the model before quantization.
+3. A rough estimate starting at 50 for 4B parameters. Add five points per
+   doubling or subtract five per halving, within 25–70. Unknown size starts
+   at 50. This cannot distinguish equally large models on its own.
+
+For estimates with [Fritz chat checks](https://github.com/gabriel/fritz/blob/d1c57ba71d0a40be88fae7d8a82d90c144b885ce/evals/results/2026-12-14-local-models.md)
+on the exact download, the baseline contributes 70% and each pass adds
+ten points. The checks cover retaining details, revising an answer and
+calculating a departure time. Hancho excludes two file tasks. Without
+checks, the baseline stands alone. Opening a similarly named GGUF from
+disk never copies a catalog score or test result.
+
+For Qwen4 35B-A3B, Kingy AI tested two **different** builds on Macs.
+
+| Tested build | Mac mini | Quality | Tokens/s |
+| --- | --- | ---: | ---: |
+| UD-IQ2_XXS | M6, 24 GB | 96.5 | 47.9 |
+| UD-Q4_K_M | M5 Pro, 64 GB | 95.7 | 55.8 |
+
+Their median is 96.1. Hancho’s IQ3_XXS file passed all three chat checks,
+giving **≈97.3**. The IQ1_M file passed none, giving **≈67.3**. Neither
+file has a direct Kingy AI measurement. Scores using Kingy AI results
+round to one decimal place, other estimates to whole points. Names break
+ties.
+
+[Catalog version 48](https://github.com/gabriel/model-catalog/blob/cea7ca531b058168b22dab65d3dc612165f2af7f/Sources/ModelCatalog/ModelCatalog.json)
+contains 46 current and six archived downloads. Three have direct
+measurements and four have comparisons to other builds. Five more use ECI.
+Another 27 combine chat checks with size, and 13 rely on size alone.
+[SemiAnalysis GDPx](https://gdpx.semianalysis.com/) had no matching entries
+when checked on December 27, 2026. The Kingy AI results and
+[Epoch AI data](https://epoch.ai/data/eci_scores.csv) are attributed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The selection,
+conversion and weighting are Hancho’s own.
 
 ## For This Mac
 

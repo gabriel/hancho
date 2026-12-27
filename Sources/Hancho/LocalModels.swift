@@ -29,6 +29,7 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
     private var diskBackedBytes: UInt64?
     private var reasoning: [ModelGuidance.Option]?
     private(set) var modelSpecs: LocalModelSpecs?
+    private(set) var modelSHA256: String?
     private(set) var quantization: String?
     private(set) var releaseDate: String?
     private(set) var runtimeVerified: Bool?
@@ -44,6 +45,7 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
         case diskBackedBytes = "disk_backed_weight_bytes"
         case reasoning = "reasoning_options"
         case modelSpecs = "model_specs"
+        case modelSHA256 = "sha256"
         case quantization
         case releaseDate = "release_date"
         case runtimeVerified = "runtime_verified"

@@ -37,10 +37,11 @@ always requires your action.
    You can also choose **Create Without Model** and set one up later.
 3. Select **Use Model**, create the project and send a message.
 
-Open **Models → Local Models…** to compare downloads. The highest estimated
+Open **Models → Local Models…** to compare downloads. The highest
 [**Score**](docs/local-model-discovery.md#how-the-score-works) comes first.
-Expand a model to see the evidence. The ≈ mark means Hancho lacks a matching
-base benchmark. Click a column to sort by version, total or active parameters,
+Expand a model to see which files and machines were tested. Scores without
+**≈** come from [Kingy AI](https://kingy.ai/local-ai-scoreboard/) runs on
+that download. **≈** marks estimates. Click a column to sort by version, total or active parameters,
 quantization or variant. Click again to reverse the order.
 
 Choose **Families** to collapse a group or **Show Only** to compare its models.
@@ -188,7 +189,7 @@ A sibling checkout is unnecessary.
 | `swift-settings-ui` | Native macOS Settings form and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/f0918aa9d49ebb27ee70f1ee9ecc646e7d9fa710/Sources).
+Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/103e6ddc42d71fd2a56f2f9f0075f41a99118c5b/Sources).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 

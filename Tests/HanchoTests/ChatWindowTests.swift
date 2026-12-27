@@ -337,6 +337,45 @@ import XCTest
         await workspace.shutdown()
     }
 
+    func testReopeningAFamilyKeepsTheSelectionInAnotherGroup() async throws {
+        let (workspace, window, defaults) = try modelsWindow()
+        defer { close(window) }
+        defaults.set("Families", forKey: "localModels.layout")
+        try await capture(window, name: "selection-families")
+        let list = try modelList(in: window)
+        let first = try firstModelRow(in: list)
+        let child = try XCTUnwrap(list.item(atRow: first))
+        let family = try XCTUnwrap(list.parent(forItem: child))
+        let initialCount = list.numberOfRows
+
+        func toggleFamily() throws {
+            let heading = list.row(forItem: family)
+            list.scrollRowToVisible(heading)
+            let rect = list.frameOfOutlineCell(atRow: heading)
+            try click(list.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil), in: window)
+        }
+
+        list.selectRowIndexes(IndexSet(integer: first), byExtendingSelection: false)
+        try await capture(window, name: "selection-first")
+        XCTAssertTrue(list.isItemExpanded(child))
+        try toggleFamily()
+        try await capture(window, name: "selection-collapsed")
+        XCTAssertEqual(list.selectedRow, -1)
+        XCTAssertFalse(list.isItemExpanded(family))
+        let other = try firstModelRow(in: list)
+        let name = try modelName(at: other, in: list)
+        list.selectRowIndexes(IndexSet(integer: other), byExtendingSelection: false)
+        try await capture(window, name: "selection-other")
+        try toggleFamily()
+        try await capture(window, name: "selection-preserved")
+        XCTAssertTrue(list.isItemExpanded(family))
+        XCTAssertFalse(list.isItemExpanded(child))
+        XCTAssertEqual(list.numberOfRows, initialCount + 1)
+        XCTAssertEqual(try modelName(at: list.selectedRow, in: list), name)
+        XCTAssertNil(workspace.transferID)
+        await workspace.shutdown()
+    }
+
     func testShowOnlyOpensACollapsedFamilyWithoutChangingItsDisclosurePreference() async throws {
         let (workspace, window, defaults) = try modelsWindow()
         defer { close(window) }
@@ -372,6 +411,20 @@ import XCTest
         XCTAssertEqual(list.numberOfRows, qwen.count)
         let visible = try (0..<list.numberOfRows).map { try modelName(at: $0, in: list) }
         XCTAssertEqual(Set(visible), names)
+        let iq3 = try XCTUnwrap(qwen.first { $0.id == "qwen4-35b-a3b-iq3_xxs" })
+        let direct = try XCTUnwrap(qwen.first { $0.id == "qwen3.8-27b-ud-q4_k_m" })
+        for (model, shot) in [(iq3, "qwen4-comparison"), (direct, "qwen-measured")] {
+            let index = try XCTUnwrap(visible.firstIndex(of: model.name))
+            let item = try XCTUnwrap(list.item(atRow: index))
+            list.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+            try await capture(window, name: shot)
+            XCTAssertEqual(list.numberOfRows, qwen.count + 1)
+            XCTAssertTrue(list.isItemExpanded(item))
+            XCTAssertEqual(list.selectedRow, index)
+            list.deselectAll(nil)
+            try await capture(window, name: shot + "-closed")
+            XCTAssertEqual(list.numberOfRows, qwen.count)
+        }
         XCTAssertEqual(defaults.data(forKey: key), collapsed)
         XCTAssertNil(workspace.transferID)
         XCTAssertNil(workspace.editor?.model)
@@ -424,7 +477,7 @@ import XCTest
         let list = try modelList(in: window)
         let current = workspace.models.filter { !$0.isArchived }
         let byName = Dictionary(uniqueKeysWithValues: current.map { ($0.name, $0.comparison.score.points) })
-        func visibleScores() throws -> [Int] {
+        func visibleScores() throws -> [Double] {
             try (0..<list.numberOfRows).map { try XCTUnwrap(byName[modelName(at: $0, in: list)]) }
         }
         XCTAssertEqual(try visibleScores(), byName.values.sorted(by: >))

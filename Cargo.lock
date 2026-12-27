@@ -224,7 +224,7 @@ dependencies = [
 [[package]]
 name = "fritz-gguf"
 version = "0.1.1"
-source = "git+https://github.com/gabriel/fritz.git?rev=fe63b481531d2c433b7e2d26aeec5753c32c231a#fe63b481531d2c433b7e2d26aeec5753c32c231a"
+source = "git+https://github.com/gabriel/fritz.git?rev=b6be4266bb42fe5920b8740e2d71a0aac7a04f75#b6be4266bb42fe5920b8740e2d71a0aac7a04f75"
 dependencies = [
  "anyhow",
  "fs2",
@@ -697,7 +697,7 @@ dependencies = [
 [[package]]
 name = "model-catalog"
 version = "0.1.0"
-source = "git+https://github.com/gabriel/model-catalog.git?rev=8590ee71410031660b5bf26d608ebe053d4dac19#8590ee71410031660b5bf26d608ebe053d4dac19"
+source = "git+https://github.com/gabriel/model-catalog.git?rev=cea7ca531b058168b22dab65d3dc612165f2af7f#cea7ca531b058168b22dab65d3dc612165f2af7f"
 dependencies = [
  "ring",
  "serde_json",
