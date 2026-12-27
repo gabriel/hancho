@@ -35,7 +35,7 @@ jobs:
           npm run build
 
   macos:
-    uses: gabriel/macos-release/.github/workflows/runner-ci.yml@69754d9cd1a5e2bbf58a26f75b81032ea60d03ee
+    uses: gabriel/macos-release/.github/workflows/runner-ci.yml@c93c3c9506415655f84fde10205637850570e49e
     with:
       repository: gabriel/hancho
       app: Hancho

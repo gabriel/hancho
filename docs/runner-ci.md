@@ -27,7 +27,7 @@ model weights or desktop screenshots are uploaded.
 
 ## Maintain the runner
 
-Hancho uses the [shared macos-release workflow and setup guide](https://github.com/gabriel/macos-release/blob/69754d9cd1a5e2bbf58a26f75b81032ea60d03ee/docs/runner-ci.md).
+Hancho uses the [shared macos-release workflow and setup guide](https://github.com/gabriel/macos-release/blob/c93c3c9506415655f84fde10205637850570e49e/docs/runner-ci.md).
 The [caller](../.github/workflows/ci.yml) supplies the repository, app name
 and screenshot directory. `mise ci-build` selects Xcode, verifies dependencies,
 builds the app and test bundle and checks the native runtime. The shared
