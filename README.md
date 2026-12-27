@@ -189,7 +189,7 @@ A sibling checkout is unnecessary.
 | `swift-settings-ui` | Native macOS Settings form and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/103e6ddc42d71fd2a56f2f9f0075f41a99118c5b/Sources).
+Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/8167c1abacb0bf090c79c5f4b8a9490ed7e31f72/Sources).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 

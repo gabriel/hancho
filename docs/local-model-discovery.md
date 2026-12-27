@@ -34,7 +34,8 @@ visible. Use the sort menu to choose another or expand a row for more detail.
 ## How the score works
 
 **Score** ranks language models by capability out of 100. Expand a row for
-the evidence behind it. A score without **≈** is measured on this download.
+the evidence behind it. In short windows, choose **Benchmarks** to see the
+tested files and hardware. A score without **≈** is measured on this download.
 **≈** marks an estimate. Speed, fit, release date and download state have
 no effect on the ranking. Small differences across builds or tests may
 not carry over to your tasks.

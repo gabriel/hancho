@@ -291,6 +291,8 @@ import XCTest
         let first = try firstModelRow(in: list)
         list.selectRowIndexes(IndexSet(integer: first), byExtendingSelection: false)
         try await capture(window, name: "catalog-families-downloading")
+        // A long benchmark list must leave the Stop Download button in view.
+        XCTAssertLessThanOrEqual(list.rect(ofRow: first + 1).maxY, list.visibleRect.maxY + 1)
         XCTAssertEqual(try XCTUnwrap(find(NSProgressIndicator.self, in: list)).doubleValue, 0.61, accuracy: 0.001)
         let child = try XCTUnwrap(list.item(atRow: first))
         let family = try XCTUnwrap(list.parent(forItem: child))
@@ -334,6 +336,37 @@ import XCTest
         try await capture(window, name: "catalog-used")
         XCTAssertEqual(workspace.editor?.model, model.id)
         XCTAssertEqual(list.selectedRow, -1)
+        await workspace.shutdown()
+    }
+
+    func testCompactWindowKeepsBenchmarkMeasurementsAvailable() async throws {
+        let (workspace, window, _) = try modelsWindow()
+        defer { close(window) }
+        window.setContentSize(NSSize(width: 860, height: 400))
+        try await capture(window, name: "compact-scores")
+        let list = try modelList(in: window)
+        let model = try XCTUnwrap(workspace.models.first { $0.id == "qwen4-35b-a3b-iq3_xxs" })
+        let row = try XCTUnwrap((0..<list.numberOfRows).first { index in
+            guard let item = list.item(atRow: index) else { return false }
+            return list.delegate?.outlineView?(list, typeSelectStringFor: list.outlineTableColumn, item: item) == model.name
+        })
+        list.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        try await capture(window, name: "compact-qwen4")
+        let previous = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
+        let cell = list.frameOfCell(atColumn: 0, row: row + 1)
+        // Benchmarks is at the trailing end of the score explanation.
+        try click(list.convert(NSPoint(x: cell.maxX - 42, y: cell.minY + 36), to: nil), in: window)
+        func results() -> NSWindow? {
+            NSApp.windows.first { $0.isVisible && !previous.contains($0.windowNumber) && $0.frame.width > 300 }
+        }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while results() == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let popover = try XCTUnwrap(results())
+        try await capture(popover, name: "compact-benchmarks")
+        XCTAssertEqual(list.selectedRow, row)
+        XCTAssertNil(workspace.transferID)
         await workspace.shutdown()
     }
 

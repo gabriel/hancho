@@ -38,3 +38,7 @@
 ## Selection fix coordination
 
 > I reviewed the in-progress outline edit. Please finish your changes now and leave further edits to me. Check the round-trip test expects isItemExpanded(family) to be true after reopening. A remembered family flag could clear a new selection in another group. I will address that if it remains.
+
+## Delegated compact layout recheck for GPT-6 Luna
+
+> Recheck all automatic jobs after the compact benchmark layout change on the latest head of gabriel/hancho#24 as GPT-6 Luna, working only in /Users/gabe/.codex/worktrees/0185/hancho. Keep watching through completion, including if runner-ci is offline. Use longer intervals while blocked and report only meaningful status changes. Diagnose failures, coordinate before editing, fix regressions from this change, commit and push corrections, then recheck any updated head. No local tests, launches, downloads of models, runner changes, merges or deployment. Report the SHA and run links. This follow-up is logged in docs/prompts/20261227102921_model-family-capability-ranking.md.
