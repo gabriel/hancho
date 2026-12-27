@@ -481,7 +481,7 @@ import XCTest
         }
         let menu = try XCTUnwrap(sortButton().menu)
         XCTAssertEqual(try sortButton().title, "Score")
-        for column in ["Family", "Version", "Size", "Active", "Quant", "Variant"] {
+        for column in ["Popularity", "Family", "Version", "Size", "Active", "Quant", "Variant"] {
             XCTAssertNotNil(menu.item(withTitle: column))
         }
         func choose(_ title: String) throws {
@@ -536,6 +536,22 @@ import XCTest
         let sorted = try visibleModels()
         XCTAssertEqual(sorted.prefix(versions.count).compactMap(\.version), versions)
         XCTAssertTrue(sorted.dropFirst(versions.count).allSatisfy { $0.version == nil })
+
+        let counts = try Dictionary(uniqueKeysWithValues: current.map {
+            ($0.name, try XCTUnwrap($0.modelSpecs?.huggingFaceDownloads?.allTime))
+        })
+        func visibleCounts() throws -> [UInt64] {
+            try (0..<list.numberOfRows).map { try XCTUnwrap(counts[modelName(at: $0, in: list)]) }
+        }
+        try choose("Popularity")
+        try await capture(window, name: "sort-popularity")
+        XCTAssertEqual(try sortButton().title, "Popularity")
+        XCTAssertEqual(try visibleCounts(), counts.values.sorted(by: >))
+        window.setContentSize(NSSize(width: 860, height: 400))
+        try choose("Popularity")
+        try await capture(window, name: "sort-popularity-reversed-narrow")
+        XCTAssertEqual(try visibleCounts(), counts.values.sorted())
+        XCTAssertLessThanOrEqual(content.fittingSize.width, 860)
         await workspace.shutdown()
     }
 

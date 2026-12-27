@@ -46,6 +46,7 @@ import XCTest
         let models = try decode([row, small])
         XCTAssertEqual(models.map(\.id), ["small", "new"])
         XCTAssertEqual(models.last?.contextTokens, 4096)
+        XCTAssertNil(models.last?.modelSpecs?.huggingFaceDownloads)
         XCTAssertThrowsError(try decode([]))
         XCTAssertThrowsError(try decode([row, row]))
         XCTAssertThrowsError(try decode([row, ["id": "incomplete"]]))
@@ -56,6 +57,7 @@ import XCTest
     func testEveryBundledDownloadHasComparableSpecificationsAndAScore() throws {
         let models = try NativeRuntime().initialCatalog.models
         XCTAssertTrue(models.contains(where: \.isArchived))
+        var byRepository = [String: LocalModelSpecs.HuggingFaceDownloads]()
         for model in models {
             let comparison = model.comparison
             let total = try XCTUnwrap(model.modelSpecs?.parametersB, model.id)
@@ -65,7 +67,14 @@ import XCTest
             XCTAssertNotNil(model.quantization, model.id)
             XCTAssertEqual(comparison.quantization?.name, model.quantization, model.id)
             XCTAssertTrue((0...100).contains(comparison.score.points), model.id)
+            let repository = try XCTUnwrap(model.repository, model.id)
+            let downloads = try XCTUnwrap(model.modelSpecs?.huggingFaceDownloads, model.id)
+            if let prior = byRepository.updateValue(downloads, forKey: repository) {
+                XCTAssertEqual(prior, downloads, repository)
+            }
         }
+        XCTAssertGreaterThan(byRepository.count, 1)
+        XCTAssertLessThan(byRepository.count, models.count)
     }
 
     func testConsumerBenchmarksKeepMeasurementsSeparateFromEstimates() throws {
@@ -127,6 +136,7 @@ import XCTest
         XCTAssertNil(imported.comparison.score.reference)
         XCTAssertNil(imported.comparison.score.benchmark)
         XCTAssertNil(imported.modelSHA256)
+        XCTAssertNil(imported.modelSpecs?.huggingFaceDownloads)
         XCTAssertNil(imported.comparison.score.checks)
         XCTAssertEqual(imported.residentWeightBytes, file.size)
         XCTAssertNil(imported.kvCacheEstimate)

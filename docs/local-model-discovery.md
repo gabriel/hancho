@@ -5,6 +5,19 @@
 to reverse the order. Missing values stay at the end in either direction.
 Hancho remembers your sort and layout.
 
+## Popularity
+
+**Popularity** shows the number of [Hugging Face downloads](https://huggingface.co/docs/hub/models-download-stats)
+across the source repository since publication. Hover over a count for the
+repository name and snapshot date. Quantizations from the same repository
+share one total. Different publishers can have different totals for the
+same model. A dash means the count is unavailable.
+
+Click **Popularity** for the most downloads first and click again for
+the fewest. **Score** continues to rank capability and **Download** sorts
+by file size. The catalog supplies the counts, so browsing works offline.
+Displaying them makes no request to Hugging Face.
+
 ## Compare one family
 
 In **Families**, click the disclosure arrow next to **Qwen** to hide its
@@ -88,7 +101,7 @@ file has a direct Kingy AI measurement. Scores using Kingy AI results
 round to one decimal place, other estimates to whole points. Names break
 ties.
 
-[Catalog version 48](https://github.com/gabriel/model-catalog/blob/cea7ca531b058168b22dab65d3dc612165f2af7f/Sources/ModelCatalog/ModelCatalog.json)
+[Catalog version 49](https://github.com/gabriel/model-catalog/blob/4606abdc2339e4f5ea878f4ebbc3f0406401259e/Sources/ModelCatalog/ModelCatalog.json)
 contains 46 current and six archived downloads. Three have direct
 measurements and four have comparisons to other builds. Five more use ECI.
 Another 27 combine chat checks with size, and 13 rely on size alone.

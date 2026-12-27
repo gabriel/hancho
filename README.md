@@ -41,8 +41,12 @@ Open **Models → Local Models…** to compare downloads. The highest
 [**Score**](docs/local-model-discovery.md#how-the-score-works) comes first.
 Expand a model to see which files and machines were tested. Scores without
 **≈** come from [Kingy AI](https://kingy.ai/local-ai-scoreboard/) runs on
-that download. **≈** marks estimates. Click a column to sort by version, total or active parameters,
-quantization or variant. Click again to reverse the order.
+that download. **≈** marks estimates.
+
+**Popularity** shows all-time Hugging Face downloads across each source
+repository. Click it for the most downloads first. **Download** sorts by file
+size. You can also sort by version, total or active parameters, quantization
+or variant. Click a column again to reverse the order.
 
 Choose **Families** to collapse a group or **Show Only** to compare its models.
 **All Families** restores the previous view. Shuffle picks another visible

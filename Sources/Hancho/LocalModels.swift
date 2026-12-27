@@ -20,7 +20,7 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
     let size: UInt64
     let memoryGB: Int
     let contextTokens: UInt32
-    private var repository: String?
+    let repository: String?
     private var description: String?
     private var capabilities: [String]?
     private var tests: [String: Bool]?
