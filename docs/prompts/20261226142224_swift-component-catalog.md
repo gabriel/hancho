@@ -17,3 +17,7 @@
 ## Monitor the final preview revision
 
 > Monitor the latest head of gabriel/hancho PR #22 after aligning both dependency revisions with the new preview check. Verify all automatic jobs through completion, report the head SHA, run URL and blockers. Keep the original instructions in effect.
+
+## Preserve the newly merged Fritz workspace changes
+
+> Monitor the latest head of gabriel/hancho PR #22 with dependency revisions that preserve Fritz’s newly merged AppKit workspace. Verify all active checks through completion and report the head SHA, CI URL and any blockers. Keep the original instructions in effect.
