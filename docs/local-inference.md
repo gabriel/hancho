@@ -1,10 +1,10 @@
 # Local inference on a 32 GiB M2 Pro
 
 Hancho ran the [Qwen4 35B-A3B IQ3_XXS GGUF](https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF)
-on a 32 GiB M2 Pro with macOS 27.3 and the embedded Metal backend. For
-normal chats, leave **8-bit Chat KV Cache** off and let Hancho fit the cache.
-Standard precision, a 32,768-token window and a physical batch of 512 fit
-comfortably here. Turning the option on forces 8-bit mode on subsequent loads.
+on a 32 GiB M2 Pro with macOS 27.3 and the embedded Metal backend. Hancho
+automatically fits the chat window, batch and cache precision to available
+memory. Standard precision, a 32,768-token window and a physical batch of
+512 fit comfortably here. The forced 8-bit runs below were comparison tests.
 
 For fast drafting, try **Off** in the thinking menu. For calculations, try
 **Low** or **High**. In one budget exercise, faster replies sometimes got

@@ -25,9 +25,10 @@ files. You can continue chatting offline.
 The model catalog updates separately from the app. Hancho checks for signed
 metadata at launch, when Local Models becomes active and every six hours while
 the main window is open. In **Local Models**, click **Refresh Catalog** (⌘R)
-to check immediately. Compatible new models, hardware results and reasoning
-options appear automatically. The check sends no chat text, file paths or list
-of installed models. Downloading weights always requires your action.
+to check immediately and recalculate the memory budget. Compatible new models,
+hardware results and reasoning options appear automatically. The check sends
+no chat text, file paths or list of installed models. Downloading weights
+always requires your action.
 
 ## Start a chat
 
@@ -39,9 +40,9 @@ of installed models. Downloading weights always requires your action.
 Open **Models → Local Models…** to compare downloads. [**For This Mac**](docs/local-model-discovery.md)
 starts with up to three compatible models from different families that passed
 three chat checks. Other models follow in the same list. Choose **Released**
-for newest first, **Runnable** to filter by RAM and Metal, or **Families** to
-compare variants together. Shuffle opens another result from the current search
-and filters.
+for newest first, **Runnable** to see models that fit the estimated memory
+budget at their reference context, or **Families** to compare variants together.
+Shuffle opens another result from the current search and filters.
 
 Select a row for details and **Download**. Collapse it with the disclosure
 arrow or Escape to keep browsing with a small progress bar. Expand it for
@@ -62,11 +63,16 @@ to find older versions. Installed models stay in the main list and chat picker
 until you remove the files.
 
 Search Local Models or the web catalog for **M2 Pro** to find downloads
-verified on a 32 GB Mac. When the chip and memory match, **Test** shows the
-lowest estimated system memory available during the recorded chats. Expand
-a model for the tested window, app, KV cache and starting memory. **Likely
-fits** uses the published requirements. Other apps affect the room available
-today.
+verified on a 32 GB Mac. **Test** shows the lowest estimated system memory
+available during a recorded chat on matching hardware. Expand a model for
+the tested window, app, KV cache and starting memory.
+
+**Likely fits** checks the estimated weights and cache against the memory
+available to chat. The catalog shows the estimated model budget beside the
+Mac’s installed RAM. It accounts for other apps and Metal and uses at most
+75% of installed RAM. **Less context** means a shorter window may help.
+**Low memory** means even the weights could exhaust the budget. A warning
+takes precedence over a past test.
 
 Open **Model Status** in the toolbar to see free system memory and the loaded
 model’s weights, KV cache and state, and compute buffers. The total reflects
@@ -81,9 +87,10 @@ with up to 32,768 tokens and can fit a larger window for a long conversation,
 up to the model’s limit or 262,144 tokens, whichever is lower. When the
 earlier messages still match and there’s room, Hancho moves the previous
 tokens into the larger window. Otherwise it releases the old model and
-processes the full history again. Hancho can reduce the working batch or
-select an 8-bit KV cache automatically. Turning on **8-bit Chat KV Cache** in model
-setup requests it on every load. Automatic choices leave that preference alone.
+processes the full history again. Hancho automatically chooses the context
+window, working batch and KV cache precision, including 8-bit when needed.
+**Context** shows token counts in the catalog and the active cache mode
+when a model is loaded.
 
 If even the minimum window cannot fit, shorten the message, close other apps
 or choose a smaller model. If macOS signals memory pressure, Hancho stops
@@ -144,7 +151,7 @@ On the [configured release Mac](docs/releases.md), `mise run beta` or
 tip of `origin/main`. Run `mise test-release` after setup to test the workflow
 without credentials or uploads.
 
-Downloads go to `~/Models`. Hancho saves conversations and model preferences
+Downloads go to `~/Models`. Hancho saves conversations and model choices
 in a separate SQLite database under `~/Library/Application Support/Hancho`.
 Debug builds use a database per checkout. Set `HANCHO_MODELS_DIR` and
 `HANCHO_DATA_DIR` before `mise dev-open` to use isolated directories.
@@ -155,27 +162,34 @@ debug profile into the first checkout. A custom data directory skips the import.
 
 ## Development
 
-The Xcode project and Cargo manifest pin the same public Fritz revision.
-Fritz brings in the same [model catalog](https://github.com/gabriel/model-catalog)
-revision for Swift and Rust. A sibling checkout is unnecessary.
+Hancho uses [Swift Component Catalog](https://github.com/gabriel/swift-component-catalog)
+for chat, Markdown, Local Models and update controls. Run `mise dev-open` in
+the catalog repository to explore these components with sample data.
+
+The Xcode project and Cargo manifest pin the same public Fritz revision for
+state, updates and inference. The Swift and Rust graphs use the same
+[model catalog](https://github.com/gabriel/model-catalog) revision.
+A sibling checkout is unnecessary.
 
 | Library | Responsibility |
 | --- | --- |
-| `FritzChatUI` | Project setup, transcript, composer, model picker, Local Models window and dialogs |
+| `FritzChatUI` | Project setup, project and chat sidebar, transcript, composer, model picker, Local Models window and dialogs |
 | `ModelCatalogTypes`, `ModelCatalogUpdates` and `model-catalog` | Chat checks, hardware measurements, cache estimates, signed updates and the in-process chat selection |
 | `FritzChatCore` | Chat history, model metadata, hardware and reasoning options |
 | `FritzChatMarkdown` | Selectable Markdown rendering with offline attachment handling |
 | `FritzState` | SQLite connections, transactions and migrations |
-| `FritzUpdates` | Sparkle lifecycle, channel picker, automatic-check switch and menu command |
+| `FritzUpdates` | Sparkle lifecycle and update policy |
+| `FritzUpdateUI` | Channel picker, automatic-check switch and menu command |
 | `swift-settings-ui` | Native macOS Settings form and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/d1c57ba71d0a40be88fae7d8a82d90c144b885ce/docs/libraries.md).
+Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/6dbe242eda7e560cb25ee59d97514129e4232489/Sources).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 
-- `mise check` checks the shared macos-release workflow and CLI pins, the Fritz
-  and catalog revisions, the chat-only Rust feature, formatting and Clippy.
+- `mise check` checks the shared macos-release workflow and CLI pins, the Swift
+  component revision, the Fritz and model catalog pins, the chat-only Rust
+  feature, formatting and Clippy.
 - Maintainers can run `mise test`, `make test` or **Run and Test on Mac mini**
   in Codex after committing and pushing. The command uses GitHub CLI to join
   or start [CI on the Mac mini](docs/runner-ci.md) as `runner-ci`. It launches
@@ -186,7 +200,8 @@ Only in-process chat weights appear in its catalog. No model files ship in the a
   The tests create a tiny synthetic GGUF, use isolated data and capture only
   the test window under `dist/hancho-ui`.
 - Regenerate the project with `mise exec -- xcodegen generate` after editing
-  `project.yml`. When upgrading Fritz, update both revision pins, regenerate,
+  `project.yml`. When upgrading Fritz, update its Swift and Rust revision pins
+  and match the component revision in Fritz’s `Package.swift`. Regenerate,
   run `mise exec -- scripts/with-build.sh scripts/build-app.sh --resolve` and
   review both lockfiles. Keep the llama.cpp revision in `mise.toml` aligned.
 - Regenerate the macOS icon with `scripts/icon.sh` using librsvg and iconutil.
