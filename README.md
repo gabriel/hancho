@@ -45,8 +45,9 @@ that download. **≈** marks estimates.
 
 **Popularity** shows all-time Hugging Face downloads across each source
 repository. Click it for the most downloads first. **Download** sorts by file
-size. You can also sort by version, total or active parameters, quantization
-or variant. Click a column again to reverse the order.
+size. You can also sort by total or active parameters, quantization or
+variant. Click a column again to reverse the order. For numeric version
+ordering, choose **Version** in the sort menu.
 
 Choose **Families** to collapse a group or **Show Only** to compare its models.
 **All Families** restores the previous view. Shuffle picks another visible
@@ -193,7 +194,7 @@ A sibling checkout is unnecessary.
 | `swift-settings-ui` | Native macOS Settings form and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/1e6c3433310b8dcdf62d775ba59fd063d2de8532/Sources).
+Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/1af42ea73e2df0be6c5c36e1a9a7120b6b95a879/Sources).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 

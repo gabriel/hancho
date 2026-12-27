@@ -32,17 +32,22 @@ selected family. Choose **All Families** or click the × to return to the
 previous layout and its saved groups. Shuffle picks only visible results.
 Hiding a selected model closes its details and leaves any transfer running.
 
-| Model | Family | Version | Size | Active | Quant | Variant |
-| --- | --- | --- | --- | --- | --- | --- |
-| Qwen4 35B-A3B (IQ3_XXS) | Qwen | 4 | 35B | 3B | IQ3 | XXS |
-| Qwen 4 35B-A3B (IQ1_M) | Qwen | 4 | 35B | 3B | IQ1 | M |
+These two Qwen4 files come from different repositories. Popularity reflects
+their download totals on December 27, 2026.
+
+| Model | Score | Popularity | Family | Size | Active | Quant | Variant |
+| --- | ---: | ---: | --- | --- | --- | --- | --- |
+| Qwen4 35B-A3B | ≈97.3 | 993,371 | Qwen | 35B | 3B | IQ3 | XXS |
+| Qwen 4 35B-A3B | ≈67.3 | 240,621 | Qwen | 35B | 3B | IQ1 | M |
 
 **Size** counts parameters in billions (B) or millions (M). **Active**
 counts the parameters used per token, including effective counts where
 published. **Download** sorts by file bytes. **Quant** identifies the
-quantization method and **Variant** its grade. Versions sort in numeric
-parts, so 3.10 follows 3.9. A narrow window keeps the active sort column
-visible. Use the sort menu to choose another or expand a row for more detail.
+quantization method and **Variant** its grade.
+
+Versions stay in model names. Choose **Version** in the sort menu to put
+newer versions first, such as 3.10 before 3.9. Choose it again to reverse
+the order. The sort menu also includes fields hidden in a narrow window.
 
 ## How the score works
 

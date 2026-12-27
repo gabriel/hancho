@@ -535,14 +535,18 @@ import XCTest
         try choose("Size")
         try await capture(window, name: "sort-size")
         XCTAssertEqual(try visibleModels().compactMap(\.parametersB), byName.values.compactMap(\.parametersB).sorted())
-        try choose("Version")
-        try await capture(window, name: "sort-version")
+        // Version remains a menu sort even though it has no separate column.
         let versions = byName.values.compactMap(\.version).sorted {
             $0.compare($1, options: [.numeric, .caseInsensitive]) == .orderedDescending
         }
-        let sorted = try visibleModels()
-        XCTAssertEqual(sorted.prefix(versions.count).compactMap(\.version), versions)
-        XCTAssertTrue(sorted.dropFirst(versions.count).allSatisfy { $0.version == nil })
+        for (shot, expected) in [("sort-version", versions), ("sort-version-reversed", Array(versions.reversed()))] {
+            try choose("Version")
+            try await capture(window, name: shot)
+            XCTAssertEqual(try sortButton().title, "Version")
+            let sorted = try visibleModels()
+            XCTAssertEqual(sorted.prefix(expected.count).compactMap(\.version), expected)
+            XCTAssertTrue(sorted.dropFirst(expected.count).allSatisfy { $0.version == nil })
+        }
 
         let counts = try Dictionary(uniqueKeysWithValues: current.map {
             ($0.name, try XCTUnwrap($0.modelSpecs?.huggingFaceDownloads?.allTime))
