@@ -243,6 +243,11 @@ import XCTest
         let expandedBar = try XCTUnwrap(find(NSProgressIndicator.self, in: list))
         XCTAssertEqual(expandedBar.doubleValue, 0.39, accuracy: 0.001)
         let fullWidth = expandedBar.frame.width
+        let detailRow = row + 1
+        XCTAssertGreaterThan(list.rect(ofRow: detailRow).height, initialHeight)
+        let nextModelRow = try XCTUnwrap(((detailRow + 1)..<list.numberOfRows).first {
+            list.rowView(atRow: $0, makeIfNecessary: true)?.isGroupRowStyle == false
+        })
 
         // Keyboard traversal skips the detail row and leaves the transfer running.
         func press(_ characters: String, code: UInt16, flags: NSEvent.ModifierFlags = []) throws {
@@ -256,8 +261,9 @@ import XCTest
         XCTAssertTrue(window.makeFirstResponder(list))
         try press(String(UnicodeScalar(NSDownArrowFunctionKey)!), code: 125, flags: [.numericPad, .function])
         try await capture(window, name: "catalog-next")
-        XCTAssertEqual(list.selectedRow, row + 1)
+        XCTAssertEqual(list.selectedRow, nextModelRow)
         XCTAssertEqual(list.numberOfRows, count + 1)
+        XCTAssertGreaterThan(list.rect(ofRow: detailRow).height, initialHeight)
         XCTAssertEqual(workspace.transferID, model.id)
         try press("\u{1b}", code: 53)
         workspace.transfers[model.id] = .downloading(downloaded: size * 61 / 100, total: size,
