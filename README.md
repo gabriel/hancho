@@ -162,32 +162,39 @@ debug profile into the first checkout. A custom data directory skips the import.
 
 ## Development
 
-The Xcode project and Cargo manifest pin the same public Fritz revision.
-Fritz brings in the same [model catalog](https://github.com/gabriel/model-catalog)
-revision for Swift and Rust. A sibling checkout is unnecessary.
+Hancho uses [Swift Component Catalog](https://github.com/gabriel/swift-component-catalog)
+for chat, Markdown, Local Models and update controls. Run `mise dev-open` in
+the catalog repository to explore these components with sample data.
+
+The Xcode project and Cargo manifest pin the same public Fritz revision for
+state, updates and inference. The Swift and Rust graphs use the same
+[model catalog](https://github.com/gabriel/model-catalog) revision.
+A sibling checkout is unnecessary.
 
 | Library | Responsibility |
 | --- | --- |
-| `FritzChatUI` | Project setup, transcript, composer, model picker, Local Models window and dialogs |
+| `FritzChatUI` | Project setup, project and chat sidebar, transcript, composer, model picker, Local Models window and dialogs |
 | `ModelCatalogTypes`, `ModelCatalogUpdates` and `model-catalog` | Chat checks, hardware measurements, cache estimates, signed updates and the in-process chat selection |
 | `FritzChatCore` | Chat history, model metadata, hardware and reasoning options |
 | `FritzChatMarkdown` | Selectable Markdown rendering with offline attachment handling |
 | `FritzState` | SQLite connections, transactions and migrations |
-| `FritzUpdates` | Sparkle lifecycle, channel picker, automatic-check switch and menu command |
+| `FritzUpdates` | Sparkle lifecycle and update policy |
+| `FritzUpdateUI` | Channel picker, automatic-check switch and menu command |
 | `swift-settings-ui` | Native macOS Settings form and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [shared libraries](https://github.com/gabriel/fritz/blob/d1c57ba71d0a40be88fae7d8a82d90c144b885ce/docs/libraries.md).
+Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/6dbe242eda7e560cb25ee59d97514129e4232489/Sources).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 
-- `mise check` checks the Fritz and catalog pins in both lockfiles, the chat-only
+- `mise check` checks the Swift component revision, the Fritz and model catalog pins, the chat-only
   Rust feature, formatting and Clippy.
 - `mise build-tests` compiles the test bundle. `mise test` runs the release, Rust and
   hosted macOS tests in a graphical session. The tests create a tiny synthetic
   GGUF, use isolated data and capture only the test window under `dist/hancho-ui`.
 - Regenerate the project with `mise exec -- xcodegen generate` after editing
-  `project.yml`. When upgrading Fritz, update both revision pins, regenerate,
+  `project.yml`. When upgrading Fritz, update its Swift and Rust revision pins
+  and match the component revision in Fritz’s `Package.swift`. Regenerate,
   run `mise exec -- scripts/with-build.sh scripts/build-app.sh --resolve` and
   review both lockfiles. Keep the llama.cpp revision in `mise.toml` aligned.
 - Regenerate the macOS icon with `scripts/icon.sh` using librsvg and iconutil.

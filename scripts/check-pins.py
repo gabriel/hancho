@@ -1,4 +1,4 @@
-"""Verify Swift and Rust select the same Fritz and model catalog revisions."""
+"""Verify the component revision and the Swift and Rust pins for Fritz and model-catalog."""
 import json
 from pathlib import Path
 import re
@@ -9,17 +9,30 @@ swift = json.loads((project / "project.xcworkspace/xcshareddata/swiftpm/Package.
 rust = tomllib.loads(Path("Cargo.lock").read_text())["package"]
 fritz = tomllib.loads(Path("Cargo.toml").read_text())["dependencies"]["fritz-gguf"]["rev"]
 
-if (not re.fullmatch("[a-f0-9]{40}", fritz)
-        or f"    revision: {fritz}" not in Path("project.yml").read_text().splitlines()
-        or f"revision = {fritz};" not in (project / "project.pbxproj").read_text()):
-    raise SystemExit("Update the Fritz revision in both manifests and regenerate Hancho.xcodeproj.")
+specification = Path("project.yml").read_text()
+generated = (project / "project.pbxproj").read_text()
 
-for repo, crate in (("fritz", "fritz-gguf"), ("model-catalog", "model-catalog")):
+
+def swift_pin(repo):
     url = f"https://github.com/gabriel/{repo}.git"
     revisions = [pin["state"]["revision"] for pin in swift if pin["identity"] == repo and pin["location"] == url]
     if len(revisions) != 1 or not re.fullmatch("[a-f0-9]{40}", revisions[0]):
         raise SystemExit(f"Missing or ambiguous Swift revision for {repo}.")
     revision = revisions[0]
+    if repo != "model-catalog" and (
+        f"url: {url}\n    revision: {revision}" not in specification
+        or f"revision = {revision};" not in generated
+    ):
+        raise SystemExit(f"Update {repo} in project.yml and regenerate Hancho.xcodeproj.")
+    return revision
+
+
+components = swift_pin("swift-component-catalog")
+print(f"Xcode and the Swift lockfile agree on swift-component-catalog {components}")
+
+for repo, crate in (("fritz", "fritz-gguf"), ("model-catalog", "model-catalog")):
+    url = f"https://github.com/gabriel/{repo}.git"
+    revision = swift_pin(repo)
     sources = [p.get("source") for p in rust if p["name"] == crate]
     if sources != [f"git+{url}?rev={revision}#{revision}"] or (repo == "fritz" and revision != fritz):
         raise SystemExit(f"Resolve the same {repo} commit in the Swift and Cargo lockfiles.")
