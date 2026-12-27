@@ -160,6 +160,13 @@ import XCTest
             XCTAssertGreaterThanOrEqual(left.minX, 0)
             XCTAssertLessThanOrEqual(right.maxX, width)
             XCTAssertGreaterThanOrEqual(min(width, right.maxX) - max(left.maxX, right.minX), 320)
+            if width == 560 {
+                // Put the first message behind the project title to check toolbar contrast.
+                let clip = transcript.contentView
+                clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + 80))
+                transcript.reflectScrolledClipView(clip)
+                try await capture(window, name: "chat-scrolled")
+            }
         }
         window.appearance = NSAppearance(named: .aqua)
         window.styleMask.remove(.fullSizeContentView)
