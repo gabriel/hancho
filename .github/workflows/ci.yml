@@ -11,7 +11,9 @@ permissions:
 
 concurrency:
   group: hancho-${{ github.ref }}
-  cancel-in-progress: true
+  # Let the active run quit the app and restore the Debug bundle. A new push
+  # replaces the pending run while the active one finishes.
+  cancel-in-progress: false
 
 jobs:
   website:
@@ -33,56 +35,8 @@ jobs:
           npm run build
 
   macos:
-    name: Build Hancho and check the native runtime
-    runs-on: macos-26
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - name: Select an Xcode with Swift 6.3 or later
-        run: |
-          for xcode in "$(xcode-select -p)" /Applications/Xcode*.app/Contents/Developer; do
-            export DEVELOPER_DIR="$xcode"
-            if xcrun swift --version | grep -Eq 'Swift version (6\.([3-9]|[1-9][0-9]+)|[7-9]\.|[1-9][0-9]+\.)'; then
-              xcodebuild -version
-              echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
-              exit 0
-            fi
-          done
-          echo "Swift 6.3 or later is required" >&2
-          exit 1
-      - uses: jdx/mise-action@v5.2.7
-        with:
-          version: 2026.8.8
-      - name: Verify generated files and locked packages
-        run: |
-          mise exec -- xcodegen generate
-          mise setup
-          git diff --exit-code -- Hancho.xcodeproj Resources/Info.plist Cargo.lock
-      - run: mise check
-      - name: Check the release workflow without credentials
-        run: mise test-release
-      - name: Stage and inspect Hancho
-        run: |
-          mise build
-          app=dist/Hancho.app
-          codesign --verify --deep --strict "$app"
-          test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = dev.fritz.Hancho.debug
-          checkout=$(printf '%s' "$PWD" | shasum -a 256 | cut -c 1-8)
-          test "$(plutil -extract HanchoDataIdentifier raw "$app/Contents/Info.plist")" = "dev.fritz.Hancho.debug.$checkout"
-          test "$(ls -1 "$app/Contents/MacOS")" = Hancho
-          test ! -d "$app/Contents/PlugIns"
-          test -f "$app/Contents/Resources/Licenses/swift-component-catalog.txt"
-          test -f "$app/Contents/Resources/Licenses/Bonsplit.txt"
-          test -f "$app/Contents/Resources/Licenses/model-catalog.txt"
-          test -z "$(find "$app" -name ModelCatalog.json -print -quit)"
-          test -x "$app/Contents/Frameworks/Sparkle.framework/Sparkle"
-          if plutil -extract SUFeedURL raw "$app/Contents/Info.plist"; then
-            echo "Development builds must not check the production update feed." >&2
-            exit 1
-          fi
-          nm -gU "$app/Contents/MacOS/Hancho" > dist/exported-symbols.txt
-          grep -q ' _hancho_request$' dist/exported-symbols.txt
-      - name: Compile the hosted test bundle
-        run: mise build-tests
+    uses: gabriel/macos-release/.github/workflows/runner-ci.yml@3995cf910e8ea736017498cb14e0385cd09bafa0
+    with:
+      repository: gabriel/hancho
+      app: Hancho
+      snapshots: hancho-ui

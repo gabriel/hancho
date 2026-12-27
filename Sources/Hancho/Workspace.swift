@@ -49,8 +49,19 @@ final class Workspace {
     private(set) var interruptedForMemory = false
     static let memoryMessage = "There isn’t enough memory for local chat right now. Close other apps or try again later."
 
+    convenience init(database: URL, modelsDirectory: URL, runtime: NativeRuntime) throws {
+        try self.init(database: database, modelsDirectory: modelsDirectory, runtime: runtime,
+                      readPressure: Workspace.systemPressure)
+        let monitor = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        monitor.setEventHandler { [weak self] in self?.releaseForMemoryPressure() }
+        monitor.activate()
+        memoryMonitor = monitor
+    }
+
+    // Keep system notifications paired with the system reader. Tests that inject
+    // pressure also drive changes explicitly through releaseForMemoryPressure().
     init(database: URL, modelsDirectory: URL, runtime: NativeRuntime,
-         readPressure: @escaping () -> DispatchSource.MemoryPressureEvent? = Workspace.systemPressure) throws {
+         readPressure: @escaping () -> DispatchSource.MemoryPressureEvent?) throws {
         let db = try ChatDatabase(url: database)
         self.db = db
         self.runtime = runtime
@@ -63,11 +74,6 @@ final class Workspace {
         recentIDs = try db.recentModels()
         refreshModels()
         if history.projects.isEmpty { newProject() }
-
-        let monitor = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
-        monitor.setEventHandler { [weak self] in self?.releaseForMemoryPressure() }
-        monitor.activate()
-        memoryMonitor = monitor
     }
 
     var busy: Bool { task != nil || lookupTask != nil || shuttingDown }

@@ -2,7 +2,9 @@
 
 `make beta` and the mise release commands run [macos-release](https://github.com/gabriel/macos-release)
 under this checkout’s build lock. The tool is pinned by commit and SHA-256 in
-`mise.toml`. Update both together, then run `mise install` and `mise test-release`.
+`mise.toml`. Pin the [Mac mini workflow](../.github/workflows/ci.yml) to the
+same commit. Update these together, then run `mise install`, `mise check` and
+`mise test-release`.
 `release.toml` selects the signed feed workflow, build commands, installer art,
 signing identity, Sparkle account and publication destinations.
 
