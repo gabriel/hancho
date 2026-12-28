@@ -405,12 +405,8 @@ pub unsafe extern "C" fn hancho_request(
         })
     })();
     if let Err(error) = result {
-        let message = if error.is::<LocalMemoryWarning>() {
-            "The model and its minimum chat window exceed the current memory budget. Close other apps or choose a smaller model.".to_owned()
-        } else {
-            error.to_string()
-        };
-        callbacks.send(json!({"type":"error","message":message}));
+        // Preserve the measured shortfall from the final fit attempt.
+        callbacks.send(json!({"type":"error","message":error.to_string()}));
     }
 }
 

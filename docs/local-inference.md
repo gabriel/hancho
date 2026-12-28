@@ -138,7 +138,7 @@ counter did not increase. Existing swap was already in use.
   subtracts the device’s current allocations. Other apps also need system RAM.
 - Estimate available RAM from physical memory less wired, private and
   compressed pages, adding back purgeable pages. Keep 2 GiB in reserve
-  during fitting and leave at least one quarter of the recommended Metal
+  during initial fitting and leave at least one quarter of the recommended Metal
   working set or 4 GiB, whichever is higher. These constraints overlap.
 - Try the full window with standard cache first. Reducing the physical
   batch from 512 to 128 saved 423 MiB, but time to first text on a
@@ -149,8 +149,12 @@ counter did not increase. Existing swap was already in use.
   128 and 8-bit cache first. At normal or warning pressure, the retry may
   count up to a quarter of installed RAM in additional pageable memory.
   Total availability stays within the free, active and inactive pages shown
-  by Model Status. The 2 GiB host reserve and Metal limits still apply.
-  The catalog and the first pass continue to exclude pageable app memory.
+  by Model Status. Keep the 2 GiB host reserve. At normal pressure only,
+  if free and reclaimable pages cover the estimated device buffers, the
+  retry can reduce the Metal reserve to 15% or 2 GiB, whichever is greater.
+  See [unified memory measurements](unified-memory.md) for the limits,
+  failed loads and larger-model trials. The catalog and first pass
+  continue to exclude pageable app memory.
 - For a long conversation, use the template’s actual token count plus the
   output allowance. Try one larger window, up to 262,144 tokens and the
   model’s own limit. Refuse a fit that would omit part of the prompt.
