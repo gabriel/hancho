@@ -38,7 +38,7 @@ def verify(packages, locked):
         raise RuntimeError("Missing Sparkle binary artifact")
 
 
-def measure(manager, root, locked, build):
+def measure(manager, root, locked, build, warm):
     with tempfile.TemporaryDirectory(dir=root) as directory:
         derived = Path(directory)
         xcode = [
@@ -46,22 +46,24 @@ def measure(manager, root, locked, build):
             "-configuration", "Debug", "-destination", f"platform=macOS,arch={platform.machine()}",
             "-derivedDataPath", derived, "-onlyUsePackageVersionsFromResolvedFile", "-skipPackageUpdates",
         ]
-        if manager == "xcode":
+        if manager != "depot":
             restore, _ = timed([*xcode, "-resolvePackageDependencies"])
             packages = derived / "SourcePackages"
         else:
             restore, path = timed([
                 "scripts/swift-depot.sh", "--scratch", derived / "Packages",
-                "xcode", "Hancho.xcodeproj", "--scheme", "Hancho",
+                *(["--offline"] if warm else []), "xcode", "Hancho.xcodeproj", "--scheme", "Hancho",
             ])
             packages = Path(path.strip())
-            xcode.extend([
-                "-clonedSourcePackagesDirPath", packages, "COMPILATION_CACHE_ENABLE_CACHING=YES",
-                f"COMPILATION_CACHE_CAS_PATH={os.environ['HANCHO_DEPOT_CACHE']}/CompilationCache.noindex",
-            ])
+            xcode.extend(["-clonedSourcePackagesDirPath", packages])
         verify(packages, locked)
         result = {"restore": restore}
         if build:
+            if manager != "xcode":
+                # Independent caches, each primed once. The control isolates
+                # Xcode's compilation caching from the cost of installation.
+                xcode.extend(["COMPILATION_CACHE_ENABLE_CACHING=YES",
+                              f"COMPILATION_CACHE_CAS_PATH={root}/{manager}.noindex"])
             elapsed, log = timed([
                 *xcode, f"HANCHO_BUILD_ACTIVE={Path.cwd()}", f"CARGO_TARGET_DIR={os.environ['CARGO_TARGET_DIR']}",
                 "ONLY_ACTIVE_ARCH=YES", "CODE_SIGNING_ALLOWED=NO", "build",
@@ -72,7 +74,7 @@ def measure(manager, root, locked, build):
             verify(packages, locked)
             result.update(build=elapsed, total=restore + elapsed)
             if metrics := re.search(r"\d+ hits? / \d+ cacheable tasks", log):
-                print(" ", metrics[0], flush=True)
+                print(" ", manager, metrics[0], flush=True)
         return result
 
 
@@ -84,16 +86,19 @@ def main():
     if args.runs < 1:
         parser.error("--runs must be positive")
     locked = RESOLVED.read_bytes()
-    root = Path(os.environ["HANCHO_DERIVED_DATA"]).parent
-    samples = {"xcode": [], "depot": []}
+    parent = Path(os.environ["HANCHO_DERIVED_DATA"]).parent
+    order = ["xcode", "xcode+cache", "depot"] if args.build else ["xcode", "depot"]
+    samples = {manager: [] for manager in order}
     subprocess.run(["xcodebuild", "-version"], check=True)
-    print("Priming both caches. Each sample gets new package and DerivedData directories.", flush=True)
-    for index in range(args.runs + 1):
-        for manager in (samples if index % 2 == 0 else reversed(samples)):
-            result = measure(manager, root, locked, args.build)
-            if index:
-                print(f"{index} {manager}", *(f"{k}={v:.3f}s" for k, v in result.items()), flush=True)
-                samples[manager].append(result)
+    print("Priming caches. Each sample gets new package and DerivedData directories.", flush=True)
+    with tempfile.TemporaryDirectory(dir=parent) as root:
+        for index in range(args.runs + 1):
+            for manager in order:
+                result = measure(manager, root, locked, args.build, warm=index > 0)
+                if index:
+                    print(f"{index} {manager}", *(f"{k}={v:.3f}s" for k, v in result.items()), flush=True)
+                    samples[manager].append(result)
+            order = order[1:] + order[:1]
     for manager, rows in samples.items():
         print(f"median {manager}", *(f"{k}={median(row[k] for row in rows):.3f}s" for k in rows[0]))
 

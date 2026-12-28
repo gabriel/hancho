@@ -68,11 +68,12 @@ compiler hash. The store also contains sources, extracted artifacts, graph
 receipts and `CompilationCache.noindex`. Worktree-specific files live under
 `worktrees/<checkout-key>/DerivedData-depot`. Ordinary DerivedData stays separate.
 
-The installer leaves modified workspaces in place and prints the affected
-path. Move that graph directory aside before retrying. To start over, choose
-a new cache and build root together. To reclaim space when builds have stopped,
-remove only the disposable Depot directories after saving any edits. There is
-no background eviction of the source or graph stores.
+An online restore can refetch evicted Git pins and ask SwiftPM to recover
+missing binary artifacts. If a digest differs, the installer leaves the
+affected files in place. Inspect the path in the error and move that directory
+aside before retrying. To reclaim space when builds have stopped, remove
+only the disposable Depot directories after saving any edits. There is no
+background eviction of the source or graph stores.
 
 ## Use with a standalone Swift package
 
@@ -99,11 +100,18 @@ mise benchmark-depot
 mise benchmark-depot -- --runs 3 --build
 ```
 
-Both paths get one unmeasured warmup and fresh package and DerivedData
-directories per sample. The order alternates. The native baseline runs
-locked Xcode resolution with remote updates skipped. Depot times the wrapper
-and restore. With `--build`, each sample then builds the same unsigned Debug
-target with a warm Cargo target directory. This includes Xcode's own graph
-loading. It excludes staging, signing and the upstream library report. A failed
-command, changed lockfile, incorrect Git HEAD, missing Sparkle artifact or
-missing executable stops the run. Totals are medians of paired sums.
+Each path gets one unmeasured warmup and fresh package and DerivedData
+directories per sample. The order rotates. The native baseline runs locked
+Xcode resolution with remote updates skipped. Depot times the wrapper and
+offline restore. A failed command, changed lockfile, incorrect Git HEAD,
+missing Sparkle artifact or missing executable stops the run.
+
+With `--build`, each sample also builds the same unsigned Debug target with
+a warm Cargo target directory. The `xcode+cache` control uses native resolution
+with [Xcode compilation caching](https://developer.apple.com/documentation/xcode/build-settings-reference)
+enabled. It and Depot each get a separate, initially empty compilation cache.
+Compare them to isolate restoration from the effect of compiler caching.
+Build timings include Xcode's graph checks and exclude staging, signing and
+the upstream library report. Totals are medians of paired sums. A fresh
+worktree also has to compile the Rust runtime. The first Depot install on a
+machine adds a tool build, Git fetches and native validation.
