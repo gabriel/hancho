@@ -81,10 +81,14 @@ Cargo selects the newest compatible crates.io versions within the declared
 requirements and Rust version. The release tools and compiler stay pinned.
 
 The build adjusts the temporary Fritz and component manifests to share
-the same dependencies across Swift and Rust. It checks the resolved Git
-commits against GitHub, then compiles with locked dependencies. A failed
-lookup, incompatible resolution or build error stops the beta. The reviewed
-checkout, ordinary builds, CI and stable releases keep their checked-in pins.
+the same dependencies across Swift and Rust. It verifies the resolved Git
+commits, then compiles with locked dependencies. Just before signing, it
+checks every GitHub library again, including the full commit behind each
+stable tag. If a dependency changed during compilation, the beta build
+discards that attempt, resolves fresh dependencies and rebuilds once.
+A second change, failed lookup, incompatible resolution or build error
+stops the beta. Ordinary builds, CI and stable releases keep their
+checked-in pins.
 
 Run `mise build-beta` for a local optimized, ad hoc signed build without
 publishing. The build summary in `dist/Hancho.app/Contents/Resources/Libraries.txt`

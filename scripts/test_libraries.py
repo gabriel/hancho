@@ -1,6 +1,6 @@
 """Exercise beta resolution and build reports without contacting GitHub."""
 
-from contextlib import chdir, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 import os
@@ -81,6 +81,53 @@ ddd refs/tags/2.0.0-beta.1"""
             self.assertEqual(libraries.out_of_date(pin).label, "unknown")
             pin["state"]["version"] = "1.0.0"
             self.assertEqual(libraries.out_of_date(pin).label, "unknown")
+
+    def test_beta_report_rechecks_local_and_resolved_revisions_before_signing(self):
+        local = {"location": libraries.LLAMA_URL, "state": {"revision": "a" * 40}}
+        tagged = {"location": "https://github.com/example/lib", "state": {"version": "1.0.0", "revision": "b" * 40}}
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(os.environ, HANCHO_DERIVED_DATA=tmp, HANCHO_BETA_LIBRARIES=tmp),
+            patch("libraries.swift_pins", side_effect=lambda: {"lib": tagged}),
+            patch("libraries.checkout_info", return_value=("2026-12-28", "Title")),
+            patch("libraries.latest") as latest,
+            redirect_stdout(StringIO()) as output,
+            redirect_stderr(StringIO()) as errors,
+        ):
+            (Path(tmp) / "llama.cpp").mkdir()
+            (Path(tmp) / "pins.json").write_text(json.dumps({"llama.cpp": local}))
+            latest.side_effect = lambda pin, **options: pin
+            libraries.report()
+            self.assertIn("llama.cpp", output.getvalue())
+            self.assertEqual(latest.call_count, 2)
+
+            for name, target in (("llama.cpp", local), ("lib", tagged)):
+                # A tag can move without changing its version or the short commit prefix.
+                def changed(pin, **options):
+                    if pin != target:
+                        return pin
+                    state = pin["state"]
+                    return {"state": dict(state, revision=state["revision"][:-1] + "c")}
+
+                latest.side_effect = changed
+                with self.assertRaises(SystemExit) as stopped:
+                    libraries.report()
+                self.assertEqual(stopped.exception.code, os.EX_TEMPFAIL)
+                self.assertIn(f"{name} changed", errors.getvalue())
+
+            latest.side_effect = subprocess.TimeoutExpired("git", 15)
+            with self.assertRaisesRegex(SystemExit, "Cannot verify"):
+                libraries.report()
+
+    def test_beta_rebuilds_once_if_libraries_move(self):
+        with patch("beta.build_once", side_effect=[False, True]) as attempt, redirect_stdout(StringIO()):
+            beta.build(distribution=True)
+            self.assertEqual(attempt.call_count, 2)
+            self.assertTrue(all(call.args == (True,) for call in attempt.call_args_list))
+        with patch("beta.build_once", return_value=False) as attempt, redirect_stdout(StringIO()):
+            with self.assertRaisesRegex(SystemExit, "changed again"):
+                beta.build(distribution=False)
+            self.assertEqual(attempt.call_count, 2)
 
     def test_scratch_manifests_and_lockfiles_agree(self):
         root = Path.cwd()

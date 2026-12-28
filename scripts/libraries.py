@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import tomllib
 from typing import NamedTuple
@@ -113,6 +114,19 @@ def checkout_info(path, revision):
     return date, title
 
 
+def check_beta_pin(item):
+    name, pin = item
+    try:
+        current = latest(pin, timeout=15, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))["state"]
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        raise SystemExit(f"Cannot verify {name} on GitHub before signing the beta: {error}") from error
+    built = pin["state"]
+    if current != built:
+        print(f"{name} changed during the beta build: built {built}, GitHub has {current}", file=sys.stderr)
+        raise SystemExit(os.EX_TEMPFAIL)
+    return Update("")
+
+
 def report():
     checkouts = Path(os.environ["HANCHO_DERIVED_DATA"]) / "SourcePackages/checkouts"
     pins = swift_pins()
@@ -122,7 +136,11 @@ def report():
     else:
         pins["llama.cpp"] = {"location": LLAMA_URL, "state": {"revision": llama_revision()}}
     with ThreadPoolExecutor(max_workers=6) as pool:
-        updates = dict(zip(pins, pool.map(out_of_date, pins.values())))
+        if local:
+            # This report is written just before signing. Compare full revisions, even for tags.
+            updates = dict(zip(pins, pool.map(check_beta_pin, pins.items())))
+        else:
+            updates = dict(zip(pins, pool.map(out_of_date, pins.values())))
     rows = []
     for name, pin in sorted(pins.items()):
         state = pin["state"]

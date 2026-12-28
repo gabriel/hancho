@@ -86,7 +86,7 @@ def verify(pins):
         raise SystemExit(f"Unexpected Cargo Git revisions: {git}")
 
 
-def build(distribution):
+def build_once(distribution):
     root = Path.cwd()
     pins = swift_pins()
     pins["llama.cpp"] = {"location": LLAMA_URL, "state": {}}
@@ -106,8 +106,11 @@ def build(distribution):
         subprocess.run(["xcodegen", "generate"], env=env, check=True)
         subprocess.run(["scripts/build-app.sh", "--resolve"], env=env, check=True)
         verify(pins)
-        subprocess.run(["scripts/build-app.sh"] + (["--distribution"] if distribution else []),
-                       env=env, check=True)
+        result = subprocess.run(["scripts/build-app.sh"] + (["--distribution"] if distribution else []),
+                                env=env)
+        if result.returncode == os.EX_TEMPFAIL:
+            return False
+        result.check_returncode()
         if distribution:
             work = root / "dist/releases" / env["HANCHO_VERSION"] / "work"
             for path in (RESOLVED, Path("Cargo.lock"), Path("Libraries/pins.json")):
@@ -119,6 +122,14 @@ def build(distribution):
         print(f"Built {app}")
         if not distribution:
             print((app / "Contents/Resources/Libraries.txt").read_text(), end="")
+        return True
+
+
+def build(distribution):
+    if not build_once(distribution):
+        print("Beta libraries changed. Resolving and rebuilding once from scratch...", flush=True)
+        if not build_once(distribution):
+            raise SystemExit("Beta libraries changed again. Run a fresh beta build to pick up the latest commits.")
 
 
 if __name__ == "__main__":
