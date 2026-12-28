@@ -31,10 +31,25 @@ are in GiB. The columns overlap, so adding them would count pages twice.
 
 Watch **traffic** as well as the total. One Qwen4 chat finished with
 0.46 GiB less swap in use even though 1.49 GiB came in and 1.03 GiB went
-out. A single free percentage misses this. In one snapshot,
-`memory_pressure -Q` printed 66% while fewer than 0.1 GiB of pages were
-unused. For a quick check without a compiler, run `vm_stat` and
+out. For a quick check without a compiler, run `vm_stat` and
 `sysctl kern.memorystatus_vm_pressure_level vm.swapusage`.
+
+### Why can the Mac say 74% free with 0.20 GiB unused?
+
+On this Mac, `memory_pressure -Q` and `sysctl kern.memorystatus_level`
+both reported 74. In the same check the sampler saw 17.49 GiB available,
+7.03 GiB free or cached and 0.20 GiB unused. The published macOS kernel
+[includes active and inactive pages](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/osfmk/vm/vm_page.h#L1528-L1549)
+in the numerator of its [integer percentage](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/osfmk/vm/vm_pageout.c#L4732-L4738).
+That explains how it can report 74% while most of those pages are in use.
+
+The denominator matters too. macOS [distinguishes installed RAM from the
+amount usable by the VM](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/bsd/kern/kern_mib.c#L974-L981).
+On this Mac, `sysctl hw.memsize hw.memsize_usable` gave 24.00 and
+23.48 GiB. Dividing 17.49 by 23.48 gives about 74.5%. The 528 MiB
+difference between the RAM totals also explains most of the gap between
+the host estimate (7.54 GiB, based on installed RAM) and Free+cache.
+The higher Metal allowance uses the smaller of the two estimates.
 
 [Mach includes speculative pages in free_count](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/osfmk/kern/host.c#L816-L874)
 and [also counts them as file-backed](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/osfmk/vm/vm_resident.c#L5937-L5940).

@@ -9,10 +9,11 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
-func readKernelValue<T>(_ name: String, into value: inout T) {
+func kernelValue<T>(_ name: String, _ initial: T) -> T? {
+    var value = initial
     var size = MemoryLayout<T>.size
     let result = withUnsafeMutablePointer(to: &value) { sysctlbyname(name, $0, &size, nil, 0) }
-    guard result == 0, size == MemoryLayout<T>.size else { fail("Could not read \(name)") }
+    return result == 0 && size == MemoryLayout<T>.size ? value : nil
 }
 
 func pages(_ host: host_t) -> vm_statistics64_data_t {
@@ -41,17 +42,18 @@ guard host_page_size(host, &pageSize) == KERN_SUCCESS else { fail("Could not rea
 let gib = 1_073_741_824.0
 let page = Double(pageSize) / gib
 let ram = Double(ProcessInfo.processInfo.physicalMemory) / gib
+let usable = kernelValue("hw.memsize_usable", UInt64(0)).map { String(format: "%.2f", Double($0) / gib) }
 let recommendation = Double(device.recommendedMaxWorkingSetSize) / gib
-print(String(format: "GiB   RAM %.2f   Metal recommendation %.2f   Single buffer limit %.2f",
-             ram, recommendation, Double(device.maxBufferLength) / gib))
+print(String(format: "GiB   RAM %.2f   VM usable %@   Metal recommendation %.2f   Single buffer limit %.2f",
+             ram, usable ?? "unknown", recommendation, Double(device.maxBufferLength) / gib))
 print("Pressure   Unused  Free+cache  Host est.  Available   Wired  Compressed    Swap  Swap-in  Swap-out")
 var previous: vm_statistics64_data_t?
 for index in 0..<samples {
     if index > 0 { Thread.sleep(forTimeInterval: 1) }
-    var level: UInt32 = 0
-    var swap = xsw_usage()
-    readKernelValue("kern.memorystatus_vm_pressure_level", into: &level)
-    readKernelValue("vm.swapusage", into: &swap)
+    guard let level = kernelValue("kern.memorystatus_vm_pressure_level", UInt32(0)) else {
+        fail("Could not read memory pressure")
+    }
+    guard let swap = kernelValue("vm.swapusage", xsw_usage()) else { fail("Could not read swap usage") }
     let vm = pages(host)
     let pressure = [1: "normal  ", 2: "warning ", 4: "critical"][Int(level)] ?? "unknown "
     // Mach includes speculative pages in both free and external counts.
