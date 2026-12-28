@@ -53,7 +53,7 @@ ordering, choose **Version** in the sort menu.
 
 Choose **Families** to browse by family and major version. For example,
 expand **Qwen → 4.x** to see the Qwen4 builds. Collapse a version or the
-whole family. **Show Only** compares one family across versions.
+whole family. Click the filter icon beside a family to compare its versions.
 **All Families** restores the previous view. Shuffle picks another visible
 result. **Runnable** filters by the memory budget at the reference context.
 Choose **For This Mac** for up to three compatible picks from different

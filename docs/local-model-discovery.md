@@ -23,10 +23,12 @@ Displaying them makes no request to Hugging Face.
 In **Families**, expand **Qwen → 4.x** to see the Qwen4 builds. Collapse
 **4.x** to hide just that version or **Qwen** to hide all its versions.
 Groups remember their state across searches, catalog refreshes and
-relaunches. Each heading shows the number of matching models. **Filters →
-Expand All Families** reopens every group.
+relaunches. The number beside a family counts its matching models. Hover
+over a version for its count. **Filters → Expand All Families** reopens
+every group.
 
-Choose **Show Only** on the heading, even while it’s closed. You can also
+Click the filter icon at the right of a family row to show only that
+family, even when it’s collapsed. You can also
 choose a family from **All Families** in either layout or Control-click a
 model. Search, filters and **Archived Models** still apply within the
 selected family. Choose **All Families** or click the × to return to the
@@ -45,6 +47,11 @@ their download totals on December 27, 2026.
 counts the parameters used per token, including effective counts where
 published. **Download** sorts by file bytes. **Quant** identifies the
 quantization method and **Variant** its grade.
+
+**List** shows the build specs side by side. **Families** keeps them in
+the model name. Choose **Size**, **Active**, **Quant**, **Variant**,
+**Context** or **Released** from the sort menu to see that column in
+place of **Est. RAM**.
 
 Versions stay in model names. Choose **Version** in the sort menu to put
 newer versions first, such as 3.10 before 3.9. Choose it again to reverse
