@@ -106,7 +106,7 @@ file has a direct Kingy AI measurement. Scores using Kingy AI results
 round to one decimal place, other estimates to whole points. Names break
 ties.
 
-[Catalog version 49](https://github.com/gabriel/model-catalog/blob/4606abdc2339e4f5ea878f4ebbc3f0406401259e/Sources/ModelCatalog/ModelCatalog.json)
+[Catalog version 49](https://github.com/gabriel/model-catalog/blob/4bfa8230571ede12bb682f9ae92845ca391d1261/Sources/ModelCatalog/ModelCatalog.json)
 contains 46 current and six archived downloads. Three have direct
 measurements and four have comparisons to other builds. Five more use ECI.
 Another 27 combine chat checks with size, and 13 rely on size alone.
