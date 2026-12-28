@@ -133,9 +133,9 @@ setup, agent, tools or orchestration.
 ## How Hancho runs a model
 
 The Swift app calls [Hancho’s Rust runtime](native/src/lib.rs) through a C
-interface. The runtime keeps one model loaded between messages and uses
-[fritz-gguf](https://github.com/gabriel/fritz/tree/7f275be3f0092318f252d4cd67e9e70d05000df9/native)
-to run inference in the app process.
+interface. The runtime keeps one model loaded between messages and runs
+inference in the app process. [Cargo.toml](Cargo.toml) pins the version of
+[fritz-gguf](https://github.com/gabriel/fritz/tree/main/native) that Hancho uses.
 
 - **Inference.** Hancho links [llama.cpp b13559](https://github.com/ggml-org/llama.cpp/releases/tag/b13559)
   (December 20, 2026) with CPU support and embedded Metal shaders for the GPU.
