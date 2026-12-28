@@ -31,6 +31,9 @@ if [[ "${1:-}" == --resolve ]]; then
   cargo fetch
   exec "${xcode[@]}" -resolvePackageDependencies
 fi
+if [[ -n "${HANCHO_BETA_LIBRARIES:-}" ]]; then
+  xcode+=(HANCHO_BETA_LIBRARIES="$HANCHO_BETA_LIBRARIES")
+fi
 xcode+=(-onlyUsePackageVersionsFromResolvedFile HANCHO_BUILD_ACTIVE="$PWD"
         CARGO_TARGET_DIR="$CARGO_TARGET_DIR" HANCHO_BUNDLE_ID="$bundle_id" ONLY_ACTIVE_ARCH=YES)
 
@@ -60,7 +63,9 @@ case "${1:-}" in
       }
       "$tool" debug-app smoke --ready-file '{data_id}.sqlite'
     fi
-    if [[ "$1" != --build-tests ]]; then
+    if [[ "$1" == --build-tests ]]; then
+      python3 -B scripts/libraries.py
+    else
       debug_app="$("$tool" debug-app path)"
       "$tool" debug-app test "$host" "${xcode[@]}" \
         CONFIGURATION_BUILD_DIR="${debug_app%/*}" test-without-building
@@ -84,11 +89,13 @@ licenses="$stage/Hancho.app/Contents/Resources/Licenses"
 packages="$HANCHO_DERIVED_DATA/SourcePackages/checkouts"
 mkdir -p "$licenses"
 cp LICENSE "$licenses/AGPL-3.0.txt"
-cp "$packages/swift-component-catalog/Packages/Bonsplit/LICENSE" "$licenses/Bonsplit.txt"
+shared="${HANCHO_BETA_LIBRARIES:-$packages}"
+cp "$shared/swift-component-catalog/Packages/Bonsplit/LICENSE" "$licenses/Bonsplit.txt"
 cp "$packages/model-catalog/Epoch-AI.txt" "$licenses/"
 cp "$packages/model-catalog/Kingy-AI.txt" "$licenses/"
-cp "$packages/fritz"/resources/licenses/llama.cpp-*.txt "$licenses/"
-for package in swift-component-catalog model-catalog textual swiftui-math swift-concurrency-extras swift-forms-ui swift-settings-ui; do
+cp "$shared/fritz"/resources/licenses/llama.cpp-*.txt "$licenses/"
+cp "$shared/swift-component-catalog/LICENSE" "$licenses/swift-component-catalog.txt"
+for package in model-catalog textual swiftui-math swift-concurrency-extras swift-forms-ui swift-settings-ui; do
   cp "$packages/$package/LICENSE" "$licenses/$package.txt"
 done
 cp "$HANCHO_DERIVED_DATA/SourcePackages/artifacts/sparkle/Sparkle/LICENSE" "$licenses/Sparkle.txt"
@@ -129,12 +136,16 @@ if [[ "${1:-}" == --distribution ]]; then
   plutil -insert SURequireFeedBundleIdentifier -bool true "$info"
 fi
 
+python3 -B scripts/libraries.py > "$stage/Hancho.app/Contents/Resources/Libraries.txt"
 "$tool" sign-sparkle "$stage/Hancho.app" "${options[@]}"
 codesign --force "${options[@]}" "$stage/Hancho.app"
 codesign --verify --deep --strict "$stage/Hancho.app"
 if [[ -d "$app" ]]; then mv "$app" "$stage/previous.app"; fi
 mv "$stage/Hancho.app" "$app"
-echo "Built $app"
+if [[ -z "${HANCHO_BETA_LIBRARIES:-}" ]]; then
+  echo "Built $app"
+  if [[ "${1:-}" != --distribution ]]; then cat "$app/Contents/Resources/Libraries.txt"; fi
+fi
 if [[ "${1:-}" == --open ]]; then
   if [[ "$config" == Debug ]]; then
     "$tool" debug-app open

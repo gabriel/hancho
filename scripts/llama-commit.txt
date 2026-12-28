@@ -1,0 +1,1 @@
+6a72ead8115d17ffe8d37bd32d49cd1135548f96 2026-12-20 model : add Quark (QuarkForCausalLM) (#34041)

@@ -31,6 +31,8 @@ checkout=$(printf '%s' "$PWD" | shasum -a 256 | cut -c 1-8)
 test "$(plutil -extract HanchoDataIdentifier raw "$app/Contents/Info.plist")" = "dev.fritz.Hancho.debug.$checkout"
 test "$(ls -1 "$app/Contents/MacOS")" = Hancho
 test ! -d "$app/Contents/PlugIns"
+grep -q '^llama.cpp ' "$app/Contents/Resources/Libraries.txt"
+grep -q '^fritz ' "$app/Contents/Resources/Libraries.txt"
 test -f "$app/Contents/Resources/Licenses/swift-component-catalog.txt"
 test -f "$app/Contents/Resources/Licenses/Bonsplit.txt"
 test -f "$app/Contents/Resources/Licenses/Epoch-AI.txt"

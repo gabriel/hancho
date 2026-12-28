@@ -16,7 +16,12 @@ fi
 # Use rustup's library search paths even in Xcode's build environment.
 rustc="$(mise exec -- rustup which rustc)"
 toolchain="$(mise exec -- printenv RUSTUP_TOOLCHAIN)"
-mise exec -- env RUSTC="$rustc" rustup run "$toolchain" cargo "${args[@]}"
+runtime_env=(RUSTC="$rustc")
+# Set the beta checkout after mise injects the normal pinned archive.
+if [[ -n "${HANCHO_BETA_LIBRARIES:-}" ]]; then
+  runtime_env+=(FRITZ_LLAMA_SOURCE="$HANCHO_BETA_LIBRARIES/llama.cpp")
+fi
+mise exec -- env "${runtime_env[@]}" rustup run "$toolchain" cargo "${args[@]}"
 mkdir -p "$DERIVED_FILE_DIR"
 if ! cmp -s "$CARGO_TARGET_DIR/$profile/libhancho.a" "$DERIVED_FILE_DIR/libhancho.a"; then
   cp "$CARGO_TARGET_DIR/$profile/libhancho.a" "$DERIVED_FILE_DIR/libhancho.a"
