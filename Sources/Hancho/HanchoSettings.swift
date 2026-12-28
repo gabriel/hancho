@@ -113,12 +113,18 @@ struct HanchoSettings: View {
     }
 }
 
-struct ArchivedChatsSettings: View {
+private struct ArchivedChatsSettings: View {
+    private struct RetentionChange {
+        let days: Int
+        let now: Date
+        let count: Int
+    }
+
     let workspace: Workspace
     @Environment(\.openWindow) private var openWindow
     @State private var days = ""
     @State private var pendingDeletion: ArchivedChat?
-    @State private var pendingRetention: Int?
+    @State private var pendingRetention: RetentionChange?
     @State private var search = ""
 
     private var proposedDays: Int? {
@@ -134,6 +140,7 @@ struct ArchivedChatsSettings: View {
     }
 
     var body: some View {
+        let results = matches
         VStack(alignment: .leading, spacing: 12) {
             Text("Archived Chats").bold().accessibilityAddTraits(.isHeader)
             HStack {
@@ -159,15 +166,17 @@ struct ArchivedChatsSettings: View {
             if workspace.history.archived.isEmpty {
                 ContentUnavailableView("No Archived Chats", systemImage: "archivebox",
                                        description: Text("Start a new chat to archive your current conversation."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 TextField("Search archived chats", text: $search)
                     .textFieldStyle(.roundedBorder)
-                if matches.isEmpty {
+                if results.isEmpty {
                     ContentUnavailableView.search(text: search)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ScrollView {
                         LazyVStack(spacing: 0) {
-                            ForEach(matches) { chat in
+                            ForEach(results) { chat in
                                 archiveRow(chat)
                                 Divider()
                             }
@@ -191,20 +200,28 @@ struct ArchivedChatsSettings: View {
         }
         .alert("Shorten Archive Retention?", isPresented: Binding(
             get: { pendingRetention != nil }, set: { if !$0 { pendingRetention = nil } }
-        ), presenting: pendingRetention) { value in
-            Button("Delete and Apply", role: .destructive) { workspace.pruneArchive(retentionDays: value) }
+        ), presenting: pendingRetention) { change in
+            Button("Delete and Apply", role: .destructive) {
+                workspace.pruneArchive(now: change.now, retentionDays: change.days)
+            }
             Button("Cancel", role: .cancel) { days = String(workspace.history.retentionDays) }
-        } message: { value in
-            Text("This will permanently delete \(workspace.history.expiredCount(after: value, now: .now)) archived chats and their drafts now.")
+        } message: { change in
+            if change.count == 1 {
+                Text("This will permanently delete one archived chat and its draft now.")
+            } else {
+                Text("This will permanently delete \(change.count) archived chats and their drafts now.")
+            }
         }
     }
 
     private func apply() {
         guard let value = proposedDays, value != workspace.history.retentionDays else { return }
-        if workspace.history.expiredCount(after: value, now: .now) > 0 {
-            pendingRetention = value
+        let now = Date.now
+        let count = workspace.history.expiredCount(after: value, now: now)
+        if count > 0 {
+            pendingRetention = RetentionChange(days: value, now: now, count: count)
         } else {
-            workspace.pruneArchive(retentionDays: value)
+            workspace.pruneArchive(now: now, retentionDays: value)
         }
     }
 

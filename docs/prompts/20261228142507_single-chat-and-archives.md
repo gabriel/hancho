@@ -34,3 +34,7 @@ Please monitor the new head of #39 after the project database and old-state impo
 ## Delegated hosted test fixes
 
 Please fix both failures in ChatWindowTests.swift. Verify actual layout bounds at the requested minimum rather than ideal width. For the transition error, use a bounded retry specific to transient ScreenCaptureKit errors if confirmed, keeping failures visible. Append this prompt to the existing log. Commit these changes without pushing, and let me know when done so I can include the screenshot and push together.
+
+## Delegated follow-up checks
+
+Monitor the combined push to #39 with the UI test fixes, retention refinements and updated website screenshot. Verify both checks on the new head, coordinate before edits, fix any new failures and report the checked SHA and run URL.
