@@ -70,3 +70,17 @@ The screenshot shows a reopened detail row clipped to one line under the install
 > Monitor the model names and numeric scores revision of gabriel/fritz PR #423 through all automatic checks. Diagnose and fix any change-related failures, coordinating with me before edits, then commit, push and recheck any updated head. Do not merge, launch apps or run tests locally. Report the SHA, run link and results. This prompt is logged.
 
 > Monitor the model names and numeric scores revision of gabriel/hancho PR #28 through all automatic checks. Diagnose and fix any change-related failures, coordinating with me before edits, then commit, push and recheck any updated head. Do not merge, launch apps or run tests locally. Report the SHA, run link and results. This prompt is logged.
+
+## Delegated checks for the imported model label fix
+
+> Please compare the actual snapshots with the references. If differences are all intentional and layout is good, update those references, commit and push the Fritz revision and monitor the new head. I will log this follow-up and the delegation on the Fritz branch for you now, include the prompt log in your commit. If there are layout issues, report before edits.
+
+> Please pause the Fritz push if possible. I’ll update its shared component pin for a Hancho name parsing failure shortly, then push that with your snapshot commit. Keep the reviewed files and commit. Let me know if it was already pushed.
+
+> I’m handling the failed imported name parser via the shared component. Please report other failures only, no edits.
+
+> Monitor the imported model label fix on gabriel/swift-component-catalog PR #9 again through all checks, including all Mac tests. Coordinate before edits, fix any change-related failures, commit and push and recheck any new head. Do not merge or launch apps or tests locally. Report the final SHA, run link and results. This prompt is logged.
+
+> Monitor the imported model label fix on gabriel/fritz PR #423 again through all checks, including all Mac tests. Coordinate before edits, fix any change-related failures, commit and push and recheck any new head. Do not merge or launch apps or tests locally. Report the final SHA, run link and results. This prompt is logged.
+
+> Monitor the imported model label fix on gabriel/hancho PR #28 again through all checks, including all Mac tests. Coordinate before edits, fix any change-related failures, commit and push and recheck any new head. Do not merge or launch apps or tests locally. Report the final SHA, run link and results. This prompt is logged.
