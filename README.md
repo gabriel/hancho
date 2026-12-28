@@ -108,9 +108,10 @@ ordinary Metal reserve applies and chat can continue.
 
 Open **Model Status** to compare current pressure with the peak during the
 last load or send. If a fit failed, its model, requested context, microbatch,
-cache precision, estimates, budgets and shortfall remain visible after you
-dismiss the error. The next attempt replaces that record. Hancho keeps it
-only for the current app session.
+cache precision, estimates, budgets and shortfalls remain visible after you
+dismiss the error. Unified memory and Metal shortfalls can overlap. The
+next attempt replaces that record. Hancho keeps it only for the current
+app session.
 
 For a loaded model, the popover shows the actual buffers, batch and
 microbatch, KV precision and usable context. Disk-backed weights appear

@@ -66,6 +66,21 @@ import XCTest
         XCTAssertEqual(failure.fit?.microbatchTokens, 128)
         XCTAssertEqual(failure.fit?.quantized, true)
 
+        // Replay a larger model's measured rejection. Both budgets were
+        // exceeded by the same candidate, even though the banner reports one.
+        let larger = root.appending(path: "Qwen 4 35B (3B-IQ3-XXS).gguf").path
+        let overlap = try JSONDecoder().decode(ModelEvent.self, from: Data("""
+            {"type":"error","message":"Insufficient unified memory","memoryFailure":{"reason":"system","fit":{
+              "systemBytes":16168300608,"systemLimitBytes":11978522624,"metalBytes":15622354720,
+              "metalLimitBytes":14301773824,"transferBytes":0,"contextTokens":4096,
+              "microbatchTokens":128,"quantized":true,"pageable":true,"expandedMetal":false}}}
+            """.utf8))
+        XCTAssertNil(workspace.beginInference(larger, operation: "Send"))
+        workspace.finishInference(try XCTUnwrap(overlap.error))
+        XCTAssertEqual(workspace.memoryAttempt?.modelName, "Qwen 4 35B (3B-IQ3-XXS)")
+        XCTAssertEqual(workspace.memoryAttempt?.failure?.shortfallBytes, 4_189_777_984)
+        try await capture(popover, name: "memory-overlap", afterDisclosure: true)
+
         // While the popover is open, a new request must replace the failed
         // estimate with live allocation and use, including any transient warning.
         XCTAssertNil(workspace.beginInference(model, operation: "Load"))
@@ -103,6 +118,13 @@ import XCTest
         scroll.reflectScrolledClipView(clip)
         try await capture(popover, name: "memory-system")
         XCTAssertNotEqual(clip.bounds.origin.y, initial)
+        workspace.memoryPressureChanged(.critical)
+        await workspace.task?.value
+        XCTAssertNil(workspace.status)
+        XCTAssertEqual(workspace.memoryAttempt?.peakPressure, .critical)
+        XCTAssertEqual(workspace.memoryAttempt?.outcome, "Released")
+        XCTAssertNil(workspace.memoryAttempt?.failure)
+        try await capture(popover, name: "memory-released", afterDisclosure: true)
         await workspace.shutdown()
     }
 

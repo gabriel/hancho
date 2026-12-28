@@ -16,14 +16,16 @@ without a loaded model. Scroll for the system readings on a shorter screen.
   a warning has since cleared. Critical pressure can also release an idle
   model. An unavailable reading cannot establish a byte shortfall.
 - If a load fails, compare the estimated unified memory and Metal requirements
-  with their respective budgets at that moment. The limiting budget and
-  shortfall stay visible after dismissal until the next attempt or app exit.
-  The shortfall rounds up to MiB. A live memory reading taken after unload
-  can be quite different.
+  with their respective budgets at that moment. The figures stay visible
+  after dismissal until the next attempt or app exit. Each shortfall rounds
+  up to MiB. On a busy Mac, one Qwen4 35B attempt exceeded its unified
+  budget by 3,996 MiB and its Metal budget by 1,260 MiB. These figures
+  overlap because Metal uses unified memory. A live reading taken after
+  unload can be quite different.
 - **Model buffers** includes resident weights, KV cache and state, and compute
   buffers. On-demand weights appear separately. **Batch / microbatch** shows
   the logical and physical batch sizes reported by the loaded context.
-  The cache row distinguishes standard precision from 8-bit Q8_0.
+  The cache row distinguishes 16-bit F16 from 8-bit Q8_0.
 - **Context used** includes the last input and output. Cached tokens are
   part of the input. Remaining space includes room the next reply will need.
   If the runtime fits 4,664 tokens into a usable 4,864-token block, the extra
@@ -33,9 +35,11 @@ without a loaded model. Scroll for the system readings on a shorter screen.
   successful resize with state transfer, the estimates cover new buffers.
   The existing weights remain resident and the budgets reserve space for
   copying the previous state.
-- The system readings update about once per second while open. Swap traffic
-  covers the whole Mac since the last reading. Metal allocations belong to
-  the Hancho process. They overlap with the model buffers in unified memory.
+- The system readings update about once per second while open. **Host
+  estimate** is the starting point for ordinary fitting, before reserves.
+  Recent swap traffic covers the whole Mac since the last reading. Metal
+  allocations belong to the Hancho process. They overlap with the model
+  buffers in unified memory.
 
 ## Check a Mac during chat
 
