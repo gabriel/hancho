@@ -242,9 +242,8 @@ extension Workspace {
 
     private func load(_ id: String) {
         guard !busy else { return }
-        if let reason = inferenceBlocker {
+        if let reason = beginInference(id, operation: "Load") {
             storageError = reason
-            releaseForMemoryPressure()
             return
         }
         let request = ModelRequest(operation: .load, directory: modelsDirectory.path, model: id)
@@ -254,7 +253,9 @@ extension Workspace {
                 try await runtime.run(request) { event in
                     observeLoad(event, model: id)
                 }
+                finishInference()
             } catch {
+                finishInference(error)
                 if interruptedForMemory { storageError = Self.memoryMessage }
                 else if !Task.isCancelled { storageError = error.localizedDescription }
             }

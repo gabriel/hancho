@@ -21,13 +21,7 @@ import XCTest
 
         let items = try XCTUnwrap(window.toolbar?.visibleItems)
         XCTAssertTrue(items.contains { $0.label == "Models" })
-        let status = try XCTUnwrap(items.last?.view)
-        try click(status.convert(NSPoint(x: status.bounds.midX, y: status.bounds.midY), to: nil), in: window)
-        let deadline = ContinuousClock.now + .seconds(2)
-        while window.childWindows?.contains(where: \.isVisible) != true, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        let popover = try XCTUnwrap(window.childWindows?.first(where: \.isVisible))
+        let popover = try await openMemoryPopover(window)
         try await capture(popover, name: "memory-status")
         func hasButton(_ view: NSAccessibilityProtocol) -> Bool {
             if view.accessibilityRole() == .button { return true }
@@ -36,6 +30,87 @@ import XCTest
         }
         XCTAssertFalse(hasButton(try XCTUnwrap(popover.contentView)))
         await workspace.shutdown()
+    }
+
+    func testMemoryPopoverRetainsARejectedFitThenShowsTheNextAllocation() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let database = root.appending(path: "stats.sqlite")
+        try ChatDatabase(url: database).createProject("Memory")
+        let workspace = try Workspace(database: database, modelStorage: .init(override: root),
+                                      runtime: NativeRuntime(), readPressure: { .normal })
+        removeFixture(root, afterClosing: workspace)
+        let model = root.appending(path: "Muse Glimmer 1.5 30B (30B-UD-IQ3-XXS).gguf").path
+        let rejected = try JSONDecoder().decode(ModelEvent.self, from: Data("""
+            {"type":"error","message":"Insufficient unified memory","memoryFailure":{"reason":"system","fit":{
+              "systemBytes":13366328320,"systemLimitBytes":11932139520,"metalBytes":12594124800,
+              "metalLimitBytes":14301773824,"transferBytes":0,"contextTokens":4096,
+              "microbatchTokens":128,"quantized":true,"pageable":true,"expandedMetal":false}}}
+            """.utf8))
+        XCTAssertNil(workspace.beginInference(model, operation: "Send"))
+        workspace.finishInference(try XCTUnwrap(rejected.error))
+        workspace.dismissError()
+        XCTAssertNil(workspace.status)
+        XCTAssertEqual(workspace.memoryAttempt?.failure?.shortfallBytes, 1_434_188_800)
+
+        let window = chatWindow(workspace)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.makeKeyAndOrderFront(nil)
+        defer { close(window) }
+        try await Task.sleep(for: .milliseconds(160))
+        let popover = try await openMemoryPopover(window)
+        try await capture(popover, name: "memory-shortfall")
+        func labels(_ view: NSAccessibilityProtocol) -> String {
+            let children = (view.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }
+            return ([view.accessibilityLabel() ?? "", view.accessibilityValue() as? String ?? ""] +
+                    children.map(labels)).joined(separator: " ")
+        }
+        let content = try XCTUnwrap(popover.contentView)
+        XCTAssertTrue(labels(content).contains("Unified memory shortfall"))
+
+        // While the popover is open, a new request must replace the failed
+        // estimate with live allocation and use, including any transient warning.
+        XCTAssertNil(workspace.beginInference(model, operation: "Load"))
+        workspace.observeLoad(ModelEvent(type: .loading, fraction: 0.52), model: model)
+        XCTAssertNil(workspace.memoryAttempt?.failure)
+        try await capture(popover, name: "memory-loading")
+        workspace.memoryPressureChanged(.warning)
+        let loaded = try JSONDecoder().decode(ModelEvent.self, from: Data("""
+            {"type":"loaded","modelMemory":{"weightBytes":13111281664,"contextBytes":141852672,
+              "computeBytes":126393344,"mappedBytes":0,"contextTokens":4864,"allocatedTokens":4864,
+              "batchTokens":512,"microbatchTokens":128,"quantized":true,"fit":{
+              "systemBytes":13388447744,"systemLimitBytes":15933440000,"metalBytes":12615000000,
+              "metalLimitBytes":14301773824,"transferBytes":0,"contextTokens":4664,
+              "microbatchTokens":128,"quantized":true,"pageable":true,"expandedMetal":false}}}
+            """.utf8))
+        workspace.observeLoad(loaded, model: model)
+        workspace.status?.lastUsage = LocalModelUsage(inputTokens: 2656, cachedInputTokens: 2614, outputTokens: 152)
+        workspace.finishInference()
+        try await capture(popover, name: "memory-context")
+        let text = labels(content)
+        XCTAssertFalse(text.contains("Unified memory shortfall"))
+        XCTAssertTrue(text.contains("Warning"))
+        XCTAssertTrue(text.contains("Prompt reused"))
+        XCTAssertTrue(text.contains("microbatch"))
+        XCTAssertTrue(text.contains("Extra usable space"))
+        if let scroll = find(NSScrollView.self, in: content), let document = scroll.documentView {
+            let clip = scroll.contentView
+            let bottom = max(0, document.bounds.height - clip.bounds.height)
+            clip.scroll(to: NSPoint(x: 0, y: document.isFlipped ? bottom : 0))
+            scroll.reflectScrolledClipView(clip)
+            try await capture(popover, name: "memory-system")
+        }
+        await workspace.shutdown()
+    }
+
+    private func openMemoryPopover(_ window: NSWindow) async throws -> NSWindow {
+        let status = try XCTUnwrap(window.toolbar?.visibleItems?.last?.view)
+        try click(status.convert(NSPoint(x: status.bounds.midX, y: status.bounds.midY), to: nil), in: window)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while window.childWindows?.contains(where: \.isVisible) != true, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return try XCTUnwrap(window.childWindows?.first(where: \.isVisible))
     }
 
     func testCreatingAndDeletingChatsUpdatesSidebarRows() async throws {

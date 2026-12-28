@@ -15,10 +15,16 @@ struct ModelEvent: Decodable, Sendable {
     var bytesPerSecond: UInt64?
     var status: String?
     var modelMemory: LocalModelMemory?
+    var memoryFailure: LocalMemoryFailure?
     var usage: LocalModelUsage?
     var timing: LocalModelTiming?
     var repository: HuggingFaceRepository?
     var file: LocalFile?
+
+    var error: ChatFailure? {
+        guard type == .error else { return nil }
+        return ChatFailure(message ?? "Local inference failed.", memoryFailure: memoryFailure)
+    }
 
     var progress: LocalModelInstallState {
         guard status == "downloading", let downloaded, let total else { return .checking }

@@ -6,6 +6,37 @@ answered three questions. The biggest visible difference was the mix of
 cached files and private app pages. The second run had 3.59 GiB more free
 or cached memory. File cache, other apps and swap changed between runs.
 
+## Read Model Status
+
+Click the memory percentage in the toolbar. The popover works with or
+without a loaded model. Scroll for the system readings on a shorter screen.
+
+- **Memory pressure** is the current macOS level. **Peak pressure** is the
+  highest level observed during the latest load or send, including when
+  a warning has since cleared. Critical pressure can also release an idle
+  model. An unavailable reading cannot establish a byte shortfall.
+- If a load fails, compare the estimated unified memory and Metal requirements
+  with their respective budgets at that moment. The limiting budget and
+  shortfall stay visible after dismissal until the next attempt or app exit.
+  The shortfall rounds up to MiB. A live memory reading taken after unload
+  can be quite different.
+- **Model buffers** includes resident weights, KV cache and state, and compute
+  buffers. On-demand weights appear separately. **Batch / microbatch** shows
+  the logical and physical batch sizes reported by the loaded context.
+  The cache row distinguishes standard precision from 8-bit Q8_0.
+- **Context used** includes the last input and output. Cached tokens are
+  part of the input. Remaining space includes room the next reply will need.
+  If the runtime fits 4,664 tokens into a usable 4,864-token block, the extra
+  200 tokens are already included. A follow-up requiring 4,704 can use
+  the same allocation. A model limit may leave some allocated space unusable.
+- Load estimates describe the selected window before allocation. For a
+  successful resize with state transfer, the estimates cover new buffers.
+  The existing weights remain resident and the budgets reserve space for
+  copying the previous state.
+- The system readings update about once per second while open. Swap traffic
+  covers the whole Mac since the last reading. Metal allocations belong to
+  the Hancho process. They overlap with the model buffers in unified memory.
+
 ## Check a Mac during chat
 
 Open **Activity Monitor → Memory** and watch [Memory Pressure and Swap Used](https://support.apple.com/guide/activity-monitor/view-memory-usage-actmntr1004/mac).
