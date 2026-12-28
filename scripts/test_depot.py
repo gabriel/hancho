@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -16,15 +17,16 @@ class DepotBuildTests(unittest.TestCase):
         self.root = Path(temp.name).resolve()
         scripts = self.root / "scripts"
         scripts.mkdir()
-        (self.root / "python3").symlink_to(sys.executable)
         for script in ("with-build.sh", "build-app.sh", "release.sh", "depot_build.py", "libraries.py"):
             shutil.copy2(Path("scripts") / script, scripts)
         self.env = dict(os.environ, PATH=f"{self.root}:/usr/bin:/bin", MACOS_RELEASE_ROOT=str(self.root),
                         HANCHO_BUILD_ROOT=str(self.root / "Builds"), HANCHO_SWIFT_PM="depot",
                         HANCHO_DEPOT_CACHE=str(self.root / "Cache"))
         self.env.pop("HANCHO_BETA_LIBRARIES", None)
+        self.env.pop("HANCHO_DEPOT_BUILD", None)
         self.env.pop("HANCHO_BUILD_ACTIVE", None)
         self.env.pop("CONFIGURATION", None)
+        self.stub("python3", f'exec {shlex.quote(sys.executable)} "$@"')
         self.stub("cargo", 'echo "$@" > cargo.args')
         self.stub("scripts/swift-depot.sh", 'echo "$@" > depot.args; echo "$PWD/My Packages"')
         self.stub("xcodebuild", """printf '%s\\n' "$@" > xcode.args
@@ -77,6 +79,20 @@ exit 73""")
         self.env["HANCHO_SWIFT_PM"] = "typo"
         self.run_build(code=1)
         self.assertFalse((self.root / "xcode.args").exists())
+
+    def test_direct_driver_is_confined_to_debug_and_propagates_failures(self):
+        self.stub("python3", """[[ "$2" == scripts/depot_build.py ]] || exit 1
+echo "$@" > driver.args
+exit 37""")
+        self.run_build(code=37)
+        self.assertIn("CODE_SIGNING_ALLOWED=NO build", (self.root / "driver.args").read_text())
+        self.assertFalse((self.root / "xcode.args").exists())
+        self.env["HANCHO_DEPOT_BUILD"] = "xcode"
+        self.run_build()
+        self.env.pop("HANCHO_DEPOT_BUILD")
+        self.env["CONFIGURATION"] = "release"
+        self.run_build()
+        self.assertIn("Release", (self.root / "xcode.args").read_text())
 
     def test_beta_update_and_distribution_keep_native_resolution(self):
         self.run_build("--resolve")

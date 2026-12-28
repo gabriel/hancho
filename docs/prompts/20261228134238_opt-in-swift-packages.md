@@ -64,3 +64,7 @@ Come up with the best of all worlds swift package manager and use it for Hancho 
 Profile the full Hancho build and figure out why Swift Depot is slower on signed builds and incremental rebuilds. Optimize the bottlenecks and rerun the benchmarks.
 
 Could we replace use of xcodebuild with faster package compliation caches etc.
+
+## Delegated monitoring after the build optimizations
+
+> Monitor the new PR #37 head on gabriel/hancho branch codex/hancho-swift-packages in /Users/local/projects/hancho-swift-packages after the signed-build optimizations. Verify head SHA, homepage, macOS, hosted launch and XCTest results, and screenshot artifact through completion. Diagnose and fix regressions from the change, commit and push any necessary fixes and monitor the new head again. Keep unrelated changes intact. Do not merge or publish. Do not launch apps or GUI tests locally. This prompt is logged in docs/prompts/20261228134238_opt-in-swift-packages.md.
