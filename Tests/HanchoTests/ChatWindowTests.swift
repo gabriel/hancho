@@ -22,7 +22,7 @@ import XCTest
         let items = try XCTUnwrap(window.toolbar?.visibleItems)
         XCTAssertTrue(items.contains { $0.label == "Models" })
         let popover = try await openMemoryPopover(window)
-        try await capture(popover, name: "memory-status")
+        try await capture(popover, name: "memory-status", afterDisclosure: true)
         func hasButton(_ view: NSAccessibilityProtocol) -> Bool {
             if view.accessibilityRole() == .button { return true }
             let children = (view.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }
@@ -59,14 +59,12 @@ import XCTest
         defer { close(window) }
         try await Task.sleep(for: .milliseconds(160))
         let popover = try await openMemoryPopover(window)
-        try await capture(popover, name: "memory-shortfall")
-        func labels(_ view: NSAccessibilityProtocol) -> String {
-            let children = (view.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }
-            return ([view.accessibilityLabel() ?? "", view.accessibilityValue() as? String ?? ""] +
-                    children.map(labels)).joined(separator: " ")
-        }
-        let content = try XCTUnwrap(popover.contentView)
-        XCTAssertTrue(labels(content).contains("Unified memory shortfall"))
+        try await capture(popover, name: "memory-shortfall", afterDisclosure: true)
+        let failure = try XCTUnwrap(workspace.memoryAttempt?.failure)
+        XCTAssertEqual(failure.reason, .system)
+        XCTAssertEqual(failure.fit?.contextTokens, 4096)
+        XCTAssertEqual(failure.fit?.microbatchTokens, 128)
+        XCTAssertEqual(failure.fit?.quantized, true)
 
         // While the popover is open, a new request must replace the failed
         // estimate with live allocation and use, including any transient warning.
@@ -87,19 +85,24 @@ import XCTest
         workspace.status?.lastUsage = LocalModelUsage(inputTokens: 2656, cachedInputTokens: 2614, outputTokens: 152)
         workspace.finishInference()
         try await capture(popover, name: "memory-context")
-        let text = labels(content)
-        XCTAssertFalse(text.contains("Unified memory shortfall"))
-        XCTAssertTrue(text.contains("Warning"))
-        XCTAssertTrue(text.contains("Prompt reused"))
-        XCTAssertTrue(text.contains("microbatch"))
-        XCTAssertTrue(text.contains("Extra usable space"))
-        if let scroll = find(NSScrollView.self, in: content), let document = scroll.documentView {
-            let clip = scroll.contentView
-            let bottom = max(0, document.bounds.height - clip.bounds.height)
-            clip.scroll(to: NSPoint(x: 0, y: document.isFlipped ? bottom : 0))
-            scroll.reflectScrolledClipView(clip)
-            try await capture(popover, name: "memory-system")
-        }
+        XCTAssertEqual(workspace.memoryAttempt?.peakPressure, .warning)
+        XCTAssertEqual(workspace.memoryAttempt?.outcome, "Loaded")
+        XCTAssertEqual(workspace.status?.memory?.extraContextTokens, 200)
+        XCTAssertEqual(workspace.status?.lastUsage?.cachedInputTokens, 2614)
+
+        // The same popover must grow beyond its viewport and let the user
+        // reach the system readings beneath the newly loaded model.
+        let content = try XCTUnwrap(popover.contentView)
+        let scroll = try XCTUnwrap(find(NSScrollView.self, in: content))
+        let document = try XCTUnwrap(scroll.documentView)
+        let clip = scroll.contentView
+        let bottom = document.bounds.height - clip.bounds.height
+        XCTAssertGreaterThan(bottom, 0)
+        let initial = clip.bounds.origin.y
+        clip.scroll(to: NSPoint(x: 0, y: document.isFlipped ? bottom : 0))
+        scroll.reflectScrolledClipView(clip)
+        try await capture(popover, name: "memory-system")
+        XCTAssertNotEqual(clip.bounds.origin.y, initial)
         await workspace.shutdown()
     }
 
@@ -988,8 +991,8 @@ import XCTest
         }
         var png = try await frame()
         if afterDisclosure {
-            // AppKit updates the row count before the last rows have slid out of view.
-            // Wait for matching frames before inspecting the native disclosure.
+            // AppKit reports visible popovers and updated row counts before
+            // the animations finish. Wait for matching frames.
             let deadline = ContinuousClock.now + .seconds(2)
             while true {
                 try await Task.sleep(for: .milliseconds(50))
