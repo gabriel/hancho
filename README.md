@@ -130,6 +130,25 @@ require a network connection. Replies cannot automatically load image attachment
 A link you click can open in your browser. Hancho has no model server, account
 setup, agent, tools or orchestration.
 
+## How Hancho runs a model
+
+The Swift app calls [Hancho’s Rust runtime](native/src/lib.rs) through a C
+interface. The runtime keeps one model loaded between messages and uses
+[fritz-gguf](https://github.com/gabriel/fritz/tree/7f275be3f0092318f252d4cd67e9e70d05000df9/native)
+to run inference in the app process.
+
+- **Inference.** Hancho links [llama.cpp b13559](https://github.com/ggml-org/llama.cpp/releases/tag/b13559)
+  (December 20, 2026) with CPU support and embedded Metal shaders for the GPU.
+- **Memory.** The runtime tries standard precision first. It can reduce the
+  physical batch from 512 to 128 tokens or use an 8-bit key/value (KV) cache
+  with Flash Attention to fit a longer conversation.
+- **Follow-ups.** When the next prompt starts with the same tokens, Hancho
+  reuses the cached work for both your messages and the model’s replies.
+  In [nine short follow-ups](docs/local-inference.md#follow-up-performance)
+  with Qwen4 35B-A3B IQ3_XXS on a 32 GiB M2 Pro, reply reuse cut median time
+  to first visible text from **448 ms to 327 ms** with standard precision
+  and thinking off.
+
 ## Build from source
 
 Use a Mac with macOS 15 or later, Metal, full Xcode with Swift 6.3 or later,
