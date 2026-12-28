@@ -99,7 +99,10 @@ takes precedence over a past test.
 The **Model Status** percentage in the toolbar includes free and cached memory
 plus app memory that macOS can compress or move to disk. Open it to see the
 breakdown. The model budget above is more conservative because it excludes
-pageable app memory.
+pageable app memory. If the selected model would otherwise fail to load,
+Hancho tries the smallest chat window once with some pageable memory.
+This can slow other apps while macOS reclaims space. The retry requires
+normal memory pressure and keeps the system and Metal reserves.
 
 For a loaded model, **Model Status** also shows weights, KV cache and state,
 and compute buffers. The total reflects buffer sizes at load time. Weights

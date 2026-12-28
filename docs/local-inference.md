@@ -145,6 +145,12 @@ counter did not increase. Existing swap was already in use.
   2,022-token prompt rose from 5.4 to 7.4 seconds. Use the smaller batch
   when necessary, then try 8-bit cache. At 32,768 tokens, Q8 saved another
   370 MiB in cache and state. If necessary, search smaller windows.
+- If no candidate fits, try the minimum window with a physical batch of
+  128 and 8-bit cache first. Under normal memory pressure, this retry may
+  count up to a quarter of installed RAM in additional pageable memory.
+  Total availability stays within the free, active and inactive pages shown
+  by Model Status. The 2 GiB host reserve and Metal limits still apply.
+  The catalog and the first pass continue to exclude pageable app memory.
 - For a long conversation, use the template’s actual token count plus the
   output allowance. Try one larger window, up to 262,144 tokens and the
   model’s own limit. Refuse a fit that would omit part of the prompt.
@@ -162,3 +168,16 @@ counter did not increase. Existing swap was already in use.
   visible. For an unanswered turn, restore the draft if the composer is
   still empty. [Activity Monitor’s Memory Pressure graph](https://support.apple.com/guide/activity-monitor/view-memory-usage-actmntr1004/mac)
   is a better guide than counting free pages alone.
+
+## Muse Glimmer 1.5 30B
+
+The [UD-IQ3_XXS build](https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/blob/3fd47b689ebdc2e160b537717cae869a85e1811a/Muse-Glimmer-1.5-30B-UD-IQ3_XXS.gguf)
+needs an estimated 12.45 GiB at 4,096 tokens with 8-bit cache and a physical
+batch of 128. This comes from llama.cpp’s allocation estimator using the
+GGUF metadata and tensor sizes. It includes compute buffers and excludes
+the 2 GiB host reserve.
+
+For example, a 32 GiB Mac can show 61% available with 11 GiB free or cached
+and 8.5 GiB of pageable app memory. The first pass leaves 9 GiB for the
+model. The retry counts up to 8 GiB more, allowing this build to load if
+Metal also has room and memory pressure stays normal.

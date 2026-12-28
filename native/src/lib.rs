@@ -5,7 +5,7 @@ use fritz_gguf::{
     catalog::{BUNDLED_VERSION, CHAT_MODELS, ChatCatalog, MAX_BYTES},
     chat::ChatWindow,
     hugging_face, literal_text,
-    native::{ContextOverflow, LocalMemoryWarning, Model, gguf_metadata},
+    native::{ContextFit, ContextOverflow, LocalMemoryWarning, Model, gguf_metadata},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -164,12 +164,28 @@ impl Session {
             };
             let window = expansion.unwrap_or_else(|| ChatWindow::initial(model_limit));
             ensure!(window.target <= model_limit, CONTEXT_ERROR);
-            // Let the fitter choose cache precision for both initial loads and resizes.
-            let model = window
-                .load(&path, &architecture, false, previous, |fraction| {
-                    emit(json!({"type":"loading","fraction":fraction}))
-                })
-                .await?;
+            let progress = |fraction: f32| emit(json!({"type":"loading","fraction":fraction}));
+            let model = match window
+                .load(&path, &architecture, false, previous, progress)
+                .await
+            {
+                // A fit warning arrives before weights are allocated. Retry once
+                // with bounded paging, preserving the entire prompt on expansion.
+                Err(error) if error.is::<LocalMemoryWarning>() => {
+                    Model::load_with_context_fit(
+                        &path,
+                        window.minimum,
+                        window.minimum,
+                        ContextFit::Pageable,
+                        Some(&architecture),
+                        false,
+                        false,
+                        progress,
+                    )
+                    .await?
+                }
+                result => result?,
+            };
             self.loaded = Some(Loaded {
                 path,
                 model,
@@ -390,7 +406,7 @@ pub unsafe extern "C" fn hancho_request(
     })();
     if let Err(error) = result {
         let message = if error.is::<LocalMemoryWarning>() {
-            "This model needs more memory than is available. Close other apps or choose a smaller model.".to_owned()
+            "The model and its minimum chat window exceed the current memory budget. Close other apps or choose a smaller model.".to_owned()
         } else {
             error.to_string()
         };
@@ -446,6 +462,7 @@ mod tests {
             "provider",
             "orchestration",
             "overcommit",
+            "pageable",
             "quantized",
         ] {
             let mut extra = chat.clone();
@@ -465,7 +482,7 @@ mod tests {
             "operation": "load", "directory": "/models", "model": "/models/chat.gguf"
         });
         serde_json::from_value::<Request>(load.clone()).unwrap();
-        for key in ["overcommit", "quantized"] {
+        for key in ["overcommit", "pageable", "quantized"] {
             let mut extra = load.clone();
             extra[key] = json!(true);
             assert!(serde_json::from_value::<Request>(extra).is_err());
