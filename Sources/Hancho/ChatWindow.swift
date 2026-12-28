@@ -64,6 +64,9 @@ struct ChatWindow: View {
                     .labelStyle(.iconOnly)
                     .help("Open Local Models")
             }
+            if #available(macOS 26, *) {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+            }
             ToolbarItem(placement: .primaryAction) {
                 ModelStatusButton(
                     models: workspace.status.map { [$0] } ?? [], chatModel: workspace.status,

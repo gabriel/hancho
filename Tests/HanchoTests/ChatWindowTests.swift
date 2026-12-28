@@ -177,13 +177,19 @@ import XCTest
         }
         window.appearance = NSAppearance(named: .aqua)
         window.styleMask.remove(.fullSizeContentView)
+        // Local Models owns a separate window and installs a searchable toolbar.
         let models = NSHostingController(rootView: LocalModelsView(workspace: workspace))
-        window.contentViewController = models
-        window.setContentSize(NSSize(width: 900, height: 620))
-        try await capture(window, name: "models-installed")
+        let modelsWindow = NSWindow(contentViewController: models)
+        modelsWindow.isReleasedWhenClosed = false
+        modelsWindow.appearance = window.appearance
+        modelsWindow.toolbarStyle = .unified
+        modelsWindow.setContentSize(NSSize(width: 900, height: 620))
+        modelsWindow.makeKeyAndOrderFront(nil)
+        defer { close(modelsWindow) }
+        try await capture(modelsWindow, name: "models-installed")
         XCTAssertLessThanOrEqual(models.view.fittingSize.width, 900)
-        // This host is reused between scenes. A toolbar installed by a
-        // previous host must not leak into a standalone sheet capture.
+        modelsWindow.orderOut(nil)
+        window.contentViewController = nil
         window.toolbar = nil
         window.title = ""
         let picker = LocalModelPicker(workspace: workspace, selection: model.id, showsRecents: true,
@@ -197,15 +203,6 @@ import XCTest
         window.contentViewController = dialog
         window.setContentSize(dialog.view.fittingSize)
         try await capture(window, name: "setup")
-        let fresh = try Workspace(database: root.appending(path: "onboarding.sqlite"),
-                                  modelsDirectory: root, runtime: NativeRuntime())
-        window.contentViewController = NSHostingController(rootView: ChatWindow(workspace: fresh))
-        window.setContentSize(NSSize(width: 960, height: 760))
-        try await capture(window, name: "onboarding")
-        fresh.editor?.choosingModel = true
-        window.setContentSize(NSSize(width: 540, height: 440))
-        try await capture(window, name: "project-model")
-        window.toolbar = nil
         let updater = AppUpdater()
         XCTAssertFalse(updater.isConfigured, "Local builds must stay off the production update feed")
         let settings = NSHostingController(rootView: HanchoSettings(updater: updater))
@@ -216,7 +213,29 @@ import XCTest
         window.setContentSize(NSSize(width: 440, height: 240))
         try await capture(window, name: "settings-dark")
         XCTAssertLessThanOrEqual(settings.view.fittingSize.width, 440)
-        await fresh.shutdown()
+        await workspace.shutdown()
+    }
+
+    func testFirstProjectBecomesTheChatWindowTitle() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let workspace = try Workspace(database: root.appending(path: "onboarding.sqlite"),
+                                      modelsDirectory: root, runtime: NativeRuntime())
+        removeFixture(root, afterClosing: workspace)
+        let window = chatWindow(workspace)
+        window.appearance = NSAppearance(named: .aqua)
+        window.setContentSize(NSSize(width: 960, height: 760))
+        window.makeKeyAndOrderFront(nil)
+        defer { close(window) }
+        try await capture(window, name: "onboarding")
+        let draft = try XCTUnwrap(workspace.editor)
+        draft.choosingModel = true
+        window.setContentSize(NSSize(width: 540, height: 440))
+        try await capture(window, name: "project-model")
+        workspace.saveProject(draft, model: nil)
+        try await capture(window, name: "first-project")
+        XCTAssertEqual(window.titleVisibility, .visible)
+        XCTAssertEqual(window.title, draft.name)
         await workspace.shutdown()
     }
 
