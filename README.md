@@ -37,6 +37,8 @@ always requires your action.
    You can also choose **Create Without Model** and set one up later.
 3. Select **Use Model**, create the project and send a message.
 
+In the model picker, type a search and press Return to select the first match.
+
 Open **Models → Local Models…** to compare downloads. [**For This Mac**](docs/local-model-discovery.md)
 starts with up to three compatible models from different families that passed
 three chat checks. Other models follow in the same list. Choose **Released**
@@ -52,7 +54,8 @@ GGUF from Hugging Face or use **Models → Open GGUF…** to open one in place.
 
 Expand a project folder in the sidebar to open a chat, or search by title
 across projects. Use **New Chat** (⌘N) in the current project or the compose
-button beside a folder to start one there.
+button beside a folder to start one there. A spinner marks the chat that’s
+generating a reply.
 
 Right-click a folder for **Project Settings** or a chat to rename, archive or
 delete it. Deleting the last active chat leaves the project empty. Choose
@@ -74,9 +77,14 @@ Mac’s installed RAM. It accounts for other apps and Metal and uses at most
 **Low memory** means even the weights could exhaust the budget. A warning
 takes precedence over a past test.
 
-Open **Model Status** in the toolbar to see free system memory and the loaded
-model’s weights, KV cache and state, and compute buffers. The total reflects
-buffer sizes at load time. Weights read on demand from disk appear separately.
+The **Model Status** percentage in the toolbar includes free and cached memory
+plus app memory that macOS can compress or move to disk. Open it to see the
+breakdown. The model budget above is more conservative because it excludes
+pageable app memory.
+
+For a loaded model, **Model Status** also shows weights, KV cache and state,
+and compute buffers. The total reflects buffer sizes at load time. Weights
+read on demand from disk appear separately.
 After a reply, check how much of the context window the last call used and how
 many prompt tokens it reused. Select the loaded model to see the cache mode,
 time to first visible text and output tokens per second. Both timings include
@@ -183,7 +191,7 @@ A sibling checkout is unnecessary.
 | `swift-settings-ui` | Native macOS Settings form and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/2cc602ad880f1914593830ec8f39e3781795361c/Sources).
+Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/f028308c272770d2b022e471afff1ce8dc94a672/Sources).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 
