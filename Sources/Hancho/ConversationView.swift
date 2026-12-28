@@ -14,6 +14,14 @@ struct ConversationView: View {
     private var isResponding: Bool { workspace.reply?.chat == chat.id }
 
     var body: some View {
+        if #available(macOS 26, *) {
+            conversation.scrollEdgeEffectStyle(.hard, for: .top)
+        } else {
+            conversation.toolbarBackgroundVisibility(.visible, for: .windowToolbar)
+        }
+    }
+
+    private var conversation: some View {
         ChatConversation(transcript: transcript, isResponding: isResponding) {
             ForEach(workspace.history.turns) { turn in
                 ExchangeView(turn: turn, reply: workspace.reply?.turn == turn.id ? workspace.reply : nil)

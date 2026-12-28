@@ -10,7 +10,7 @@ struct ChatWindow: View {
         Group {
             if let editor = workspace.editor, editor.project == nil {
                 ProjectEditor(workspace: workspace, draft: editor)
-                    .fritzWindowBackground()
+                    .navigationTitle("")
             } else {
                 NavigationSplitView {
                     ProjectSidebar(workspace: workspace)
@@ -20,11 +20,10 @@ struct ChatWindow: View {
                 }
                 .navigationSplitViewStyle(.balanced)
                 .frame(minWidth: ChatLayout.minimumWindowWidth, minHeight: 440)
-                // Leave the toolbar background automatic so macOS blurs the transcript beneath it.
-                .containerBackground(FritzWindowStyle.workspaceBackground, for: .window)
                 .sheet(item: $workspace.editor) { ProjectEditor(workspace: workspace, draft: $0) }
             }
         }
+        .containerBackground(FritzWindowStyle.workspaceBackground, for: .window)
         .sheet(item: $selectedStatus) { ModelStatusView(workspace: workspace, model: $0) }
         .sheet(item: $workspace.renamingChat) { RenameChat(workspace: workspace, chat: $0) }
         .alert("Delete Chat?", isPresented: Binding(
@@ -53,25 +52,16 @@ struct ChatWindow: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .navigationTitle(workspace.history.project?.name ?? "Hancho")
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button("New Chat", systemImage: "square.and.pencil", action: workspace.newChat)
                     .help("New Chat (⌘N)")
                     .disabled(workspace.history.project == nil)
             }
-            if let project = workspace.history.project {
-                ToolbarItem(placement: .principal) {
-                    Text(project.name)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: 240)
-                        .accessibilityAddTraits(.isHeader)
-                        .help(project.name)
-                }
-            }
             ToolbarItem(placement: .primaryAction) {
-                Button("Models", action: openLocalModels)
+                Button("Models", systemImage: "cpu", action: openLocalModels)
+                    .labelStyle(.iconOnly)
                     .help("Open Local Models")
             }
             ToolbarItem(placement: .primaryAction) {
