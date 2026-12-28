@@ -79,7 +79,7 @@ struct HanchoSettings: View {
             }
         }
         .font(.system(size: 14))
-        .frame(minWidth: 440, minHeight: 360)
+        .frame(minWidth: 440, idealWidth: 440, minHeight: 360)
         .fritzWindowBackground(resizable: true)
     }
 }
