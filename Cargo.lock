@@ -224,7 +224,7 @@ dependencies = [
 [[package]]
 name = "fritz-gguf"
 version = "0.1.1"
-source = "git+https://github.com/gabriel/fritz.git?rev=7f275be3f0092318f252d4cd67e9e70d05000df9#7f275be3f0092318f252d4cd67e9e70d05000df9"
+source = "git+https://github.com/gabriel/fritz.git?rev=09b03571628006209a408cb10a2927d8cbabfee5#09b03571628006209a408cb10a2927d8cbabfee5"
 dependencies = [
  "anyhow",
  "fs2",

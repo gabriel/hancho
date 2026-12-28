@@ -74,7 +74,7 @@ struct ChatWindow: View {
                         guard status.memory == nil else { return nil }
                         return workspace.models.first { $0.id == status.id }?.residentWeightBytes
                     },
-                    openLocalModels: openLocalModels, selectModel: { selectedStatus = $0 }
+                    selectModel: { selectedStatus = $0 }
                 )
             }
         }

@@ -6,6 +6,38 @@ import XCTest
 @testable import Hancho
 
 @MainActor final class ChatWindowTests: XCTestCase {
+    func testIdleMemoryPopoverLeavesModelsInTheToolbar() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let database = root.appending(path: "memory.sqlite")
+        let db = try ChatDatabase(url: database)
+        try db.createProject("Memory")
+        let workspace = try Workspace(database: database, modelStorage: .init(override: root), runtime: NativeRuntime())
+        removeFixture(root, afterClosing: workspace)
+        let window = chatWindow(workspace)
+        window.makeKeyAndOrderFront(nil)
+        defer { close(window) }
+        try await capture(window, name: "memory-toolbar")
+
+        let items = try XCTUnwrap(window.toolbar?.visibleItems)
+        XCTAssertTrue(items.contains { $0.label == "Models" })
+        let status = try XCTUnwrap(items.last?.view)
+        try click(status.convert(NSPoint(x: status.bounds.midX, y: status.bounds.midY), to: nil), in: window)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while window.childWindows?.contains(where: \.isVisible) != true, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let popover = try XCTUnwrap(window.childWindows?.first(where: \.isVisible))
+        try await capture(popover, name: "memory-status")
+        func hasButton(_ view: NSAccessibilityProtocol) -> Bool {
+            if view.accessibilityRole() == .button { return true }
+            let children = (view.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }
+            return children.contains { hasButton($0) }
+        }
+        XCTAssertFalse(hasButton(try XCTUnwrap(popover.contentView)))
+        await workspace.shutdown()
+    }
+
     func testCreatingAndDeletingChatsUpdatesSidebarRows() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -484,6 +516,15 @@ import XCTest
         XCTAssertGreaterThanOrEqual(versionCount, 2)
         XCTAssertEqual(list.level(forItem: group), 0)
         XCTAssertEqual(list.level(forRow: first), 2)
+        XCTAssertFalse(list.usesAlternatingRowBackgroundColors)
+        // AppKit section headers insert extra space around a family. These
+        // three levels should be contiguous, with evenly stepped disclosures.
+        for row in [heading, versionRow] {
+            let gap = list.rect(ofRow: row + 1).minY - list.rect(ofRow: row).maxY
+            XCTAssertLessThanOrEqual(gap, list.intercellSpacing.height + 1)
+            let indent = list.frameOfOutlineCell(atRow: row + 1).midX - list.frameOfOutlineCell(atRow: row).midX
+            XCTAssertEqual(indent, list.indentationPerLevel, accuracy: 1)
+        }
         let builds = try (0..<list.numberOfChildren(ofItem: branch)).map {
             try modelName(at: versionRow + 1 + $0, in: list)
         }
@@ -516,11 +557,12 @@ import XCTest
         let collapsed = try XCTUnwrap(defaults.data(forKey: key))
         XCTAssertEqual(try JSONDecoder().decode([String].self, from: collapsed), ["qwen"])
 
-        // The Show Only control is at the trailing edge of the family header.
+        // The family filter icon has a 26-point target at the trailing edge.
         let cell = try XCTUnwrap(list.view(atColumn: 0, row: heading, makeIfNecessary: true))
-        try click(cell.convert(NSPoint(x: cell.bounds.maxX - 32, y: cell.bounds.midY), to: nil), in: window)
+        try click(cell.convert(NSPoint(x: cell.bounds.maxX - 13, y: cell.bounds.midY), to: nil), in: window)
         try await capture(window, name: "families-only-qwen")
         XCTAssertEqual(list.numberOfRows, qwen.count)
+        XCTAssertTrue(list.usesAlternatingRowBackgroundColors)
         let visible = try (0..<list.numberOfRows).map { try modelName(at: $0, in: list) }
         XCTAssertEqual(Set(visible), names)
         let iq3 = try XCTUnwrap(qwen.first { $0.id == "qwen4-35b-a3b-iq3_xxs" })
