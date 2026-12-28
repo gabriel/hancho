@@ -101,8 +101,8 @@ plus app memory that macOS can compress or move to disk. Open it to see the
 breakdown. The model budget above is more conservative because it excludes
 pageable app memory. If the selected model would otherwise fail to load,
 Hancho tries the smallest chat window once with some pageable memory.
-This can slow other apps while macOS reclaims space. The retry requires
-normal memory pressure and keeps the system and Metal reserves.
+This can slow other apps while macOS reclaims space. A memory pressure
+warning allows chat to continue. Both system and Metal reserves still apply.
 
 For a loaded model, **Model Status** also shows weights, KV cache and state,
 and compute buffers. The total reflects buffer sizes at load time. Weights
@@ -123,7 +123,7 @@ window, working batch and KV cache precision, including 8-bit when needed.
 when a model is loaded.
 
 If even the minimum window cannot fit, shorten the message, close other apps
-or choose a smaller model. If macOS signals memory pressure, Hancho stops
+or choose a smaller model. If macOS signals critical memory pressure, Hancho stops
 inference and unloads the model. An unanswered prompt returns to the composer
 unless you’ve already started a new draft. See [local inference measurements](docs/local-inference.md)
 for the memory budgets and Qwen4 results.

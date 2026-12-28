@@ -438,8 +438,8 @@ import XCTest
         }
     }
 
-    func testActiveOrUnknownPressureBlocksManualLoadAndChatBeforeStarting() async throws {
-        let levels: [DispatchSource.MemoryPressureEvent?] = [.warning, .critical, nil]
+    func testCriticalOrUnknownPressureBlocksManualLoadAndChatBeforeStarting() async throws {
+        let levels: [DispatchSource.MemoryPressureEvent?] = [.critical, .init(rawValue: 0), nil]
         for level in levels {
             let root = try directory()
             let model = root.appending(path: "paused.gguf")
@@ -465,7 +465,27 @@ import XCTest
         }
     }
 
-    func testPressureReleasesIdleAndActiveModelsWithoutLosingDrafts() async throws {
+    func testWarningAllowsManualLoadAndWarmChat() async throws {
+        let root = try directory()
+        let model = root.appending(path: "warning.gguf")
+        try TinyModel.write(to: model)
+        let workspace = try open(root, pressure: .warning)
+        try firstProject(workspace)
+        let chat = try XCTUnwrap(workspace.history.chat)
+        workspace.openFile(model, for: workspace.modelTarget)
+        try await waitForOperation(workspace)
+        workspace.toggle(model.path)
+        try await waitForOperation(workspace)
+        XCTAssertNotNil(workspace.status?.memory)
+        workspace.editDraft("Hello", chat: chat.id)
+        workspace.send()
+        try await waitForOperation(workspace)
+        XCTAssertEqual(workspace.history.turns.map(\.response), ["OK"])
+        XCTAssertNil(workspace.currentError)
+        await workspace.shutdown()
+    }
+
+    func testCriticalPressureReleasesIdleAndActiveModelsWithoutLosingDrafts() async throws {
         let root = try directory()
         let model = root.appending(path: "pressure.gguf")
         try TinyModel.write(to: model)

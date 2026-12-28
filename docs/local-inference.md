@@ -146,7 +146,7 @@ counter did not increase. Existing swap was already in use.
   when necessary, then try 8-bit cache. At 32,768 tokens, Q8 saved another
   370 MiB in cache and state. If necessary, search smaller windows.
 - If no candidate fits, try the minimum window with a physical batch of
-  128 and 8-bit cache first. Under normal memory pressure, this retry may
+  128 and 8-bit cache first. At normal or warning pressure, the retry may
   count up to a quarter of installed RAM in additional pageable memory.
   Total availability stays within the free, active and inactive pages shown
   by Model Status. The 2 GiB host reserve and Metal limits still apply.
@@ -163,7 +163,9 @@ counter did not increase. Existing swap was already in use.
   its replacement. Unmap the temporary pages immediately after restoration.
   If transfer is unavailable, release the model and fit a fresh window
   for the full history. No partial reply is replayed.
-- Check pressure before starting. On a macOS [warning or critical event](https://developer.apple.com/documentation/dispatch/dispatchsource/memorypressureevent),
+- Check pressure before starting. An unreadable or unknown level blocks
+  the request. A warning allows loading and generation to continue.
+  On a macOS [critical event](https://developer.apple.com/documentation/dispatch/dispatchsource/memorypressureevent),
   cancel active work and release the model. A stopped answer remains
   visible. For an unanswered turn, restore the draft if the composer is
   still empty. [Activity Monitor’s Memory Pressure graph](https://support.apple.com/guide/activity-monitor/view-memory-usage-actmntr1004/mac)
@@ -180,4 +182,19 @@ the 2 GiB host reserve.
 For example, a 32 GiB Mac can show 61% available with 11 GiB free or cached
 and 8.5 GiB of pageable app memory. The first pass leaves 9 GiB for the
 model. The retry counts up to 8 GiB more, allowing this build to load if
-Metal also has room and memory pressure stays normal.
+Metal also has room and pressure stays below critical.
+
+### Two live turns on a 24 GiB M4 Pro
+
+Using the full checksum-verified file and Low reasoning, Hancho’s native
+chat runtime loaded a 4,096-token window with 8-bit cache in 3.61 seconds.
+It reported 12.44 GiB of buffers. The first prompt asked for 17 plus 25
+and got “42” in 5.50 seconds. Asked to double that answer, the model
+replied “The double is 84.” in 5.42 seconds, reusing 164 input tokens.
+
+Pressure rose from normal to warning at the start of generation and stayed
+there through both replies. System swap usage grew by about 0.5 GiB during
+that run. In separate attempts with less memory available, the ordinary
+fit declined the load and a fixed-window diagnostic reached critical
+pressure and was cancelled. The successful run used the bounded retry.
+These timings are a single example with the model already in the file cache.
