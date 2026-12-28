@@ -30,7 +30,6 @@
 		DC4E50A4E100A64BEC168672 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0E355C618374C31B228C7F5A /* Metal.framework */; };
 		E162B33C8A3ED5195C4DE93F /* TinyModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43BFBADF9E1ED6FF043C182B /* TinyModel.swift */; };
 		E577972C9FA28E126B781324 /* Workspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10878AE3A981A461497432C8 /* Workspace.swift */; };
-		F151BC0FD915049076691FE8 /* PreviousChats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CF42AE9B7F0D6C7C89D1232 /* PreviousChats.swift */; };
 		F2B7569CBBE8A6D496DAC491 /* Hancho.icns in Resources */ = {isa = PBXBuildFile; fileRef = 3B57FB572A48BB750D55928B /* Hancho.icns */; };
 		F72361BB3C22791A1C3F9DBB /* FritzUpdates in Frameworks */ = {isa = PBXBuildFile; productRef = C10C853AC4518AAB8C44906A /* FritzUpdates */; };
 		FCE4E5C7825DA26036B041DA /* ConversationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E9F97CCC1A54220D75CD0F4 /* ConversationView.swift */; };
@@ -61,7 +60,6 @@
 		3BDD4F2DC025D51CBDED89D1 /* UpdatePreferencesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdatePreferencesTests.swift; sourceTree = "<group>"; };
 		43BFBADF9E1ED6FF043C182B /* TinyModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TinyModel.swift; sourceTree = "<group>"; };
 		4B29D10EA0D07E3215A4C3C2 /* WorkspaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceTests.swift; sourceTree = "<group>"; };
-		4CF42AE9B7F0D6C7C89D1232 /* PreviousChats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviousChats.swift; sourceTree = "<group>"; };
 		63FCBF3E319E88FBA922B34F /* WorkspaceModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceModels.swift; sourceTree = "<group>"; };
 		73A62CB0C023CFB1E48118AD /* HanchoSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HanchoSettings.swift; sourceTree = "<group>"; };
 		899FA8A2EEE57A819E700A2F /* HanchoTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HanchoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -164,7 +162,6 @@
 				C7F3E38BF20FBFE09F4CC669 /* ModelEvent.swift */,
 				327EAA519A0AB37AFCC8E620 /* ModelPicker.swift */,
 				08C54BC6476260E32AF360A3 /* NativeRuntime.swift */,
-				4CF42AE9B7F0D6C7C89D1232 /* PreviousChats.swift */,
 				10878AE3A981A461497432C8 /* Workspace.swift */,
 				63FCBF3E319E88FBA922B34F /* WorkspaceModels.swift */,
 			);
@@ -321,7 +318,6 @@
 				C8E2BA920E868F6A41FB34E3 /* ModelEvent.swift in Sources */,
 				1D8630E8F495C69E5F917870 /* ModelPicker.swift in Sources */,
 				D98C368AA756AC2ADA22E9AA /* NativeRuntime.swift in Sources */,
-				F151BC0FD915049076691FE8 /* PreviousChats.swift in Sources */,
 				E577972C9FA28E126B781324 /* Workspace.swift in Sources */,
 				2FCC2B1068F7BD837D671631 /* WorkspaceModels.swift in Sources */,
 			);

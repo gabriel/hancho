@@ -99,13 +99,10 @@ struct HanchoApp: App {
             let storage = ModelStorage(override: environment["HANCHO_MODELS_DIR"].map { URL(filePath: $0) })
             let dataID = Bundle.main.object(forInfoDictionaryKey: "HanchoDataIdentifier") as? String
                 ?? Bundle.main.bundleIdentifier ?? "dev.fritz.Hancho"
-            let database: URL
-            if let directory = environment["HANCHO_DATA_DIR"] {
-                database = URL(filePath: directory).appending(path: "\(dataID).sqlite")
-            } else {
-                database = try PreviousChats.database(in: .applicationSupportDirectory, bundleID: dataID)
-            }
-            let catalog = database.deletingLastPathComponent().appending(path: "\(dataID)-model-catalog-v1.signed")
+            let directory = environment["HANCHO_DATA_DIR"].map { URL(filePath: $0) }
+                ?? URL.applicationSupportDirectory.appending(path: "Hancho")
+            let database = directory.appending(path: "\(dataID)-chat.sqlite")
+            let catalog = directory.appending(path: "\(dataID)-model-catalog-v1.signed")
             return try Workspace(database: database, modelStorage: storage, runtime: NativeRuntime(catalogURL: catalog))
         }
         super.init()

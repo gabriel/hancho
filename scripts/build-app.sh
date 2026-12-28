@@ -61,7 +61,7 @@ case "${1:-}" in
         echo "Use mise test for the Mac mini or mise test-local for a local run." >&2
         exit 1
       }
-      "$tool" debug-app smoke --ready-file '{data_id}.sqlite'
+      "$tool" debug-app smoke --ready-file '{data_id}-chat.sqlite'
     fi
     if [[ "$1" == --build-tests ]]; then
       python3 -B scripts/libraries.py

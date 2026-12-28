@@ -72,7 +72,7 @@ Existing files stay where they are. Choose **Reset** to return to `~/Models`.
 
 **New Chat** (⌘N) archives the conversation and its draft. The fresh chat
 keeps your model and reasoning level. Empty, untitled chats are skipped.
-While a response is running, let it finish or stop it with ⌘. before
+While a response is running, let it finish or stop it with Command–Period before
 starting or restoring a chat. The **Chat** menu lets you rename or
 permanently delete the current chat.
 
@@ -83,10 +83,6 @@ removes archived chats after **30 days** by default. Enter a different
 number of days and choose **Apply** to change this. The clock starts when
 the chat enters the archive. Cleanup runs on launch, when Hancho becomes
 active, when you open the archive and hourly while running.
-
-When upgrading from projects, Hancho keeps the open chat and archives
-the others. Earlier versions didn’t track archive dates, so all chats in
-the archive get a full retention period starting at upgrade.
 
 Use **Archived Models** in the Local Models toolbar or on the [catalog page](https://hancho.app/catalog)
 to find older versions. Installed models stay in the main list and chat picker
@@ -211,9 +207,9 @@ Debug builds use a database per checkout. Set `HANCHO_MODELS_DIR` and
 `HANCHO_DATA_DIR` before `mise dev-open` to use isolated directories. The model folder
 override takes precedence over Settings for that session.
 
-On first launch, Hancho takes a consistent snapshot of the previous app’s database.
-The original remains untouched. A debug build only imports a single unambiguous
-debug profile into the first checkout. A custom data directory skips the import.
+This version starts with a fresh `-chat.sqlite` database. Older databases
+stay on disk. Downloaded model files stay in their existing folder.
+Reopen any separately imported GGUF you want to use.
 
 ## Development
 

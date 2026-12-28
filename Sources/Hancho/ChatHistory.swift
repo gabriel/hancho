@@ -56,65 +56,37 @@ struct ChatDatabase {
 
     init(url: URL) throws {
         db = try StateDatabase(url: url, migrations: ["""
-            CREATE TABLE projects (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-                selected INTEGER NOT NULL DEFAULT 0, current_chat INTEGER, model TEXT
-            );
             CREATE TABLE chats (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, project INTEGER NOT NULL REFERENCES projects ON DELETE CASCADE,
-                title TEXT, draft TEXT NOT NULL DEFAULT '', model TEXT
+                id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, draft TEXT NOT NULL DEFAULT '',
+                model TEXT, effort TEXT, archived_at INTEGER
             );
-            CREATE INDEX project_chats ON chats(project, id);
+            CREATE UNIQUE INDEX active_chat ON chats((1)) WHERE archived_at IS NULL;
+            CREATE INDEX archive_dates ON chats(archived_at);
+            INSERT INTO chats DEFAULT VALUES;
+            CREATE TABLE chat_settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                retention_days INTEGER NOT NULL CHECK (retention_days BETWEEN 1 AND 3650)
+            );
+            INSERT INTO chat_settings VALUES (1, 30);
             CREATE TABLE turns (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,
                 prompt TEXT NOT NULL, response TEXT NOT NULL DEFAULT '', outcome TEXT NOT NULL DEFAULT 'interrupted',
                 error TEXT
             );
             CREATE INDEX chat_turns ON turns(chat, id);
-            """, """
-            ALTER TABLE chats ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
-            ALTER TABLE chats ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
-            ALTER TABLE chats ADD COLUMN effort TEXT;
-            UPDATE chats SET updated_at = unixepoch();
-            CREATE TRIGGER chat_updated AFTER UPDATE OF title, draft, model, effort ON chats
-                BEGIN UPDATE chats SET updated_at = unixepoch() WHERE id = NEW.id; END;
             CREATE TABLE local_files (
                 path TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL,
                 context INTEGER NOT NULL, repository TEXT
             );
             CREATE TABLE model_settings (
-                id TEXT PRIMARY KEY NOT NULL, quantized INTEGER NOT NULL DEFAULT 0,
+                id TEXT PRIMARY KEY NOT NULL,
                 standard_fit INTEGER, quantized_fit INTEGER, last_used INTEGER
             );
-            """, """
-            -- Keep legacy project names and foreign keys intact. The project is
-            -- now only a storage parent. The app always has one active chat.
-            INSERT INTO projects(name, selected) SELECT 'Hancho', 1 WHERE NOT EXISTS (SELECT 1 FROM projects);
-            ALTER TABLE chats ADD COLUMN archived_at INTEGER;
-            -- Older versions recorded edits but not archive dates. Start the
-            -- retention period at upgrade, even for previously archived chats.
-            UPDATE chats SET archived_at = unixepoch()
-            WHERE archived = 1 OR id IS NOT (
-                SELECT current_chat FROM projects ORDER BY selected DESC, id LIMIT 1
-            );
-            ALTER TABLE chats DROP COLUMN archived;
-            INSERT INTO chats(project, model, draft, updated_at)
-                SELECT id, model, '', unixepoch() FROM projects
-                WHERE NOT EXISTS (SELECT 1 FROM chats WHERE archived_at IS NULL)
-                ORDER BY selected DESC, id LIMIT 1;
-            CREATE UNIQUE INDEX active_chat ON chats((1)) WHERE archived_at IS NULL;
-            CREATE INDEX archive_dates ON chats(archived_at);
-            CREATE TABLE chat_settings (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
-                retention_days INTEGER NOT NULL CHECK (retention_days BETWEEN 1 AND 3650)
-            );
-            INSERT INTO chat_settings VALUES (1, 30);
             """], schema: [
-                "projects": ["id", "name", "selected", "current_chat", "model"],
-                "chats": ["id", "project", "title", "draft", "model", "archived_at", "updated_at", "effort"],
+                "chats": ["id", "title", "draft", "model", "effort", "archived_at"],
                 "chat_settings": ["id", "retention_days"],
                 "local_files": ["path", "name", "size", "context", "repository"],
-                "model_settings": ["id", "quantized", "standard_fit", "quantized_fit", "last_used"],
+                "model_settings": ["id", "standard_fit", "quantized_fit", "last_used"],
                 "turns": ["id", "chat", "prompt", "response", "outcome", "error"],
             ])
     }
@@ -130,7 +102,7 @@ struct ChatDatabase {
                         effort: row["effort"]?.string.flatMap(ChatReasoningEffort.init(rawValue:)))
         let archived = try db.query("""
             SELECT id, title, CASE WHEN title IS NULL THEN substr(draft, 1, 70) END AS preview, model, archived_at
-            FROM chats WHERE archived_at IS NOT NULL ORDER BY archived_at DESC, updated_at DESC, id DESC
+            FROM chats WHERE archived_at IS NOT NULL ORDER BY archived_at DESC, id DESC
             """).map { row in
                 ArchivedChat(id: try row.id(), title: row["title"]?.string ?? Self.preview(row["preview"]?.string ?? ""),
                              model: row["model"]?.string,
@@ -166,7 +138,7 @@ struct ChatDatabase {
             let timestamp = SQLValue.integer(Int64(now.timeIntervalSince1970))
             guard let old = try db.query("""
                 UPDATE chats SET archived_at = ? WHERE id = ? AND archived_at IS NULL
-                RETURNING project, model, effort
+                RETURNING model, effort
                 """, [timestamp, .integer(current)]).first else {
                 throw StateDatabaseError("The current chat changed.")
             }
@@ -177,8 +149,8 @@ struct ChatDatabase {
                     throw StateDatabaseError("This chat is no longer in the archive.")
                 }
             } else {
-                try db.execute("INSERT INTO chats(project, model, effort, draft, updated_at) VALUES (?, ?, ?, '', ?)",
-                               [.integer(try old.id("project")), old["model"] ?? .null, old["effort"] ?? .null, timestamp])
+                try db.execute("INSERT INTO chats(model, effort) VALUES (?, ?)",
+                               [old["model"] ?? .null, old["effort"] ?? .null])
             }
             if delete {
                 try deleteArchivedChat(current)
@@ -255,8 +227,7 @@ struct ChatDatabase {
         }
     }
 
-    // The legacy quantized flag is intentionally ignored. A previous load
-    // describes what fit then and must never force the next cache mode.
+    // Past measurements inform the catalog. Each load chooses its own cache mode.
     func contextFits() throws -> [String: ModelContextFits] {
         var result: [String: ModelContextFits] = [:]
         for row in try db.query("SELECT id, standard_fit, quantized_fit FROM model_settings") {

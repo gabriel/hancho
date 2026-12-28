@@ -22,3 +22,11 @@ Monitor the Hancho PR for branch codex/single-chat-archive through completion on
 ## Delegated merge and continued monitoring
 
 Please merge origin/main now, keep both the single-chat and compact-name coverage as you described, append this message to the existing prompt log, commit and push, and monitor the updated PR. I will wait to edit tracked files until you push.
+
+## Follow-up
+
+FYI, remove code for projects and project chats.. don't worry about migrating old state or losing data... just remove it and clean up code.
+
+## Delegated checks after cleanup
+
+Please monitor the new head of #39 after the project database and old-state import were removed. Keep those removals. As before, coordinate before editing, fix any failures and report the checked SHA and Mac mini run.
