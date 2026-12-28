@@ -170,11 +170,12 @@ impl Session {
                 .await
             {
                 // A fit warning arrives before weights are allocated. Retry once
-                // with bounded paging, preserving the entire prompt on expansion.
+                // with bounded paging. Pass the original ceiling so a follow-up
+                // can use the rest of the minimum window's allocated block.
                 Err(error) if error.is::<LocalMemoryWarning>() => {
                     Model::load_with_context_fit(
                         &path,
-                        window.minimum,
+                        window.target,
                         window.minimum,
                         ContextFit::Pageable,
                         Some(&architecture),

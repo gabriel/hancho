@@ -170,6 +170,23 @@ last turn in the second 32K run reused 3,270 of 3,298 input tokens. The
 Muse probes used Low effort. INT4 is available through **Open GGUF**
 as a local file, where catalog-specific effort settings are unavailable.
 
+### Check the app's load and send paths
+
+I also ran Hancho's Swift workspace and native runtime headlessly with
+isolated chat databases. The installed IQ3 model at Low took 13.86 seconds
+to load. The first two answers took 4.58 and 5.39 seconds. In another
+process, sending directly returned “42” in 7.73 seconds including the load.
+Both runs continued under warning pressure. They started with 10.17 and
+12.72 GiB free or cached. System swap grew by 1.12 and 0.15 GiB respectively.
+
+With a [smaller 10 GiB Muse file][iq2] opened through **Open GGUF**, a
+busy Mac reached critical pressure at 3.96 GiB available and 7.53 GiB
+compressed. The test watchdog stopped that run. When the other workload
+was idle, the same file gave two correct replies, starting with slightly
+less free or cached memory (7.38 versus 7.91 GiB) but much less compressed
+memory (1.72 versus 5.03 GiB). Even a count of reclaimable pages cannot
+replace monitoring pressure while the model runs.
+
 ### Other configurations
 
 - With residency sets disabled for one diagnostic process, the GPU still
@@ -183,6 +200,7 @@ as a local file, where catalog-specific effort settings are unavailable.
   experimental split is outside the shipped retry policy.
 
 [iq]: https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/blob/3fd47b689ebdc2e160b537717cae869a85e1811a/Muse-Glimmer-1.5-30B-UD-IQ3_XXS.gguf
+[iq2]: https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/blob/3fd47b689ebdc2e160b537717cae869a85e1811a/Muse-Glimmer-1.5-30B-UD-IQ2_XXS.gguf
 [mi]: https://huggingface.co/bartowski/mistralai_Mistral-Small-3.2-24B-Instruct-2506-GGUF/blob/b3592d09be469bedab6be51f577824b3b6b76ba1/mistralai_Mistral-Small-3.2-24B-Instruct-2506-Q4_K_M.gguf
 [int]: https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF/blob/916bf4e6737f6e99751310a7d4c569f21da516aa/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
 [qw]: https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF/blob/beca70cfdea28322e3ed11e224848936fb0ccfc6/Qwen4-35B-A3B-IQ3_XXS.gguf

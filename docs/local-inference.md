@@ -158,6 +158,11 @@ counter did not increase. Existing swap was already in use.
 - For a long conversation, use the template’s actual token count plus the
   output allowance. Try one larger window, up to 262,144 tokens and the
   model’s own limit. Refuse a fit that would omit part of the prompt.
+  On a minimum-window retry, use the capacity llama.cpp reports up to
+  that target. The backend [rounds up to 256-token blocks](https://github.com/ggml-org/llama.cpp/blob/6a72ead8115d17ffe8d37bd32d49cd1135548f96/src/llama-context.cpp#L446-L461).
+  For example, a Muse inventory prompt needed 4,664 tokens including
+  reply space. Its follow-up needed 4,704. Both fit in the same
+  4,864-token allocation, so Hancho can reuse the prompt.
 - When the live tokens match the new prompt and the file is unchanged,
   keep the same weights and cache precision if a state transfer fits.
   Include the previous allocation, the new context and the temporary
