@@ -96,8 +96,11 @@ import XCTest
         let chat = try XCTUnwrap(db.history().chat)
         try db.begin("What should I take on a short hike?", chat: chat.id)
         let turn = try XCTUnwrap(db.history().turns.first)
-        try db.finish(turn.id, response: "Pack **water**, a snack, a map and an extra layer. Check the forecast before leaving.",
-                      outcome: .complete, error: nil)
+        try db.finish(turn.id, response: """
+            ## What to pack for a short hike
+
+            Pack **water**, a snack, a map and an extra layer. Check the forecast before leaving.
+            """, outcome: .complete, error: nil)
         try db.begin("Any ideas for an easy trail lunch?", chat: chat.id)
         let followup = try XCTUnwrap(db.history().turns.last)
         try db.finish(followup.id, response: """
@@ -108,7 +111,11 @@ import XCTest
             - Roll it up and pack an apple on the side.
             """, outcome: .complete, error: nil)
         try db.selectProject(firstProject.id)
-        let workspace = try Workspace(database: url, modelStorage: .init(override: root), runtime: NativeRuntime())
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let workspace = try Workspace(database: url, modelStorage: .init(defaults: defaults, defaultDirectory: root),
+                                      runtime: NativeRuntime())
         let window = chatWindow(workspace)
         let host = try XCTUnwrap(window.contentView)
         window.appearance = NSAppearance(named: .aqua)
@@ -131,11 +138,14 @@ import XCTest
         window.setContentSize(NSSize(width: 900, height: 620))
         split.setPosition(248, ofDividerAt: 0)
         try await capture(window, name: "conversation")
+        XCTAssertEqual(window.title, "Weekend plans")
+        XCTAssertTrue(try XCTUnwrap(window.toolbar).items.contains { $0.label == "Models" })
 
         // Both projects stay expanded. A child in another folder can be opened directly.
         XCTAssertGreaterThan(list.selectedRow, firstChatRow)
         list.selectRowIndexes(IndexSet(integer: firstChatRow), byExtendingSelection: false)
         try await capture(window, name: "other-project")
+        XCTAssertEqual(window.title, firstProject.name)
         XCTAssertEqual(workspace.history.project?.id, firstProject.id)
         XCTAssertEqual(workspace.history.chat?.id, firstProject.currentChat)
         workspace.selectChat(chat.id)
@@ -147,8 +157,8 @@ import XCTest
         workspace.selectModel(model.id)
         window.appearance = NSAppearance(named: .darkAqua)
         split.setPosition(316, ofDividerAt: 0)
-        for width: CGFloat in [940, 560] {
-            window.setContentSize(NSSize(width: width, height: width == 560 ? 440 : 700))
+        for width: CGFloat in [940, 900, 560] {
+            window.setContentSize(NSSize(width: width, height: width == 940 ? 700 : 440))
             try await capture(window, name: "chat-\(Int(width))")
             let left = sidebar.convert(sidebar.bounds, to: host)
             let right = detail.convert(detail.bounds, to: host)
@@ -161,23 +171,30 @@ import XCTest
             XCTAssertGreaterThanOrEqual(left.minX, 0)
             XCTAssertLessThanOrEqual(right.maxX, width)
             XCTAssertGreaterThanOrEqual(min(width, right.maxX) - max(left.maxX, right.minX), 320)
-            if width == 560 {
-                // Put the first message behind the project title to check toolbar contrast.
+            if width != 940 {
+                // Scroll a Markdown heading under the title at normal and minimum widths.
                 let clip = transcript.contentView
-                clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + 80))
+                clip.scroll(to: NSPoint(x: clip.bounds.minX, y: 80))
                 transcript.reflectScrolledClipView(clip)
-                try await capture(window, name: "chat-scrolled")
+                try await capture(window, name: width == 560 ? "chat-scrolled" : "chat-scrolled-wide")
             }
         }
         window.appearance = NSAppearance(named: .aqua)
         window.styleMask.remove(.fullSizeContentView)
+        // Local Models owns a separate window and installs a searchable toolbar.
         let models = NSHostingController(rootView: LocalModelsView(workspace: workspace))
-        window.contentViewController = models
-        window.setContentSize(NSSize(width: 900, height: 620))
-        try await capture(window, name: "models-installed")
+        let modelsWindow = NSWindow(contentViewController: models)
+        modelsWindow.isReleasedWhenClosed = false
+        modelsWindow.title = "Local Models"
+        modelsWindow.appearance = window.appearance
+        modelsWindow.toolbarStyle = .unified
+        modelsWindow.setContentSize(NSSize(width: 900, height: 620))
+        modelsWindow.makeKeyAndOrderFront(nil)
+        defer { close(modelsWindow) }
+        try await capture(modelsWindow, name: "models-installed")
         XCTAssertLessThanOrEqual(models.view.fittingSize.width, 900)
-        // This host is reused between scenes. A toolbar installed by a
-        // previous host must not leak into a standalone sheet capture.
+        modelsWindow.orderOut(nil)
+        window.contentViewController = nil
         window.toolbar = nil
         window.title = ""
         let picker = LocalModelPicker(workspace: workspace, selection: model.id, showsRecents: true,
@@ -191,32 +208,42 @@ import XCTest
         window.contentViewController = dialog
         window.setContentSize(dialog.view.fittingSize)
         try await capture(window, name: "setup")
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let fresh = try Workspace(database: root.appending(path: "onboarding.sqlite"),
-                                  modelStorage: .init(defaults: defaults, defaultDirectory: root), runtime: NativeRuntime())
-        window.contentViewController = NSHostingController(rootView: ChatWindow(workspace: fresh))
-        window.setContentSize(NSSize(width: 960, height: 760))
-        try await capture(window, name: "onboarding")
-        fresh.editor?.choosingModel = true
-        window.setContentSize(NSSize(width: 540, height: 440))
-        try await capture(window, name: "project-model")
-        window.toolbar = nil
         let updater = AppUpdater()
         XCTAssertFalse(updater.isConfigured, "Local builds must stay off the production update feed")
-        let settings = NSHostingController(rootView: HanchoSettings(updater: updater, workspace: fresh))
+        let settings = NSHostingController(rootView: HanchoSettings(updater: updater, workspace: workspace))
         window.contentViewController = settings
         window.setContentSize(NSSize(width: 500, height: 380))
         try await capture(window, name: "settings-light")
         window.appearance = NSAppearance(named: .darkAqua)
         let custom = root.appending(path: "Local Models")
         try FileManager.default.createDirectory(at: custom, withIntermediateDirectories: true)
-        try fresh.setModelsDirectory(custom)
+        try workspace.setModelsDirectory(custom)
         window.setContentSize(NSSize(width: 440, height: 360))
         try await capture(window, name: "settings-dark")
         XCTAssertLessThanOrEqual(settings.view.fittingSize.width, 440)
-        await fresh.shutdown()
+        await workspace.shutdown()
+    }
+
+    func testFirstProjectBecomesTheChatWindowTitle() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let workspace = try Workspace(database: root.appending(path: "onboarding.sqlite"),
+                                      modelStorage: .init(override: root), runtime: NativeRuntime())
+        removeFixture(root, afterClosing: workspace)
+        let window = chatWindow(workspace)
+        window.appearance = NSAppearance(named: .aqua)
+        window.setContentSize(NSSize(width: 960, height: 760))
+        window.makeKeyAndOrderFront(nil)
+        defer { close(window) }
+        try await capture(window, name: "onboarding")
+        let draft = try XCTUnwrap(workspace.editor)
+        draft.choosingModel = true
+        window.setContentSize(NSSize(width: 540, height: 440))
+        try await capture(window, name: "project-model")
+        workspace.saveProject(draft, model: nil)
+        try await capture(window, name: "first-project")
+        XCTAssertEqual(window.titleVisibility, .visible)
+        XCTAssertEqual(window.title, draft.name)
         await workspace.shutdown()
     }
 
@@ -654,7 +681,7 @@ import XCTest
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.toolbarStyle = .unified
-        window.titleVisibility = .hidden
+        window.titleVisibility = .visible
         window.contentViewController = controller
         window.setContentSize(NSSize(width: 940, height: 700))
         window.center()

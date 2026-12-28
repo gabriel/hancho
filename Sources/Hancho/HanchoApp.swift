@@ -28,7 +28,7 @@ struct HanchoApp: App {
             }
         }
         .defaultSize(width: 960, height: 760)
-        .fritzWindowStyle()
+        .windowToolbarStyle(.unified)
         .commands {
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesCommand(updater: delegate.updater)
