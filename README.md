@@ -39,12 +39,23 @@ always requires your action.
 
 In the model picker, type a search and press Return to select the first match.
 
-Open **Models → Local Models…** to compare downloads. [**For This Mac**](docs/local-model-discovery.md)
-starts with up to three compatible models from different families that passed
-three chat checks. Other models follow in the same list. Choose **Released**
-for newest first, **Runnable** to see models that fit the estimated memory
-budget at their reference context, or **Families** to compare variants together.
-Shuffle opens another result from the current search and filters.
+Open **Models → Local Models…** to compare downloads. The highest
+[**Score**](docs/local-model-discovery.md#how-the-score-works) comes first.
+Expand a model to see which files and machines were tested. Scores without
+**≈** come from [Kingy AI](https://kingy.ai/local-ai-scoreboard/) runs on
+that download. **≈** marks estimates.
+
+**Popularity** shows all-time Hugging Face downloads across each source
+repository. Click it for the most downloads first. **Download** sorts by file
+size. You can also sort by total or active parameters, quantization or
+variant. Click a column again to reverse the order. For numeric version
+ordering, choose **Version** in the sort menu.
+
+Choose **Families** to collapse a group or **Show Only** to compare its models.
+**All Families** restores the previous view. Shuffle picks another visible
+result. **Runnable** filters by the memory budget at the reference context.
+Choose **For This Mac** for up to three compatible picks from different
+families that passed three chat checks.
 
 Select a row for details and **Download**. Collapse it with the disclosure
 arrow or Escape to keep browsing with a small progress bar. Expand it for
@@ -182,7 +193,7 @@ A sibling checkout is unnecessary.
 | Library | Responsibility |
 | --- | --- |
 | `FritzChatUI` | Project setup, project and chat sidebar, transcript, composer, model picker, Local Models window and dialogs |
-| `ModelCatalogTypes`, `ModelCatalogUpdates` and `model-catalog` | Chat checks, hardware measurements, cache estimates, signed updates and the in-process chat selection |
+| `ModelCatalogTypes`, `ModelCatalogUpdates` and `model-catalog` | Model specifications, benchmark references, chat checks, hardware measurements, cache estimates, signed updates and the in-process chat selection |
 | `FritzChatCore` | Chat history, model metadata, hardware and reasoning options |
 | `FritzChatMarkdown` | Selectable Markdown rendering with offline attachment handling |
 | `FritzState` | SQLite connections, transactions and migrations |
@@ -191,7 +202,7 @@ A sibling checkout is unnecessary.
 | `swift-settings-ui` | Native macOS Settings form and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/f028308c272770d2b022e471afff1ce8dc94a672/Sources).
+Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/5f4489be8f09900ff544c5e1840714b078471bcb/Sources).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 

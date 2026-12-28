@@ -95,7 +95,7 @@ struct LocalModelsView: View {
             let fits = workspace.contextFits[model.id]
             return LocalModelRow(
                 id: model.id, name: model.name, help: [model.id, model.guidance.details].joined(separator: "\n"),
-                searchTerms: [model.file, model.family], descriptor: model,
+                searchTerms: model.searchTerms, descriptor: model,
                 status: status?.title,
                 isRunning: status?.phase == .running || status?.phase == .loaded, installed: state == .installed,
                 cache: .init(active: status?.memory, standardFit: fits?.standard, quantizedFit: fits?.quantized),

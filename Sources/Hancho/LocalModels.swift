@@ -20,7 +20,7 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
     let size: UInt64
     let memoryGB: Int
     let contextTokens: UInt32
-    private var repository: String?
+    let repository: String?
     private var description: String?
     private var capabilities: [String]?
     private var tests: [String: Bool]?
@@ -28,6 +28,9 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
     private var archived: Bool?
     private var diskBackedBytes: UInt64?
     private var reasoning: [ModelGuidance.Option]?
+    private(set) var modelSpecs: LocalModelSpecs?
+    private(set) var modelSHA256: String?
+    private(set) var quantization: String?
     private(set) var releaseDate: String?
     private(set) var runtimeVerified: Bool?
     private(set) var localEvaluation: LocalModelEvaluation?
@@ -41,6 +44,9 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
         case tests = "capability_tests"
         case diskBackedBytes = "disk_backed_weight_bytes"
         case reasoning = "reasoning_options"
+        case modelSpecs = "model_specs"
+        case modelSHA256 = "sha256"
+        case quantization
         case releaseDate = "release_date"
         case runtimeVerified = "runtime_verified"
         case localEvaluation = "local_evaluation"
@@ -52,13 +58,15 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
         id = file.path
         name = file.name
         self.file = URL(filePath: file.path).lastPathComponent
-        family = file.repository ?? "GGUF"
+        family = LocalModelComparison.importedFamily(name: file.name, file: self.file, repository: file.repository)
         repository = file.repository
         size = file.size
         memoryGB = Int(ceil(Double(file.size) / 1_073_741_824)) + 4
         contextTokens = file.context
     }
 
+    var modelFilename: String? { file }
+    var searchTerms: [String] { [file, repository].compactMap { $0 } }
     var isFile: Bool { id.hasPrefix("/") }
     var requiresMetal: Bool { true }
     var isArchived: Bool { archived == true }

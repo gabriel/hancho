@@ -1,3 +1,4 @@
+import FritzChatCore
 import FritzUpdates
 import ScreenCaptureKit
 import SwiftUI
@@ -227,7 +228,10 @@ import XCTest
         // Expanding a model inserts a detail row below it. After moving down,
         // the old detail disappears, so use the collapsed list's model index.
         let nextModelRow = try firstModelRow(in: list, startingAt: row + 1)
-        let model = try XCTUnwrap(workspace.pickerModels.first)
+        let name = try modelName(at: row, in: list)
+        let model = try XCTUnwrap(workspace.models.first { $0.name == name })
+        let scores = workspace.models.filter { !$0.isArchived }.map { $0.comparison.score.points }
+        XCTAssertEqual(model.comparison.score.points, scores.max())
         let initialHeight = list.rect(ofRow: row).height
         list.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         try await capture(window, name: "catalog-expanded")
@@ -294,7 +298,24 @@ import XCTest
         let first = try firstModelRow(in: list)
         list.selectRowIndexes(IndexSet(integer: first), byExtendingSelection: false)
         try await capture(window, name: "catalog-families-downloading")
+        // A long benchmark list must leave the Stop Download button in view.
+        XCTAssertLessThanOrEqual(list.rect(ofRow: first + 1).maxY, list.visibleRect.maxY + 1)
         XCTAssertEqual(try XCTUnwrap(find(NSProgressIndicator.self, in: list)).doubleValue, 0.61, accuracy: 0.001)
+        let child = try XCTUnwrap(list.item(atRow: first))
+        let family = try XCTUnwrap(list.parent(forItem: child))
+        list.collapseItem(family)
+        try await capture(window, name: "catalog-family-collapsed")
+        XCTAssertEqual(list.selectedRow, -1)
+        XCTAssertFalse(list.isItemExpanded(family))
+        XCTAssertEqual(list.row(forItem: child), -1)
+        XCTAssertFalse(operation.isCancelled)
+        XCTAssertEqual(workspace.transferID, model.id)
+        list.expandItem(family)
+        try await capture(window, name: "catalog-family-restored")
+        XCTAssertEqual(list.selectedRow, -1)
+        XCTAssertEqual(try modelName(at: first, in: list), name)
+        list.selectRowIndexes(IndexSet(integer: first), byExtendingSelection: false)
+        try await capture(window, name: "catalog-family-reselected")
         defaults.set("List", forKey: "localModels.layout")
         try await capture(window, name: "catalog-switched")
         list = try modelList(in: window)
@@ -325,15 +346,151 @@ import XCTest
         await workspace.shutdown()
     }
 
+    func testCompactWindowKeepsBenchmarkMeasurementsAvailable() async throws {
+        let (workspace, window, _) = try modelsWindow()
+        defer { close(window) }
+        window.setContentSize(NSSize(width: 860, height: 400))
+        try await capture(window, name: "compact-scores")
+        let list = try modelList(in: window)
+        let model = try XCTUnwrap(workspace.models.first { $0.id == "qwen4-35b-a3b-iq3_xxs" })
+        let row = try XCTUnwrap((0..<list.numberOfRows).first { index in
+            guard let item = list.item(atRow: index) else { return false }
+            return list.delegate?.outlineView?(list, typeSelectStringFor: list.outlineTableColumn, item: item) == model.name
+        })
+        list.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        try await capture(window, name: "compact-qwen4")
+        let previous = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
+        let cell = list.frameOfCell(atColumn: 0, row: row + 1)
+        // Benchmarks is at the trailing end of the score explanation.
+        try click(list.convert(NSPoint(x: cell.maxX - 42, y: cell.minY + 36), to: nil), in: window)
+        func results() -> NSWindow? {
+            NSApp.windows.first { $0.isVisible && !previous.contains($0.windowNumber) && $0.frame.width > 300 }
+        }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while results() == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let popover = try XCTUnwrap(results())
+        try await capture(popover, name: "compact-benchmarks")
+        XCTAssertEqual(list.selectedRow, row)
+        XCTAssertNil(workspace.transferID)
+        await workspace.shutdown()
+    }
+
+    func testReopeningAFamilyKeepsTheSelectionInAnotherGroup() async throws {
+        let (workspace, window, defaults) = try modelsWindow()
+        defer { close(window) }
+        defaults.set("Families", forKey: "localModels.layout")
+        try await capture(window, name: "selection-families")
+        let list = try modelList(in: window)
+        let first = try firstModelRow(in: list)
+        let child = try XCTUnwrap(list.item(atRow: first))
+        let family = try XCTUnwrap(list.parent(forItem: child))
+        let initialCount = list.numberOfRows
+
+        func toggleFamily() throws {
+            let heading = list.row(forItem: family)
+            list.scrollRowToVisible(heading)
+            let rect = list.frameOfOutlineCell(atRow: heading)
+            try click(list.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil), in: window)
+        }
+
+        list.selectRowIndexes(IndexSet(integer: first), byExtendingSelection: false)
+        try await capture(window, name: "selection-first")
+        XCTAssertTrue(list.isItemExpanded(child))
+        try toggleFamily()
+        try await capture(window, name: "selection-collapsed", afterDisclosure: true)
+        XCTAssertEqual(list.selectedRow, -1)
+        XCTAssertFalse(list.isItemExpanded(family))
+        let other = try firstModelRow(in: list)
+        let name = try modelName(at: other, in: list)
+        list.selectRowIndexes(IndexSet(integer: other), byExtendingSelection: false)
+        try await capture(window, name: "selection-other")
+        try toggleFamily()
+        try await capture(window, name: "selection-preserved", afterDisclosure: true)
+        XCTAssertTrue(list.isItemExpanded(family))
+        XCTAssertFalse(list.isItemExpanded(child))
+        XCTAssertEqual(list.numberOfRows, initialCount + 1)
+        XCTAssertEqual(try modelName(at: list.selectedRow, in: list), name)
+        XCTAssertNil(workspace.transferID)
+        await workspace.shutdown()
+    }
+
+    func testShowOnlyOpensACollapsedFamilyWithoutChangingItsDisclosurePreference() async throws {
+        let (workspace, window, defaults) = try modelsWindow()
+        defer { close(window) }
+        defaults.set("Families", forKey: "localModels.layout")
+        try await capture(window, name: "families-by-score")
+        let list = try modelList(in: window)
+        let qwen = workspace.models.filter { $0.family == "Qwen" && !$0.isArchived }
+        let names = Set(qwen.map(\.name))
+        XCTAssertGreaterThan(names.count, 1)
+        let first = try XCTUnwrap((0..<list.numberOfRows).first { index in
+            guard let item = list.item(atRow: index),
+                  let name = list.delegate?.outlineView?(list, typeSelectStringFor: list.outlineTableColumn, item: item)
+            else { return false }
+            return names.contains(name)
+        })
+        let group = try XCTUnwrap(list.parent(forItem: list.item(atRow: first)))
+        let heading = list.row(forItem: group)
+        list.scrollRowToVisible(heading)
+        let count = list.numberOfRows
+        let disclosure = list.frameOfOutlineCell(atRow: heading)
+        XCTAssertFalse(disclosure.isEmpty)
+        try click(list.convert(NSPoint(x: disclosure.midX, y: disclosure.midY), to: nil), in: window)
+        try await capture(window, name: "families-qwen-collapsed", afterDisclosure: true)
+        XCTAssertFalse(list.isItemExpanded(group))
+        XCTAssertEqual(list.numberOfRows, count - qwen.count)
+        for index in 0..<list.numberOfRows {
+            let item = try XCTUnwrap(list.item(atRow: index))
+            if list.delegate?.outlineView?(list, shouldSelectItem: item) == true {
+                XCTAssertFalse(names.contains(try modelName(at: index, in: list)))
+            }
+        }
+        let key = "localModels.collapsedFamilies"
+        let collapsed = try XCTUnwrap(defaults.data(forKey: key))
+        XCTAssertEqual(try JSONDecoder().decode([String].self, from: collapsed), ["qwen"])
+
+        // The Show Only control is at the trailing edge of the family header.
+        let cell = try XCTUnwrap(list.view(atColumn: 0, row: heading, makeIfNecessary: true))
+        try click(cell.convert(NSPoint(x: cell.bounds.maxX - 32, y: cell.bounds.midY), to: nil), in: window)
+        try await capture(window, name: "families-only-qwen")
+        XCTAssertEqual(list.numberOfRows, qwen.count)
+        let visible = try (0..<list.numberOfRows).map { try modelName(at: $0, in: list) }
+        XCTAssertEqual(Set(visible), names)
+        let iq3 = try XCTUnwrap(qwen.first { $0.id == "qwen4-35b-a3b-iq3_xxs" })
+        let direct = try XCTUnwrap(qwen.first { $0.id == "qwen3.8-27b-ud-q4_k_m" })
+        for (model, shot) in [(iq3, "qwen4-comparison"), (direct, "qwen-measured")] {
+            let index = try XCTUnwrap(visible.firstIndex(of: model.name))
+            let item = try XCTUnwrap(list.item(atRow: index))
+            list.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+            try await capture(window, name: shot)
+            XCTAssertEqual(list.numberOfRows, qwen.count + 1)
+            XCTAssertTrue(list.isItemExpanded(item))
+            XCTAssertEqual(list.selectedRow, index)
+            list.deselectAll(nil)
+            try await capture(window, name: shot + "-closed")
+            XCTAssertEqual(list.numberOfRows, qwen.count)
+        }
+        XCTAssertEqual(defaults.data(forKey: key), collapsed)
+        XCTAssertNil(workspace.transferID)
+        XCTAssertNil(workspace.editor?.model)
+        await workspace.shutdown()
+    }
+
     func testCatalogSortMenuKeepsItsItemsDuringDownloadUpdates() async throws {
         let (workspace, window, defaults) = try modelsWindow()
         defer { close(window) }
         try await capture(window, name: "sort-default")
         let content = try XCTUnwrap(window.contentView)
         func sortButton() throws -> NSPopUpButton {
-            try XCTUnwrap(find(NSPopUpButton.self, in: content))
+            try XCTUnwrap(find(NSPopUpButton.self, in: content) { $0.menu?.item(withTitle: "For This Mac") != nil })
         }
         let menu = try XCTUnwrap(sortButton().menu)
+        XCTAssertEqual(try sortButton().title, "Score")
+        for column in ["Popularity", "Family", "Version", "Size", "Active", "Quant", "Variant"] {
+            XCTAssertNotNil(menu.item(withTitle: column))
+        }
         func choose(_ title: String) throws {
             let item = try XCTUnwrap(menu.item(withTitle: title))
             menu.performActionForItem(at: menu.index(of: item))
@@ -358,8 +515,54 @@ import XCTest
         XCTAssertNotEqual(try XCTUnwrap(defaults.data(forKey: "localModels.sortOrder")), newestFirst)
         try choose("For This Mac")
         try await capture(window, name: "sort-automatic")
-        XCTAssertNil(defaults.data(forKey: "localModels.sortOrder"))
+        XCTAssertEqual(defaults.data(forKey: "localModels.sortOrder"), Data("[]".utf8))
         XCTAssertEqual(try sortButton().title, "For This Mac")
+
+        try choose("Score")
+        try await capture(window, name: "sort-score")
+        XCTAssertEqual(try sortButton().title, "Score")
+        let list = try modelList(in: window)
+        let current = workspace.models.filter { !$0.isArchived }
+        let byName = Dictionary(uniqueKeysWithValues: current.map { ($0.name, $0.comparison) })
+        func visibleModels() throws -> [LocalModelComparison] {
+            try (0..<list.numberOfRows).map { try XCTUnwrap(byName[modelName(at: $0, in: list)]) }
+        }
+        let scores = byName.values.map(\.score.points)
+        XCTAssertEqual(try visibleModels().map(\.score.points), scores.sorted(by: >))
+        try choose("Score")
+        try await capture(window, name: "sort-score-reversed")
+        XCTAssertEqual(try visibleModels().map(\.score.points), scores.sorted())
+        try choose("Size")
+        try await capture(window, name: "sort-size")
+        XCTAssertEqual(try visibleModels().compactMap(\.parametersB), byName.values.compactMap(\.parametersB).sorted())
+        // Version remains a menu sort even though it has no separate column.
+        let versions = byName.values.compactMap(\.version).sorted {
+            $0.compare($1, options: [.numeric, .caseInsensitive]) == .orderedDescending
+        }
+        for (shot, expected) in [("sort-version", versions), ("sort-version-reversed", Array(versions.reversed()))] {
+            try choose("Version")
+            try await capture(window, name: shot)
+            XCTAssertEqual(try sortButton().title, "Version")
+            let sorted = try visibleModels()
+            XCTAssertEqual(sorted.prefix(expected.count).compactMap(\.version), expected)
+            XCTAssertTrue(sorted.dropFirst(expected.count).allSatisfy { $0.version == nil })
+        }
+
+        let counts = try Dictionary(uniqueKeysWithValues: current.map {
+            ($0.name, try XCTUnwrap($0.modelSpecs?.huggingFaceDownloads?.allTime))
+        })
+        func visibleCounts() throws -> [UInt64] {
+            try (0..<list.numberOfRows).map { try XCTUnwrap(counts[modelName(at: $0, in: list)]) }
+        }
+        try choose("Popularity")
+        try await capture(window, name: "sort-popularity")
+        XCTAssertEqual(try sortButton().title, "Popularity")
+        XCTAssertEqual(try visibleCounts(), counts.values.sorted(by: >))
+        window.setContentSize(NSSize(width: 860, height: 400))
+        try choose("Popularity")
+        try await capture(window, name: "sort-popularity-reversed-narrow")
+        XCTAssertEqual(try visibleCounts(), counts.values.sorted())
+        XCTAssertLessThanOrEqual(content.fittingSize.width, 860)
         await workspace.shutdown()
     }
 
@@ -499,15 +702,15 @@ import XCTest
         }
         let host = NSHostingController(rootView: LocalModelsView(workspace: workspace).defaultAppStorage(defaults))
         host.sizingOptions = []
-        let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 900, height: 620),
+        let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 620),
                              styleMask: [.titled, .resizable, .closable, .miniaturizable, .nonactivatingPanel],
                              backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.toolbarStyle = .unified
         window.animationBehavior = .none
-        host.view.frame = NSRect(x: 0, y: 0, width: 900, height: 620)
+        host.view.frame = NSRect(x: 0, y: 0, width: 1180, height: 620)
         window.contentViewController = host
-        window.setContentSize(NSSize(width: 900, height: 620))
+        window.setContentSize(NSSize(width: 1180, height: 620))
         window.appearance = NSAppearance(named: .aqua)
         window.center()
         window.orderBack(nil)
@@ -540,9 +743,15 @@ import XCTest
         return try XCTUnwrap(find(NSOutlineView.self, in: view))
     }
 
-    private func firstModelRow(in list: NSTableView, startingAt start: Int = 0) throws -> Int {
-        try XCTUnwrap((start..<list.numberOfRows).first {
-            list.rowView(atRow: $0, makeIfNecessary: true)?.isGroupRowStyle == false
+    private func modelName(at row: Int, in list: NSOutlineView) throws -> String {
+        let item = try XCTUnwrap(list.item(atRow: row))
+        return try XCTUnwrap(list.delegate?.outlineView?(list, typeSelectStringFor: list.outlineTableColumn, item: item))
+    }
+
+    private func firstModelRow(in list: NSOutlineView, startingAt start: Int = 0) throws -> Int {
+        try XCTUnwrap((start..<list.numberOfRows).first { index in
+            guard let item = list.item(atRow: index) else { return false }
+            return list.delegate?.outlineView?(list, shouldSelectItem: item) == true
         })
     }
 
@@ -567,7 +776,7 @@ import XCTest
 
     /// View-only bitmaps omit native glass and selection layers. Capture only
     /// this synthetic window in our process, excluding the desktop and other windows.
-    private func capture(_ window: NSWindow, name: String) async throws {
+    private func capture(_ window: NSWindow, name: String, afterDisclosure: Bool = false) async throws {
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(160))
         window.layoutIfNeeded()
@@ -584,8 +793,23 @@ import XCTest
         configuration.showsCursor = false
         configuration.ignoreShadowsSingleWindow = true
         configuration.includeChildWindows = false
-        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
-        let png = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+        func frame() async throws -> Data {
+            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+            return try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+        }
+        var png = try await frame()
+        if afterDisclosure {
+            // AppKit updates the row count before the last rows have slid out of view.
+            // Wait for matching frames before inspecting the native disclosure.
+            let deadline = ContinuousClock.now + .seconds(2)
+            while true {
+                try await Task.sleep(for: .milliseconds(50))
+                let next = try await frame()
+                if next == png { break }
+                guard ContinuousClock.now < deadline else { return XCTFail("Unsettled disclosure in \(name)") }
+                png = next
+            }
+        }
         let directory = URL(filePath: path)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try png.write(to: directory.appending(path: "\(name).png"))

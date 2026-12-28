@@ -1,33 +1,126 @@
 # Choosing a local model
 
-**For This Mac** gives someone who wants to start chatting a short list of
-compatible downloads with evidence behind them. The picks occupy at most
-three ordinary rows. Every other matching download follows in the same list.
-There is no carousel, automatic download or random change to the order.
+**Models → Local Models…** opens in **List** with the highest
+**Score** first. Click a heading to sort by that column, then click it again
+to reverse the order. Missing values stay at the end in either direction.
+Hancho remembers your sort and layout.
 
-![Local Models with a short list of picks above the other downloads](../website/public/models.webp)
+## Popularity
 
-## What changed on a 32 GB M2 Pro
+**Popularity** shows the number of [Hugging Face downloads](https://huggingface.co/docs/hub/models-download-stats)
+across the source repository since publication. Hover over a count for the
+repository name and snapshot date. Quantizations from the same repository
+share one total. Different publishers can have different totals for the
+same model. A dash means the count is unavailable.
 
-The [catalog at version 46](https://github.com/gabriel/model-catalog/blob/387a61a166e636dd414a0292eeaa474a5e53237c/Sources/ModelCatalog/ModelCatalog.json)
-contains 46 current Hancho downloads across 22 families and six archived
-downloads. Of the 46, 44 meet the published RAM and Metal recommendations
-on this Mac. With 23.40 GiB available and a 24.96 GiB Metal working set
-before allocations, the model budget is 18.72 GiB. At that budget, 35 of
-the 46 also fit at their reference context. The example below uses that
-budget and an empty installation. Other apps can change which models qualify.
+Click **Popularity** for the most downloads first and click again for
+the fewest. **Score** continues to rank capability and **Download** sorts
+by file size. The catalog supplies the counts, so browsing works offline.
+Displaying them makes no request to Hugging Face.
 
-| First three rows | Released, newest first | For This Mac | Why it appears |
-| --- | --- | --- | --- |
-| 1 | OpenZeka Bilge 9B | Qwen4 35B-A3B (IQ3_XXS) | Passed three checks and ran on this chip and memory configuration |
-| 2 | Ametrine 8B | Minico M2 1.7B (Q4_K_M) | Passed three checks, recent release and a 1.10 GB download |
-| 3 | FineRich 4B | Inkling 2 Mini (UD-IQ3_XXS) | Next qualifying family after Qwen and Minico |
+## Compare one family
 
-All three newest downloads lack results in this evaluation. They remain
-searchable and appear first again with **Released**. The download size above
-is useful context. The default order gives no preference to size.
+In **Families**, click the disclosure arrow next to **Qwen** to hide its
+models. The group stays closed across searches, catalog refreshes and
+relaunches. Its heading still shows the number of matches. **Filters →
+Expand All Families** reopens every group.
 
-## How the order works
+Choose **Show Only** on the heading, even while it’s closed. You can also
+choose a family from **All Families** in either layout or Control-click a
+model. Search, filters and **Archived Models** still apply within the
+selected family. Choose **All Families** or click the × to return to the
+previous layout and its saved groups. Shuffle picks only visible results.
+Hiding a selected model closes its details and leaves any transfer running.
+
+These two Qwen4 files come from different repositories. Popularity reflects
+their download totals on December 27, 2026.
+
+| Model | Score | Popularity | Family | Size | Active | Quant | Variant |
+| --- | ---: | ---: | --- | --- | --- | --- | --- |
+| Qwen4 35B-A3B | ≈97.3 | 993,371 | Qwen | 35B | 3B | IQ3 | XXS |
+| Qwen 4 35B-A3B | ≈67.3 | 240,621 | Qwen | 35B | 3B | IQ1 | M |
+
+**Size** counts parameters in billions (B) or millions (M). **Active**
+counts the parameters used per token, including effective counts where
+published. **Download** sorts by file bytes. **Quant** identifies the
+quantization method and **Variant** its grade.
+
+Versions stay in model names. Choose **Version** in the sort menu to put
+newer versions first, such as 3.10 before 3.9. Choose it again to reverse
+the order. The sort menu also includes fields hidden in a narrow window.
+
+## How the score works
+
+**Score** ranks language models by capability out of 100. Expand a row for
+the evidence behind it. In short windows, choose **Benchmarks** to see the
+tested files and hardware. A score without **≈** is measured on this download.
+**≈** marks an estimate. Speed, fit, release date and download state have
+no effect on the ranking. Small differences across builds or tests may
+not carry over to your tasks.
+
+### Consumer hardware results
+
+[Kingy AI’s Local AI Scoreboard](https://kingy.ai/local-ai-scoreboard/)
+runs nine practical tasks three times each using llama.cpp. Tasks include
+building sites, fixing bugs, answering questions about a report and
+using tools. Each task has equal weight. Hancho uses the median quality
+across selected Mac configurations, or other non-rented consumer machines
+where no Mac results exist. The measured tokens per second apply to the
+listed hardware, model build and test settings.
+
+The [reviewed edition](https://github.com/kingy-ai/open-data/tree/e2f698a066aaf0e6fd474f3f0e900c5e04004c65/datasets/kingy-local-ai-scoreboard)
+uses job set 0.3 and the December 27, 2026 grading. If the GGUF’s full
+SHA-256 matches, Hancho uses that result directly. For example, Kingy AI
+measured Qwen3 8B Q4_K_M at 69.8, 66.1 and 73.8 across three Macs, giving a
+median of **69.8**.
+
+### Estimated scores
+
+Hancho uses the first available baseline, in this order.
+
+1. The Kingy AI median for other explicitly matched builds of the same
+   release. The details list which files were actually tested.
+2. The upstream model’s general [Epoch AI Capabilities Index](https://epoch.ai/eci),
+   minus 60 and limited to 0–100. It describes the model before quantization.
+3. A rough estimate starting at 50 for 4B parameters. Add five points per
+   doubling or subtract five per halving, within 25–70. Unknown size starts
+   at 50. This cannot distinguish equally large models on its own.
+
+For estimates with [Fritz chat checks](https://github.com/gabriel/fritz/blob/d1c57ba71d0a40be88fae7d8a82d90c144b885ce/evals/results/2026-12-14-local-models.md)
+on the exact download, the baseline contributes 70% and each pass adds
+ten points. The checks cover retaining details, revising an answer and
+calculating a departure time. Hancho excludes two file tasks. Without
+checks, the baseline stands alone. Opening a similarly named GGUF from
+disk never copies a catalog score or test result.
+
+For Qwen4 35B-A3B, Kingy AI tested two **different** builds on Macs.
+
+| Tested build | Mac mini | Quality | Tokens/s |
+| --- | --- | ---: | ---: |
+| UD-IQ2_XXS | M6, 24 GB | 96.5 | 47.9 |
+| UD-Q4_K_M | M5 Pro, 64 GB | 95.7 | 55.8 |
+
+Their median is 96.1. Hancho’s IQ3_XXS file passed all three chat checks,
+giving **≈97.3**. The IQ1_M file passed none, giving **≈67.3**. Neither
+file has a direct Kingy AI measurement. Scores using Kingy AI results
+round to one decimal place, other estimates to whole points. Names break
+ties.
+
+[Catalog version 49](https://github.com/gabriel/model-catalog/blob/4bfa8230571ede12bb682f9ae92845ca391d1261/Sources/ModelCatalog/ModelCatalog.json)
+contains 46 current and six archived downloads. Three have direct
+measurements and four have comparisons to other builds. Five more use ECI.
+Another 27 combine chat checks with size, and 13 rely on size alone.
+[SemiAnalysis GDPx](https://gdpx.semianalysis.com/) had no matching entries
+when checked on December 27, 2026. The Kingy AI results and
+[Epoch AI data](https://epoch.ai/data/eci_scores.csv) are attributed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The selection,
+conversion and weighting are Hancho’s own.
+
+## For This Mac
+
+Choose **For This Mac** from the sort menu for a short list of compatible
+models with recorded chat results. The compact chat picker keeps this
+hardware-aware order within its recent, installed and available choices.
 
 1. Apply the chosen search, filters and archive view. **Runnable** is optional.
    Installed or running archived weights stay in the main list.
@@ -40,18 +133,10 @@ is useful context. The default order gives no preference to size.
    when the window becomes active, the loaded model’s allocation changes or
    you choose **Refresh Catalog** (⌘R). Download progress and individual chat
    tokens leave the order alone.
-4. For the unsearched default list, bring forward up to three current models
+4. For an unsearched list, bring forward up to three current models
    from different families that meet the requirements, pass all three checks
    and have no recorded runtime failure. Each appears once. If none qualify,
-   skip this section. The compact picker uses the same order within its usual
-   recent, installed and available choices.
-
-The [Fritz evaluation](https://github.com/gabriel/fritz/blob/d1c57ba71d0a40be88fae7d8a82d90c144b885ce/evals/results/2026-12-14-local-models.md)
-tested retaining details, revising an answer across turns and calculating a
-departure time. Hancho excludes both file tasks. A single run cannot establish
-general intelligence, coding quality or speed. Results belong to the tested
-file and quantization. A similarly named GGUF opened from disk inherits none
-of them. Future evaluation suites need their own interpretation.
+   skip this section.
 
 ## Reading the memory estimate
 
@@ -79,12 +164,12 @@ automatically and can decline a load if memory is tight.
 
 - **List and Families** present the same results. A [segmented control](https://developer.apple.com/design/human-interface-guidelines/segmented-controls)
   in the toolbar changes their arrangement. Each family follows its highest
-  ranked match. Search and selection survive the switch.
+  ranked match. Search and any still-visible selection survive the switch.
 - **Released**, **Runnable** and **Pick a Random Model** answer separate
   questions. [LM Studio](https://lmstudio.ai/changelog/lmstudio) also separates
   hardware fit from sorting. [Google's guidance on ranking](https://developers.google.com/machine-learning/recommendation/dnn/re-ranking)
   treats freshness and diversity separately. Here one pick per family keeps
-  variants from filling the shortlist. Shuffle samples the filtered results,
+  variants from filling the shortlist. Shuffle samples the visible results,
   excluding the current selection, and only opens the row.
 - **One expanded row** keeps nearby alternatives visible. It follows Apple's
   [disclosure guidance](https://developer.apple.com/design/human-interface-guidelines/disclosure-controls)
