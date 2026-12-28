@@ -406,8 +406,14 @@ pub unsafe extern "C" fn hancho_request(
         })
     })();
     if let Err(error) = result {
-        // Preserve the measured shortfall from the final fit attempt.
-        callbacks.send(json!({"type":"error","message":error.to_string()}));
+        // Keep the measured candidate even after the native session releases
+        // its weights. Swift never has to interpret a formatted error string.
+        let failure = error
+            .downcast_ref::<LocalMemoryWarning>()
+            .and_then(|warning| warning.failure);
+        callbacks.send(json!({
+            "type":"error", "message":error.to_string(), "memoryFailure":failure
+        }));
     }
 }
 

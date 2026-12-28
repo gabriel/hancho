@@ -21,14 +21,8 @@ import XCTest
 
         let items = try XCTUnwrap(window.toolbar?.visibleItems)
         XCTAssertTrue(items.contains { $0.label == "Models" })
-        let status = try XCTUnwrap(items.last?.view)
-        try click(status.convert(NSPoint(x: status.bounds.midX, y: status.bounds.midY), to: nil), in: window)
-        let deadline = ContinuousClock.now + .seconds(2)
-        while window.childWindows?.contains(where: \.isVisible) != true, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        let popover = try XCTUnwrap(window.childWindows?.first(where: \.isVisible))
-        try await capture(popover, name: "memory-status")
+        let popover = try await openMemoryPopover(window)
+        try await capture(popover, name: "memory-status", afterDisclosure: true)
         func hasButton(_ view: NSAccessibilityProtocol) -> Bool {
             if view.accessibilityRole() == .button { return true }
             let children = (view.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }
@@ -36,6 +30,112 @@ import XCTest
         }
         XCTAssertFalse(hasButton(try XCTUnwrap(popover.contentView)))
         await workspace.shutdown()
+    }
+
+    func testMemoryPopoverRetainsARejectedFitThenShowsTheNextAllocation() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let database = root.appending(path: "stats.sqlite")
+        try ChatDatabase(url: database).createProject("Memory")
+        let workspace = try Workspace(database: database, modelStorage: .init(override: root),
+                                      runtime: NativeRuntime(), readPressure: { .normal })
+        removeFixture(root, afterClosing: workspace)
+        let model = root.appending(path: "Muse Glimmer 1.5 30B (30B-UD-IQ3-XXS).gguf").path
+        let rejected = try JSONDecoder().decode(ModelEvent.self, from: Data("""
+            {"type":"error","message":"Insufficient unified memory","memoryFailure":{"reason":"system","fit":{
+              "systemBytes":13366328320,"systemLimitBytes":11932139520,"metalBytes":12594124800,
+              "metalLimitBytes":14301773824,"transferBytes":0,"contextTokens":4096,
+              "microbatchTokens":128,"quantized":true,"pageable":true,"expandedMetal":false}}}
+            """.utf8))
+        XCTAssertNil(workspace.beginInference(model, operation: "Send"))
+        workspace.finishInference(try XCTUnwrap(rejected.error))
+        workspace.dismissError()
+        XCTAssertNil(workspace.status)
+        XCTAssertEqual(workspace.memoryAttempt?.failure?.shortfallBytes, 1_434_188_800)
+
+        let window = chatWindow(workspace)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.makeKeyAndOrderFront(nil)
+        defer { close(window) }
+        try await Task.sleep(for: .milliseconds(160))
+        let popover = try await openMemoryPopover(window)
+        try await capture(popover, name: "memory-shortfall", afterDisclosure: true)
+        let failure = try XCTUnwrap(workspace.memoryAttempt?.failure)
+        XCTAssertEqual(failure.reason, .system)
+        XCTAssertEqual(failure.fit?.contextTokens, 4096)
+        XCTAssertEqual(failure.fit?.microbatchTokens, 128)
+        XCTAssertEqual(failure.fit?.quantized, true)
+
+        // Replay a larger model's measured rejection. Both budgets were
+        // exceeded by the same candidate, even though the banner reports one.
+        let larger = root.appending(path: "Qwen 4 35B (3B-IQ3-XXS).gguf").path
+        let overlap = try JSONDecoder().decode(ModelEvent.self, from: Data("""
+            {"type":"error","message":"Insufficient unified memory","memoryFailure":{"reason":"system","fit":{
+              "systemBytes":16168300608,"systemLimitBytes":11978522624,"metalBytes":15622354720,
+              "metalLimitBytes":14301773824,"transferBytes":0,"contextTokens":4096,
+              "microbatchTokens":128,"quantized":true,"pageable":true,"expandedMetal":false}}}
+            """.utf8))
+        XCTAssertNil(workspace.beginInference(larger, operation: "Send"))
+        workspace.finishInference(try XCTUnwrap(overlap.error))
+        XCTAssertEqual(workspace.memoryAttempt?.modelName, "Qwen 4 35B (3B-IQ3-XXS)")
+        XCTAssertEqual(workspace.memoryAttempt?.failure?.shortfallBytes, 4_189_777_984)
+        try await capture(popover, name: "memory-overlap", afterDisclosure: true)
+
+        // While the popover is open, a new request must replace the failed
+        // estimate with live allocation and use, including any transient warning.
+        XCTAssertNil(workspace.beginInference(model, operation: "Load"))
+        workspace.observeLoad(ModelEvent(type: .loading, fraction: 0.52), model: model)
+        XCTAssertNil(workspace.memoryAttempt?.failure)
+        try await capture(popover, name: "memory-loading")
+        workspace.memoryPressureChanged(.warning)
+        let loaded = try JSONDecoder().decode(ModelEvent.self, from: Data("""
+            {"type":"loaded","modelMemory":{"weightBytes":13111281664,"contextBytes":141852672,
+              "computeBytes":126393344,"mappedBytes":0,"contextTokens":4864,"allocatedTokens":4864,
+              "batchTokens":512,"microbatchTokens":128,"quantized":true,"fit":{
+              "systemBytes":13388447744,"systemLimitBytes":15933440000,"metalBytes":12615000000,
+              "metalLimitBytes":14301773824,"transferBytes":0,"contextTokens":4664,
+              "microbatchTokens":128,"quantized":true,"pageable":true,"expandedMetal":false}}}
+            """.utf8))
+        workspace.observeLoad(loaded, model: model)
+        workspace.status?.lastUsage = LocalModelUsage(inputTokens: 2656, cachedInputTokens: 2614, outputTokens: 152)
+        workspace.finishInference()
+        try await capture(popover, name: "memory-context")
+        XCTAssertEqual(workspace.memoryAttempt?.peakPressure, .warning)
+        XCTAssertEqual(workspace.memoryAttempt?.outcome, "Loaded")
+        XCTAssertEqual(workspace.status?.memory?.extraContextTokens, 200)
+        XCTAssertEqual(workspace.status?.lastUsage?.cachedInputTokens, 2614)
+
+        // The same popover must grow beyond its viewport and let the user
+        // reach the system readings beneath the newly loaded model.
+        let content = try XCTUnwrap(popover.contentView)
+        let scroll = try XCTUnwrap(find(NSScrollView.self, in: content))
+        let document = try XCTUnwrap(scroll.documentView)
+        let clip = scroll.contentView
+        let bottom = document.bounds.height - clip.bounds.height
+        XCTAssertGreaterThan(bottom, 0)
+        let initial = clip.bounds.origin.y
+        clip.scroll(to: NSPoint(x: 0, y: document.isFlipped ? bottom : 0))
+        scroll.reflectScrolledClipView(clip)
+        try await capture(popover, name: "memory-system")
+        XCTAssertNotEqual(clip.bounds.origin.y, initial)
+        workspace.memoryPressureChanged(.critical)
+        await workspace.task?.value
+        XCTAssertNil(workspace.status)
+        XCTAssertEqual(workspace.memoryAttempt?.peakPressure, .critical)
+        XCTAssertEqual(workspace.memoryAttempt?.outcome, "Released")
+        XCTAssertNil(workspace.memoryAttempt?.failure)
+        try await capture(popover, name: "memory-released", afterDisclosure: true)
+        await workspace.shutdown()
+    }
+
+    private func openMemoryPopover(_ window: NSWindow) async throws -> NSWindow {
+        let status = try XCTUnwrap(window.toolbar?.visibleItems?.last?.view)
+        try click(status.convert(NSPoint(x: status.bounds.midX, y: status.bounds.midY), to: nil), in: window)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while window.childWindows?.contains(where: \.isVisible) != true, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return try XCTUnwrap(window.childWindows?.first(where: \.isVisible))
     }
 
     func testCreatingAndDeletingChatsUpdatesSidebarRows() async throws {
@@ -913,8 +1013,8 @@ import XCTest
         }
         var png = try await frame()
         if afterDisclosure {
-            // AppKit updates the row count before the last rows have slid out of view.
-            // Wait for matching frames before inspecting the native disclosure.
+            // AppKit reports visible popovers and updated row counts before
+            // the animations finish. Wait for matching frames.
             let deadline = ContinuousClock.now + .seconds(2)
             while true {
                 try await Task.sleep(for: .milliseconds(50))

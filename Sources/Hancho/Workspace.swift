@@ -35,6 +35,7 @@ final class Workspace {
     var recentIDs: [String]
     var contextFits: [String: ModelContextFits]
     var status: LocalModelStatus?
+    private(set) var memoryAttempt: ModelMemoryAttempt?
     var lastTiming: LocalModelTiming? { status?.lastTiming }
     var transferID: String?
     var transfers: [String: LocalModelInstallState] = [:]
@@ -52,15 +53,18 @@ final class Workspace {
 
     convenience init(database: URL, modelStorage: ModelStorage, runtime: NativeRuntime) throws {
         try self.init(database: database, modelStorage: modelStorage, runtime: runtime,
-                      readPressure: Workspace.systemPressure)
-        let monitor = DispatchSource.makeMemoryPressureSource(eventMask: .critical, queue: .main)
-        monitor.setEventHandler { [weak self] in self?.releaseForMemoryPressure() }
-        monitor.activate()
+                      readPressure: { LocalModelHardware.memoryPressure })
+        let monitor = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        monitor.setEventHandler { [weak self] in
+            guard let self, let level = self.memoryMonitor?.data else { return }
+            self.memoryPressureChanged(level)
+        }
         memoryMonitor = monitor
+        monitor.activate()
     }
 
     // Keep system notifications paired with the system reader. Tests that inject
-    // pressure also drive changes explicitly through releaseForMemoryPressure().
+    // pressure also drive changes explicitly through memoryPressureChanged(_:).
     init(database: URL, modelStorage: ModelStorage, runtime: NativeRuntime,
          readPressure: @escaping () -> DispatchSource.MemoryPressureEvent?) throws {
         let db = try ChatDatabase(url: database)
@@ -228,15 +232,17 @@ final class Workspace {
 
     func send() {
         guard canSend, let project = history.project, let chat = history.chat, let model = chat.model else { return }
-        if let reason = inferenceBlocker {
+        if let reason = beginInference(model, operation: "Send") {
             failures[chat.id] = reason
-            releaseForMemoryPressure()
             return
         }
         let draft = history.draft
         let prompt = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let messages = history.turns.flatMap(\.messages) + [Message(role: .user, content: prompt)]
-        guard change({ try db.begin(prompt, chat: chat.id) }), let turn = history.turns.last else { return }
+        guard change({ try db.begin(prompt, chat: chat.id) }), let turn = history.turns.last else {
+            memoryAttempt?.outcome = "Failed"
+            return
+        }
 
         failures[chat.id] = nil
         reply = Reply(project: project.id, chat: chat.id, turn: turn.id, title: history.chat?.title ?? chat.title)
@@ -271,8 +277,10 @@ final class Workspace {
                 }
             }
             guard let outcome else { throw ChatFailure("The local model stopped before completing its response.") }
+            finishInference()
             finish(draft: draft, outcome: outcome)
         } catch {
+            finishInference(error)
             if interruptedForMemory {
                 finish(draft: draft, outcome: .failed, error: Self.memoryMessage)
             } else if Task.isCancelled {
@@ -299,23 +307,52 @@ final class Workspace {
 
     func stop() { task?.cancel() }
 
-    // A warning alone can persist through successful chats. The native fitter
-    // still measures each allocation. Also catch critical pressure already
-    // in effect when the monitor started, including for a warm follow-up.
-    var inferenceBlocker: String? {
-        guard let level = readPressure() else { return "Hancho couldn’t check memory pressure on this Mac. Try again." }
-        return level == .normal || level == .warning ? nil : Self.memoryMessage
+    // Keep the latest attempt separate from the live model. A rejected fit
+    // has no resident model and the chat banner may already be dismissed.
+    func beginInference(_ model: String, operation: String) -> String? {
+        let level = readPressure()
+        memoryAttempt = ModelMemoryAttempt(modelName: modelName(model), operation: operation, pressure: level)
+        guard level != .normal && level != .warning else { return nil }
+        memoryAttempt?.outcome = level == .critical ? "Blocked" : "Pressure unavailable"
+        releaseForMemoryPressure()
+        return level == nil ? "Hancho couldn’t check memory pressure on this Mac. Try again." : Self.memoryMessage
     }
 
-    private nonisolated static func systemPressure() -> DispatchSource.MemoryPressureEvent? {
-        var level: UInt32 = 0
-        var size = MemoryLayout.size(ofValue: level)
-        guard sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &size, nil, 0) == 0,
-              size == MemoryLayout.size(ofValue: level) else { return nil }
-        return DispatchSource.MemoryPressureEvent(rawValue: UInt(level))
+    func finishInference(_ error: Error? = nil) {
+        recordPressure(readPressure())
+        if interruptedForMemory {
+            memoryAttempt?.outcome = "Interrupted"
+        } else if Task.isCancelled {
+            memoryAttempt?.outcome = "Stopped"
+        } else if let error {
+            let failure = (error as? ChatFailure)?.memoryFailure
+            memoryAttempt?.failure = failure
+            memoryAttempt?.outcome = failure?.reason == .pressure ? "Pressure blocked load" : "Failed"
+        } else {
+            memoryAttempt?.outcome = reply == nil ? "Loaded" : "Completed"
+        }
     }
 
-    func releaseForMemoryPressure() {
+    private func recordPressure(_ level: DispatchSource.MemoryPressureEvent?) {
+        guard let level, memoryAttempt?.outcome == nil else { return }
+        if level.contains(.critical) {
+            memoryAttempt?.peakPressure = .critical
+        } else if level.contains(.warning), memoryAttempt?.peakPressure != .critical {
+            memoryAttempt?.peakPressure = .warning
+        }
+    }
+
+    func memoryPressureChanged(_ level: DispatchSource.MemoryPressureEvent) {
+        recordPressure(level)
+        guard level.contains(.critical) else { return }
+        if let status, status.phase != .stopping, memoryAttempt?.outcome != nil {
+            memoryAttempt = ModelMemoryAttempt(modelName: status.name, operation: "Unload", pressure: .critical)
+            memoryAttempt?.outcome = "Released"
+        }
+        releaseForMemoryPressure()
+    }
+
+    private func releaseForMemoryPressure() {
         guard !shuttingDown, status?.phase != .stopping else { return }
         let starting = task != nil && transferID == nil
         guard status != nil || starting else { return }

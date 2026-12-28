@@ -113,5 +113,10 @@ struct ModelRequest: Encodable, Sendable {
 
 struct ChatFailure: LocalizedError {
     let errorDescription: String?
-    init(_ message: String) { errorDescription = message }
+    let memoryFailure: LocalMemoryFailure?
+
+    init(_ message: String, memoryFailure: LocalMemoryFailure? = nil) {
+        errorDescription = message
+        self.memoryFailure = memoryFailure
+    }
 }

@@ -106,13 +106,20 @@ and enough pages are free or cached, this retry can use up to 85% of Metal’s
 recommended working set for estimated GPU buffers. At warning pressure the
 ordinary Metal reserve applies and chat can continue.
 
-For a loaded model, **Model Status** also shows weights, KV cache and state,
-and compute buffers. The total reflects buffer sizes at load time. Weights
-read on demand from disk appear separately.
-After a reply, check how much of the context window the last call used and how
-many prompt tokens it reused. Select the loaded model to see the cache mode,
-time to first visible text and output tokens per second. Both timings include
-prompt processing and reasoning and exclude model loading.
+Open **Model Status** to compare current pressure with the peak during the
+last load or send. If a fit failed, its model, requested context, microbatch,
+cache precision, estimates, budgets and shortfalls remain visible after you
+dismiss the error. Unified memory and Metal shortfalls can overlap. The
+next attempt replaces that record. Hancho keeps it only for the current
+app session.
+
+For a loaded model, the popover shows the actual buffers, batch and
+microbatch, KV precision and usable context. Disk-backed weights appear
+separately. After a reply, compare input and output, remaining space and
+prompt reuse. **Extra usable space** is the part of a rounded allocation
+available to later turns. It is already included in the window.
+Select the model for time to first visible text and output tokens per second.
+Both timings include prompt processing and reasoning and exclude loading.
 
 Hancho measures available system and Metal memory before loading. It starts
 with up to 32,768 tokens and can fit a larger window for a long conversation,
