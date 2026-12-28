@@ -310,6 +310,9 @@ import XCTest
         let fit = try XCTUnwrap(standard.fit)
         XCTAssertFalse(fit.pageable)
         XCTAssertEqual(fit.contextTokens, 1024)
+        XCTAssertEqual(fit.minimumContextTokens, 1024)
+        XCTAssertEqual(fit.targetContextTokens, 1024)
+        XCTAssertEqual(fit.checkedAfterLoad, false)
         XCTAssertGreaterThan(fit.systemBytes, 0)
         XCTAssertLessThanOrEqual(fit.systemBytes, fit.systemLimitBytes)
         XCTAssertLessThanOrEqual(fit.metalBytes, fit.metalLimitBytes)
@@ -441,6 +444,8 @@ import XCTest
                     XCTAssertFalse(memory.quantized)
                     if memory.contextTokens == 65_536 {
                         let fit = try XCTUnwrap(memory.fit)
+                        XCTAssertEqual(fit.targetContextTokens, 65_536)
+                        XCTAssertGreaterThan(try XCTUnwrap(fit.minimumContextTokens), 32_768)
                         XCTAssertEqual(fit.transferBytes > 0, scenario == .unchanged)
                         XCTAssertEqual(memory.microbatchTokens, scenario == .unchanged ? 128 : 512)
                     }

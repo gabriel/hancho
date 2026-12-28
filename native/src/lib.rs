@@ -169,9 +169,9 @@ impl Session {
                 .load(&path, &architecture, false, previous, progress)
                 .await
             {
-                // A fit warning arrives before weights are allocated. Retry once
-                // with bounded paging. Pass the original ceiling so a follow-up
-                // can use the rest of the minimum window's allocated block.
+                // Admit the minimum with bounded paging, then let the runtime
+                // fit more context against the remaining RAM and Metal after
+                // loading weights. Keep the original ceiling for both checks.
                 Err(error) if error.is::<LocalMemoryWarning>() => {
                     Model::load_with_context_fit(
                         &path,

@@ -155,10 +155,18 @@ counter did not increase. Existing swap was already in use.
   See [unified memory measurements](unified-memory.md) for the limits,
   failed loads and larger-model trials. The catalog and first pass
   continue to exclude pageable app memory.
+- After admitting the minimum on a retry, load the weights once. Before
+  creating a context, check how much free and cached memory remains above
+  the 2 GiB reserve. Check remaining Metal separately. Search for the
+  largest fitting window up to the original target with the same cache
+  precision and microbatch. Charge just the cache, state and compute
+  buffers against those new limits. Keep the full estimate within both
+  original budgets. Recheck before allocation. If the larger allocation
+  fails, release it and try the admitted minimum once.
 - For a long conversation, use the template’s actual token count plus the
   output allowance. Try one larger window, up to 262,144 tokens and the
   model’s own limit. Refuse a fit that would omit part of the prompt.
-  On a minimum-window retry, use the capacity llama.cpp reports up to
+  On a foreground retry, use the capacity llama.cpp reports up to
   that target. The backend [rounds up to 256-token blocks](https://github.com/ggml-org/llama.cpp/blob/6a72ead8115d17ffe8d37bd32d49cd1135548f96/src/llama-context.cpp#L446-L461).
   For example, a Muse inventory prompt needed 4,664 tokens including
   reply space. Its follow-up needed 4,704. Both fit in the same
@@ -188,10 +196,32 @@ batch of 128. This comes from llama.cpp’s allocation estimator using the
 GGUF metadata and tensor sizes. It includes compute buffers and excludes
 the 2 GiB host reserve.
 
-For example, a 32 GiB Mac can show 61% available with 11 GiB free or cached
+For example, a 32 GiB Mac can have 61% available with 11 GiB free or cached
 and 8.5 GiB of pageable app memory. The first pass leaves 9 GiB for the
 model. The retry counts up to 8 GiB more, allowing this build to load if
 Metal also has room and pressure stays below critical.
+
+### Why a new chat can use more than 4,096 tokens
+
+This file declares a training context of 1,048,576 tokens. Hancho aims for
+32,768 in a new conversation. The previous retry always stopped at the
+minimum. Here are the estimates from this GGUF with Q8 and a 128-token
+microbatch. The 12.21 GiB of weights are constant across rows.
+
+| Tokens | Cache and state (MiB) | Compute (MiB) | Total (GiB) | Metal portion (GiB) |
+| ---: | ---: | ---: | ---: | ---: |
+| 4,096 | 114.56 | 128.67 | 12.45 | 11.73 |
+| 8,192 | 225.06 | 132.67 | 12.56 | 11.84 |
+| 16,384 | 446.06 | 140.67 | 12.78 | 12.06 |
+| 32,768 | 888.06 | 156.67 | 13.23 | 12.50 |
+
+The difference from 4K to 32K is **801.5 MiB**. In a replay with 4.16 GiB
+free or cached after loading weights, 2.16 GiB remains above the reserve.
+The 32K cache, state and scratch buffers need about 1.02 GiB. With enough
+Metal and room in the original budgets, the retry selects 32,768. The
+additional 3.50 GiB of pageable app memory in the reported 7.66 GiB
+total does not fund this expansion. These are budget checks using a
+reported snapshot. Live memory changes between loading and generation.
 
 ### Two live turns on a 24 GiB M4 Pro
 

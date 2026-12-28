@@ -65,7 +65,7 @@ for index in 0..<samples {
     let compressed = Double(vm.compressor_page_count)
     let occupied = Double(vm.internal_page_count) + wired + compressed - Double(vm.purgeable_count)
     let immediate = max(0, ram - max(0, occupied) * page)
-    let cached = min(immediate, reclaimable * page)
+    let cached = min(available, immediate, reclaimable * page)
     let traffic = previous.map {
         String(format: "%8.3f %9.3f", Double(vm.swapins - $0.swapins) * page, Double(vm.swapouts - $0.swapouts) * page)
     } ?? "       -         -"

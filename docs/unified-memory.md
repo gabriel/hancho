@@ -11,6 +11,11 @@ or cached memory. File cache, other apps and swap changed between runs.
 Click the memory percentage in the toolbar. The popover works with or
 without a loaded model. Scroll for the system readings on a shorter screen.
 
+- The toolbar shows **free + cached** as a share of installed RAM.
+  **Including pageable** adds private app pages that may need to be
+  compressed or moved to disk. On a 32 GiB Mac, 4.16 GiB free or cached
+  gives 13%. With 3.50 GiB of pageable app memory, the wider total is
+  7.66 GiB, or 24%.
 - **Memory pressure** is the current macOS level. **Peak pressure** is the
   highest level observed during the latest load or send, including when
   a warning has since cleared. Critical pressure can also release an idle
@@ -31,8 +36,13 @@ without a loaded model. Scroll for the system readings on a shorter screen.
   If the runtime fits 4,664 tokens into a usable 4,864-token block, the extra
   200 tokens are already included. A follow-up requiring 4,704 can use
   the same allocation. A model limit may leave some allocated space unusable.
-- Load estimates describe the selected window before allocation. For a
-  successful resize with state transfer, the estimates cover new buffers.
+- Load estimates describe the selected window before allocation. **Minimum /
+  target** distinguishes the smallest required context from the requested
+  window. **Expanded after load** means a retry found room for a larger
+  window with the weights resident. **RAM / Metal for context** gives the
+  remaining budgets for cache, state and computation at that check.
+  The two budgets overlap. For a successful resize with state transfer,
+  the estimates cover new buffers.
   The existing weights remain resident and the budgets reserve space for
   copying the previous state.
 - The system readings update about once per second while open. **Host
@@ -58,7 +68,7 @@ are in GiB. The columns overlap, so adding them would count pages twice.
 | --- | --- |
 | Pressure | Current macOS level. A warning allows chat to continue. Critical pressure cancels work and unloads the model. An unknown level blocks startup. |
 | Unused | Mach free pages less speculative pages. macOS often puts otherwise unused RAM to work caching files. |
-| Free+cache | Unused pages plus file-backed and purgeable pages, capped by the host estimate. Reclaiming these can still cost I/O. |
+| Free+cache | Unused pages plus file-backed and purgeable pages, capped by both the host estimate and Available. Reclaiming these can still cost I/O. |
 | Host est. | Physical RAM less wired, internal and physically compressed pages, adding back purgeable pages. This is the starting point for ordinary fitting. |
 | Available | Free + active + inactive pages, the Model Status total. This includes private app pages that macOS may need to compress or swap out. |
 | Wired / Compressed | Pages that must stay resident and physical space occupied by the compressor, respectively. |
@@ -149,6 +159,11 @@ if supported. Two checks must pass.
    Free+cache must cover the entire device estimate. The ceiling applies
    to that estimate. The same system reserve still applies.
 
+Once weights are loaded, Hancho checks whether the context can grow
+before allocating it. The additional buffers must fit within **Free+cache**
+less 2 GiB and the remaining Metal budget. The whole load still has to
+fit its original budgets. See the [4K to 32K comparison](local-inference.md#why-a-new-chat-can-use-more-than-4096-tokens).
+
 No system-wide GPU settings were changed. The host reserve is a preflight
 allowance. Other processes can consume it after the check.
 
@@ -176,8 +191,8 @@ varied. All sizes below are GiB.
 | Qwen4 35B IQ3, 32K standard | 18.97 | 13.20 | 15.28 | 15.78 | 2.00 | +0.88 | Critical | 0 |
 
 The 85% ceiling falls between the two 32K estimates (84.00% and 86.04%).
-It is a policy choice for the minimum required window. A fresh chat still
-tries to reduce context before using this allowance. The first successful
+It is a policy choice for foreground retries. A fresh chat still tries to
+reduce context before using this allowance. The first successful
 32K trial lacked enough free and cached pages to qualify for the higher
 limit under the new policy. The second had enough. The standard-cache
 trial stopped on the first decode. Both the cache choice and starting
