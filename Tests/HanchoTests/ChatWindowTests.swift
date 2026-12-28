@@ -173,10 +173,11 @@ import XCTest
         sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
         try await capture(panel, name: "settings-archive")
         XCTAssertEqual(sidebar.selectedRow, 1)
-        XCTAssertTrue(settings.view.fittingSize.width <= 720)
+        XCTAssertEqual(settings.view.bounds.width, 720, accuracy: 1)
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.setContentSize(NSSize(width: 640, height: 400))
         try await capture(panel, name: "settings-archive-dark")
+        try assertMinimumSettingsLayout(settings.view)
         XCTAssertTrue(workspace.restoreChat(first))
         XCTAssertEqual(workspace.history.draft, "What should I take on a short hike?")
         workspace.deleteArchivedChat(try XCTUnwrap(workspace.history.archived.first?.id))
@@ -299,8 +300,20 @@ import XCTest
         try workspace.setModelsDirectory(custom)
         window.setContentSize(NSSize(width: 640, height: 400))
         try await capture(window, name: "settings-dark")
-        XCTAssertLessThanOrEqual(settings.view.fittingSize.width, 640)
+        try assertMinimumSettingsLayout(settings.view)
         await workspace.shutdown()
+    }
+
+    // The hosting view's fitting size reflects the ideal 720-point window.
+    // At the actual minimum width both panes must fit without clipping.
+    private func assertMinimumSettingsLayout(_ view: NSView) throws {
+        XCTAssertEqual(view.bounds.width, 640, accuracy: 1)
+        let split = try XCTUnwrap(find(NSSplitView.self, in: view))
+        let sidebar = try XCTUnwrap(split.arrangedSubviews.first)
+        let detail = try XCTUnwrap(split.arrangedSubviews.last)
+        XCTAssertGreaterThanOrEqual(sidebar.bounds.width, 174)
+        XCTAssertGreaterThanOrEqual(detail.bounds.width, 440)
+        XCTAssertEqual(detail.convert(detail.bounds, to: view).maxX, view.bounds.maxX, accuracy: 1)
     }
 
     func testLocalModelsExpandInPlaceAndKeepTransfersWhenCollapsed() async throws {
@@ -919,15 +932,30 @@ import XCTest
         try await Task.sleep(for: .milliseconds(160))
         window.layoutIfNeeded()
         guard let path = ProcessInfo.processInfo.environment["HANCHO_SNAPSHOTS"] else { return }
-        let content = try await SCShareableContent.currentProcess
-        let fixture = try XCTUnwrap(content.windows.first {
-            $0.windowID == CGWindowID(window.windowNumber) &&
-            $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier
-        })
-        let filter = SCContentFilter(desktopIndependentWindow: fixture)
+        // ScreenCaptureKit can report zero pixels for a newly opened popover
+        // or the previous size just after a resize. Wait only for that window.
+        let deadline = ContinuousClock.now + .seconds(2)
+        let filter: SCContentFilter
         let configuration = SCStreamConfiguration()
-        configuration.width = Int(fixture.frame.width * CGFloat(filter.pointPixelScale))
-        configuration.height = Int(fixture.frame.height * CGFloat(filter.pointPixelScale))
+        while true {
+            let content = try await SCShareableContent.currentProcess
+            if let fixture = content.windows.first(where: {
+                $0.windowID == CGWindowID(window.windowNumber) &&
+                $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier
+            }), !fixture.frame.isEmpty,
+               abs(fixture.frame.width - window.frame.width) <= 1,
+               abs(fixture.frame.height - window.frame.height) <= 1 {
+                let candidate = SCContentFilter(desktopIndependentWindow: fixture)
+                if candidate.pointPixelScale > 0 {
+                    filter = candidate
+                    configuration.width = Int(fixture.frame.width * CGFloat(filter.pointPixelScale))
+                    configuration.height = Int(fixture.frame.height * CGFloat(filter.pointPixelScale))
+                    break
+                }
+            }
+            guard ContinuousClock.now < deadline else { return XCTFail("Missing or stale window geometry in \(name)") }
+            try await Task.sleep(for: .milliseconds(50))
+        }
         configuration.showsCursor = false
         configuration.ignoreShadowsSingleWindow = true
         configuration.includeChildWindows = false
