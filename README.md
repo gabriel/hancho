@@ -137,6 +137,13 @@ window, working batch and KV cache precision, including 8-bit when needed.
 **Context** shows token counts in the catalog and the active cache mode
 when a model is loaded.
 
+Between replies, Hancho can shrink the window when memory runs low and
+grow it again when there’s room. It keeps the weights loaded. Shrinking
+clears the prompt cache, so the next reply processes the saved chat again.
+**Idle resize** in Model Status shows the old and new window sizes and
+the change in buffer space. [How idle resizing works](docs/unified-memory.md#when-the-window-changes-between-replies)
+explains when Hancho waits and how much space it leaves for macOS.
+
 If the minimum window exceeds the budget, Hancho reports the limiting resource
 and estimated shortfall. See [how to check memory on a Mac](docs/unified-memory.md)
 for a read-only diagnostic and real model runs. If macOS signals critical memory pressure, Hancho stops

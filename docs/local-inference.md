@@ -182,6 +182,24 @@ counter did not increase. Existing swap was already in use.
   its replacement. Unmap the temporary pages immediately after restoration.
   If transfer is unavailable, release the model and fit a fresh window
   for the full history. No partial reply is replayed.
+- [Between replies](unified-memory.md#when-the-window-changes-between-replies),
+  use the last completed input and output counts, plus 512 tokens for a
+  follow-up and 2,048 for a reply. To shrink, round that need up to a
+  power of two, with a 4,096-token floor. Skip the change if it would
+  discard live tokens or fail to reduce buffer use. Release the old
+  context before creating a smaller one. Retain the weights, discard
+  cached prompt state and replay the saved conversation on the next send.
+  If allocation fails after release, unload and allow a fresh load on send.
+- For optional growth, aim for 32,768 tokens or the next power of two
+  that covers the recent exchange, a reply and the larger of 512 tokens
+  or a quarter of recent usage. Respect both the model and 262,144-token
+  limits. Look for at least 25% growth or 1,024 extra tokens, whichever
+  is larger, unless the target is closer. Use a 128-token microbatch
+  and keep cache precision. Budget the whole new context and up to
+  768 MiB of sequence data **alongside** the current window, leaving
+  3 GiB of free and cached memory. Require normal pressure and ordinary
+  Metal headroom. Verify restored positions before switching. A failed
+  optional growth leaves the original window available.
 - Check pressure before starting. An unreadable or unknown level blocks
   the request. A warning allows loading and generation to continue.
   On a macOS [critical event](https://developer.apple.com/documentation/dispatch/dispatchsource/memorypressureevent),

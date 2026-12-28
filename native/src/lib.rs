@@ -41,6 +41,9 @@ enum Request {
         model: String,
     },
     Unload {},
+    Resize {
+        grow: bool,
+    },
     Chat {
         directory: PathBuf,
         model: String,
@@ -67,18 +70,43 @@ struct Loaded {
     path: PathBuf,
     model: Arc<Model>,
     model_limit: usize,
+    used_tokens: usize,
+}
+
+const REPLY_TOKENS: usize = 2048;
+
+// Leave room for the last exchange, a follow-up and a full reply. Once a
+// chat approaches its normal window, prepare for the next turn in advance.
+fn idle_window(current: usize, used: usize, limit: usize, grow: bool) -> Option<ChatWindow> {
+    let initial = ChatWindow::initial(limit);
+    let ceiling = limit.min(ChatWindow::MAXIMUM);
+    let required = used + REPLY_TOKENS + 512;
+    if !grow {
+        let target = required.max(initial.minimum).next_power_of_two();
+        return (target < current && target <= ceiling).then_some(ChatWindow {
+            minimum: target,
+            target,
+        });
+    }
+    let desired = required.max(used + REPLY_TOKENS + used / 4);
+    let target = desired.next_power_of_two().max(initial.target).min(ceiling);
+    // Avoid rebuilding for a single cache block unless that reaches the target.
+    let minimum = (current + (current / 4).max(1024))
+        .next_multiple_of(256)
+        .min(target);
+    (target > current).then_some(ChatWindow { minimum, target })
 }
 
 impl Loaded {
     async fn reply(
-        &self,
+        &mut self,
         settings: &Value,
         messages: &[Message],
         emit: &(impl Fn(Value) + Sync),
     ) -> Result<()> {
         let mut request = settings.clone();
         request["messages"] = json!(messages);
-        request["limit"] = json!((self.model.context_size / 2).clamp(1, 2048));
+        request["limit"] = json!((self.model.context_size / 2).clamp(1, REPLY_TOKENS));
         request["reuse_prompt"] = json!(true);
         emit(json!({"type":"generating"}));
         let (result, timing) = self.model.timed_chat(request, emit).await?;
@@ -86,6 +114,12 @@ impl Loaded {
             .as_str()
             .filter(|s| !s.trim().is_empty())
             .context("The model returned no text. Try a shorter question or another model.")?;
+        self.used_tokens = (result["input_tokens"]
+            .as_u64()
+            .context("Missing input count")?
+            + result["output_tokens"]
+                .as_u64()
+                .context("Missing output count")?) as usize;
         emit(json!({
             "type":"complete", "text":content, "truncated":result["truncated"],
             "timing": timing,
@@ -130,7 +164,7 @@ impl Session {
         id: &str,
         expansion: Option<ChatWindow>,
         emit: &impl Fn(Value),
-    ) -> Result<&Loaded> {
+    ) -> Result<&mut Loaded> {
         ensure!(
             directory.is_absolute(),
             "Choose an absolute model directory."
@@ -191,11 +225,39 @@ impl Session {
                 path,
                 model,
                 model_limit,
+                used_tokens: 0,
             });
         }
-        let loaded = self.loaded.as_ref().unwrap();
+        let loaded = self.loaded.as_mut().unwrap();
         emit(json!({"type":"loaded","modelMemory":loaded.model.memory}));
         Ok(loaded)
+    }
+
+    async fn resize(&mut self, grow: bool, emit: &impl Fn(Value)) {
+        let Some(loaded) = self.loaded.as_ref() else {
+            return;
+        };
+        let previous = loaded.model.context_size;
+        let Some(window) = idle_window(previous, loaded.used_tokens, loaded.model_limit, grow)
+        else {
+            return;
+        };
+        let loaded = self.loaded.take().unwrap();
+        match loaded
+            .model
+            .resize_idle_chat(window.minimum, window.target)
+            .await
+        {
+            Ok(Some(model)) => {
+                if model.context_size != previous {
+                    emit(json!({"type":"loaded","modelMemory":model.memory}));
+                }
+                self.loaded = Some(Loaded { model, ..loaded });
+            }
+            // A failed shrink can leave the weights without a usable context.
+            // A later send reloads from the saved history as usual.
+            Ok(None) | Err(_) => emit(json!({"type":"unloaded"})),
+        }
     }
 
     async fn run(&mut self, request: Request, emit: &(impl Fn(Value) + Sync)) -> Result<()> {
@@ -249,6 +311,7 @@ impl Session {
                 self.loaded = None;
                 emit(json!({"type":"unloaded"}));
             }
+            Request::Resize { grow } => self.resize(grow, emit).await,
             Request::Chat {
                 directory,
                 model,
@@ -450,6 +513,25 @@ mod tests {
         assert_eq!(ChatWindow::expanded(35_001, 48_000).unwrap().target, 48_000);
         assert!(ChatWindow::expanded(1025, 1024).is_none());
         assert!(ChatWindow::expanded(ChatWindow::MAXIMUM + 1, 1_048_576).is_none());
+    }
+
+    #[test]
+    fn idle_changes_protect_the_last_turn_reply_and_model_limits() {
+        let resize = |current, used, grow| idle_window(current, used, 1_048_576, grow);
+        assert_eq!(resize(32768, 100, false).unwrap().target, 4096);
+        assert_eq!(resize(32768, 11000, false).unwrap().target, 16384);
+        assert!(resize(32768, 31000, false).is_none());
+        assert!(resize(4096, 0, false).is_none());
+        assert!(idle_window(1024, 10, 1024, true).is_none());
+        let growth = resize(4096, 100, true).unwrap();
+        assert_eq!((growth.minimum, growth.target), (5120, 32768));
+        assert_eq!(resize(32768, 25000, true).unwrap().target, 65536);
+        assert_eq!(
+            idle_window(32768, 25000, 48000, true).unwrap().target,
+            48000
+        );
+        assert!(resize(262144, 250000, true).is_none());
+        assert!(resize(32768, 100, true).is_none());
     }
 
     #[test]

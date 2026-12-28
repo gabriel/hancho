@@ -111,8 +111,9 @@ struct Message: Codable, Equatable, Sendable {
 }
 
 struct ModelRequest: Encodable, Sendable {
-    enum Operation: String, Encodable { case download, lookup, `import`, inspect, load, unload, chat }
+    enum Operation: String, Encodable { case download, lookup, `import`, inspect, load, unload, resize, chat }
     let operation: Operation
+    var grow: Bool?
     var directory: String?
     var model: String?
     var messages: [Message]?

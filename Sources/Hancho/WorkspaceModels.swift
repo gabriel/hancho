@@ -2,6 +2,47 @@ import Foundation
 import FritzChatCore
 import FritzChatUI
 
+/// Two consecutive idle samples must agree. A wider recovery threshold and
+/// cooldown keep a resize from immediately triggering its own reversal.
+struct IdleContextPolicy {
+    enum Direction { case grow, shrink }
+    private var pending: Direction?
+    private var nextGrowth: ContinuousClock.Instant?
+    private var nextShrink: ContinuousClock.Instant?
+
+    mutating func resetSamples() { pending = nil }
+
+    mutating func sample(_ pressure: DispatchSource.MemoryPressureEvent?, freeAndCached bytes: UInt64?,
+                         now: ContinuousClock.Instant) -> Direction? {
+        let gib: UInt64 = 1 << 30
+        guard let bytes, pressure == .normal || pressure == .warning else {
+            resetSamples()
+            return nil
+        }
+        let direction: Direction
+        if bytes < 2 * gib || (pressure == .warning && bytes < 5 * gib / 2) {
+            direction = .shrink
+        } else if pressure == .normal && bytes >= 3 * gib {
+            direction = .grow
+        } else {
+            resetSamples()
+            return nil
+        }
+        guard direction == pending else { pending = direction; return nil }
+        switch direction {
+        case .shrink:
+            if let nextShrink, now < nextShrink { return nil }
+            nextShrink = now.advanced(by: .seconds(30))
+            nextGrowth = nextShrink
+        case .grow:
+            if let nextGrowth, now < nextGrowth { return nil }
+            nextGrowth = now.advanced(by: .seconds(60))
+        }
+        resetSamples()
+        return direction
+    }
+}
+
 struct ModelStorage {
     private static let key = "modelsDirectory"
     private let defaults: UserDefaults
@@ -207,6 +248,7 @@ extension Workspace {
             loaded.lastTiming = status?.lastTiming
         }
         status = loaded
+        monitorContext()
         if let memory = event.modelMemory {
             var fits = contextFits[model] ?? ModelContextFits()
             let lastFit = memory.quantized ? fits.quantized : fits.standard

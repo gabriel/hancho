@@ -167,6 +167,39 @@ fit its original budgets. See the [4K to 32K comparison](local-inference.md#why-
 No system-wide GPU settings were changed. The host reserve is a preflight
 allowance. Other processes can consume it after the check.
 
+## When the window changes between replies
+
+While a model is loaded, Hancho checks about every five seconds, even
+with Model Status closed. Two consecutive idle readings must agree.
+Starting a send resets that count. A critical event still stops inference
+and releases the model immediately.
+
+| Free and cached memory | macOS pressure | What Hancho can do |
+| --- | --- | --- |
+| Below 2 GiB | Normal | Shrink the window. |
+| Below 2.5 GiB | Warning | Shrink the window. |
+| At least 3 GiB | Normal | Measure a larger window and grow only if it fits. |
+| Other readings, including unknown values | | Keep the current window. |
+
+Hancho waits 30 seconds after a shrink check before trying another resize.
+It waits 60 seconds between growth checks, but can still shrink sooner.
+These thresholds are app policy. They do not predict when macOS will
+raise a pressure warning.
+
+For example, with 4.16 GiB free and cached, optional growth can spend
+up to 1.16 GiB on the **entire** new cache, compute buffers and a temporary
+copy of the active tokens. The old window stays usable until the new one
+is ready. Metal must have room under its ordinary budget. A warning or
+another app taking that space can delay growth, even with 3.50 GiB of
+additional pageable app memory.
+
+**Idle resize** shows the most recent change to this allocation. **Buffers
+released** or **Buffers added** compares the two sets of model buffers.
+Other apps and macOS can use released space immediately, so the change
+in free memory may differ. A shrink frees the old cache first. Hancho
+retains the chat and draft and rebuilds the prompt on the next send.
+The last load or send and its peak pressure remain available separately.
+
 ## What ran on the 24 GiB Mac
 
 The following are individual trials on an M4 Pro with macOS 27.3. A
