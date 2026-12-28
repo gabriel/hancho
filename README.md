@@ -41,9 +41,9 @@ In the model picker, type a search and press Return to select the first match.
 
 Open **Models → Local Models…** to compare downloads. The highest
 [**Score**](docs/local-model-discovery.md#how-the-score-works) comes first.
-Expand a model to see which files and machines were tested. Scores without
-**≈** come from [Kingy AI](https://kingy.ai/local-ai-scoreboard/) runs on
-that download. **≈** marks estimates.
+Expand a model to see whether its score is estimated or measured on that
+download, along with the files and machines tested by
+[Kingy AI](https://kingy.ai/local-ai-scoreboard/).
 
 **Popularity** shows all-time Hugging Face downloads across each source
 repository. Click it for the most downloads first. **Download** sorts by file
@@ -51,7 +51,9 @@ size. You can also sort by total or active parameters, quantization or
 variant. Click a column again to reverse the order. For numeric version
 ordering, choose **Version** in the sort menu.
 
-Choose **Families** to collapse a group or **Show Only** to compare its models.
+Choose **Families** to browse by family and major version. For example,
+expand **Qwen → 4.x** to see the Qwen4 builds. Collapse a version or the
+whole family. **Show Only** compares one family across versions.
 **All Families** restores the previous view. Shuffle picks another visible
 result. **Runnable** filters by the memory budget at the reference context.
 Choose **For This Mac** for up to three compatible picks from different
@@ -89,7 +91,9 @@ the tested window, app, KV cache and starting memory.
 available to chat. The catalog shows the estimated model budget beside the
 Mac’s installed RAM. It accounts for other apps and Metal and uses at most
 75% of installed RAM. **Less context** means a shorter window may help.
-**Low memory** means even the weights could exhaust the budget. A warning
+**May fit** means closing other apps may make room for the weights.
+**Low memory** means there is no budget left after reserves, or the weights
+alone would exhaust the Mac’s maximum model budget. The current estimate
 takes precedence over a past test.
 
 The **Model Status** percentage in the toolbar includes free and cached memory
