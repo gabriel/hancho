@@ -32,35 +32,55 @@ ddd refs/tags/2.0.0-beta.1"""
             _, updated = beta.refresh(("model-catalog", pin))
             self.assertEqual(updated["state"], {"revision": "a" * 40})
             self.assertEqual(remote.call_args.args[0][-1], "HEAD")
-            self.assertEqual(libraries.out_of_date(pin), "a" * 12)
-            self.assertEqual(libraries.out_of_date(updated), "")
+            with patch("libraries.upstream_info", return_value=("2026-12-29", "Improved catalog")) as info:
+                self.assertEqual(libraries.out_of_date(updated), libraries.Update(""))
+                info.assert_not_called()
+                expected = libraries.Update("a" * 12, "2026-12-29", "Improved catalog")
+                self.assertEqual(libraries.out_of_date(pin), expected)
+                self.assertEqual(info.call_args.args, (pin["location"], "a" * 40))
+                info.side_effect = subprocess.TimeoutExpired("git", 5)
+                self.assertEqual(libraries.out_of_date(pin), libraries.Update("a" * 12))
             remote.side_effect = subprocess.CalledProcessError(1, "git")
             with self.assertRaises(subprocess.CalledProcessError):
                 beta.refresh(("model-catalog", pin))
+
+    def test_upstream_info_uses_advertised_commit_and_utc_date(self):
+        with tempfile.TemporaryDirectory() as repo:
+            git = ["git", "-C", repo]
+            subprocess.run([*git, "init", "-q"], check=True)
+            subprocess.run([*git, "config", "uploadpack.allowFilter", "true"], check=True)
+            commit = [*git, "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                      "commit", "-q", "--allow-empty", "--no-gpg-sign", "-m"]
+            env = dict(os.environ, GIT_COMMITTER_DATE="2026-12-28T22:00:00-08:00")
+            subprocess.run([*commit, "Advertised title\n\nBody"], env=env, check=True)
+            revision = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+            subprocess.run([*commit, "Later commit"], env=env, check=True)
+            info = libraries.upstream_info(Path(repo).as_uri(), revision)
+            self.assertEqual(info, ("2026-12-29", "Advertised title"))
 
     def test_version_updates_only_show_newer_stable_tags(self):
         pin = {"location": "https://github.com/example/lib", "state": {"version": "1.9.0", "revision": "old"}}
         refs = "aaa refs/tags/v1.10.0\nbbb refs/tags/2.0.0-beta.1"
         with patch("subprocess.check_output", return_value=refs) as remote:
-            self.assertEqual(libraries.out_of_date(pin), "1.10.0")
+            self.assertEqual(libraries.out_of_date(pin).label, "1.10.0")
             self.assertIn("--tags", remote.call_args.args[0])
             pin["state"]["version"] = "1.10.0"
-            self.assertEqual(libraries.out_of_date(pin), "")
+            self.assertEqual(libraries.out_of_date(pin).label, "")
             pin["state"]["version"] = "1.11.0"
-            self.assertEqual(libraries.out_of_date(pin), "")
+            self.assertEqual(libraries.out_of_date(pin).label, "")
 
     def test_report_lookup_failures_are_nonfatal(self):
         pin = {"location": libraries.LLAMA_URL, "state": {"revision": "old"}}
         with patch("subprocess.check_output", side_effect=subprocess.TimeoutExpired("git", 5)) as remote:
-            self.assertEqual(libraries.out_of_date(pin), "unknown")
+            self.assertEqual(libraries.out_of_date(pin).label, "unknown")
             self.assertEqual(remote.call_args.kwargs["timeout"], 5)
             self.assertEqual(remote.call_args.kwargs["env"]["GIT_TERMINAL_PROMPT"], "0")
             remote.side_effect = subprocess.CalledProcessError(1, "git")
-            self.assertEqual(libraries.out_of_date(pin), "unknown")
+            self.assertEqual(libraries.out_of_date(pin).label, "unknown")
         with patch("subprocess.check_output", return_value=""):
-            self.assertEqual(libraries.out_of_date(pin), "unknown")
+            self.assertEqual(libraries.out_of_date(pin).label, "unknown")
             pin["state"]["version"] = "1.0.0"
-            self.assertEqual(libraries.out_of_date(pin), "unknown")
+            self.assertEqual(libraries.out_of_date(pin).label, "unknown")
 
     def test_scratch_manifests_and_lockfiles_agree(self):
         root = Path.cwd()
@@ -126,10 +146,16 @@ ddd refs/tags/2.0.0-beta.1"""
             with (
                 patch("libraries.checkout_info", return_value=("2026-12-28", "Commit subject")),
                 patch("libraries.latest", side_effect=upstream),
+                patch("libraries.upstream_info", return_value=("2026-12-29", "New llama.cpp title")) as info,
             ):
                 libraries.report()
+                info.assert_called_once()
         header, *rows = output.getvalue().splitlines()
         column = slice(header.index("Out of date"), header.index("Date (UTC)"))
+        index = next(i for i, row in enumerate(rows) if row.startswith("llama.cpp "))
+        latest = rows.pop(index + 1)
+        self.assertEqual(latest[column].strip(), "Latest")
+        self.assertEqual(latest[header.index("Date (UTC)"):], "2026-12-29  New llama.cpp title")
         updates = {row.split()[0]: row[column].strip() for row in rows[:-1]}
         self.assertEqual(updates.pop("llama.cpp"), "a" * 12)
         self.assertEqual(updates.pop("fritz"), "unknown")
