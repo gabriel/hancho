@@ -128,7 +128,8 @@ def check_beta_pin(item):
 
 
 def report():
-    checkouts = Path(os.environ["HANCHO_DERIVED_DATA"]) / "SourcePackages/checkouts"
+    default = Path(os.environ["HANCHO_DERIVED_DATA"]) / "SourcePackages"
+    checkouts = Path(os.getenv("HANCHO_SOURCE_PACKAGES", default)) / "checkouts"
     pins = swift_pins()
     local = os.getenv("HANCHO_BETA_LIBRARIES")
     if local:
