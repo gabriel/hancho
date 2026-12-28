@@ -1,0 +1,20 @@
+# Single chat and archived chats
+
+## User
+
+What harness or tools does Hancho have, if any?
+
+Ok we want to expose the running model as a service that other clients can use.. Hancho is primarily a local model catalog and optimized model runner for MacOS. How best to do this? Basically we are a better version of Ollama, so do what Ollama does but better. Don't make mistakes.
+
+## Scope clarification
+
+- Recommend the architecture, compatibility targets and rollout first
+- Both OpenAI-compatible and Ollama clients on this Mac
+
+## Follow-up
+
+Also remove the projects and threads sidebar UI... Just have a single chat. New chat will archive the old one. Archived chats over 30 days should be removed (30 days, configurable in Settings), Put archived chats in Settings. Create sidebar in Settings for these new sections. The single chat is because Hancho is primarily a model runner not a full fledged client, but the chat is lightweight way to test local models as needed.
+
+## Delegated PR monitoring
+
+Monitor the Hancho PR for branch codex/single-chat-archive through completion on its current head. Inspect GitHub Actions failures, fix reproducible failures on this branch, commit and push any necessary fixes, and monitor again after any push. Coordinate with me before editing so we avoid conflicts. Do not launch the app or run GUI tests locally. Use the shared runner-ci Mac mini checks, follow AGENTS.md, append any further delegated prompts to the same prompt log, and report the checked SHA, test outcomes and run URL. Do not merge.

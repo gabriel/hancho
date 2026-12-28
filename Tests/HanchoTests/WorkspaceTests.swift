@@ -240,14 +240,6 @@ import XCTest
         XCTAssertTrue(workspace.models.contains { $0.id == archived.id })
     }
 
-    private func firstProject(_ workspace: Workspace) throws {
-        let editor = try XCTUnwrap(workspace.editor)
-        XCTAssertEqual(editor.name, "First Project")
-        XCTAssertTrue(workspace.history.projects.isEmpty)
-        workspace.saveProject(editor, model: nil)
-        XCTAssertNil(workspace.editor)
-    }
-
     private func waitForOperation(_ workspace: Workspace) async throws {
         let deadline = ContinuousClock.now + .seconds(60)
         while workspace.busy && ContinuousClock.now < deadline {
@@ -272,8 +264,7 @@ import XCTest
 
         let workspace = try open(root)
         XCTAssertEqual(workspace.recentIDs, [model.path])
-        try firstProject(workspace)
-        let chat = try XCTUnwrap(workspace.history.chat)
+        let chat = workspace.history.chat
         workspace.openFile(model, for: workspace.modelTarget)
         try await waitForOperation(workspace)
         workspace.toggle(model.path)
@@ -295,8 +286,7 @@ import XCTest
         let model = root.appending(path: "memory.gguf")
         try TinyModel.write(to: model)
         let workspace = try open(root)
-        try firstProject(workspace)
-        let chat = try XCTUnwrap(workspace.history.chat)
+        let chat = workspace.history.chat
         workspace.openFile(model, for: workspace.modelTarget)
         try await waitForOperation(workspace)
         workspace.toggle(model.path)
@@ -464,8 +454,7 @@ import XCTest
             try TinyModel.write(to: model)
             let workspace = try open(root, pressure: level)
             let reason = level == nil ? "Hancho couldn’t check memory pressure on this Mac. Try again." : Workspace.memoryMessage
-            try firstProject(workspace)
-            let chat = try XCTUnwrap(workspace.history.chat)
+            let chat = workspace.history.chat
             workspace.openFile(model, for: workspace.modelTarget)
             try await waitForOperation(workspace)
             workspace.toggle(model.path)
@@ -493,8 +482,7 @@ import XCTest
         let model = root.appending(path: "warning.gguf")
         try TinyModel.write(to: model)
         let workspace = try open(root, pressure: .warning)
-        try firstProject(workspace)
-        let chat = try XCTUnwrap(workspace.history.chat)
+        let chat = workspace.history.chat
         workspace.openFile(model, for: workspace.modelTarget)
         try await waitForOperation(workspace)
         workspace.toggle(model.path)
@@ -515,8 +503,7 @@ import XCTest
         let model = root.appending(path: "pressure.gguf")
         try TinyModel.write(to: model)
         let workspace = try open(root)
-        try firstProject(workspace)
-        let chat = try XCTUnwrap(workspace.history.chat)
+        let chat = workspace.history.chat
         workspace.openFile(model, for: workspace.modelTarget)
         try await waitForOperation(workspace)
         workspace.toggle(model.path)
@@ -557,8 +544,7 @@ import XCTest
         let model = root.appending(path: "small.gguf")
         try TinyModel.write(to: model)
         let workspace = try open(root)
-        try firstProject(workspace)
-        let chat = try XCTUnwrap(workspace.history.chat)
+        let chat = workspace.history.chat
         workspace.selectModel(model.path)
         let oversized = String(repeating: "z", count: 1200)
         workspace.editDraft(oversized, chat: chat.id)
@@ -570,14 +556,12 @@ import XCTest
         await workspace.shutdown()
     }
 
-    func testNativeTurnStaysWithItsChatAcrossProjectSwitchAndRelaunch() async throws {
+    func testNewChatWaitsForTheNativeTurnAndRestoreSurvivesRelaunch() async throws {
         let root = try directory()
         let model = root.appending(path: "tiny chat.gguf")
         try TinyModel.write(to: model)
         let workspace = try open(root)
-        try firstProject(workspace)
-        let firstProject = try XCTUnwrap(workspace.history.project)
-        let original = try XCTUnwrap(workspace.history.chat)
+        let original = workspace.history.chat
         workspace.editDraft("Hello", chat: original.id)
         XCTAssertFalse(workspace.canSend)
         workspace.openFile(model, for: workspace.modelTarget)
@@ -591,56 +575,50 @@ import XCTest
         XCTAssertNil(workspace.status)
         workspace.send()
         XCTAssertNotNil(workspace.reply)
+        XCTAssertFalse(workspace.canReplaceChat)
         workspace.newChat()
-        let next = try XCTUnwrap(workspace.history.chat)
-        XCTAssertEqual(next.model, model.path)
-        workspace.editDraft("Independent draft", chat: next.id)
-        workspace.newProject()
-        let editor = try XCTUnwrap(workspace.editor)
-        editor.name = "Notes"
-        workspace.saveProject(editor, model: nil)
-        let notes = try XCTUnwrap(workspace.history.chat)
-        XCTAssertNil(notes.model)
-        workspace.editDraft("Notes draft", chat: notes.id)
+        workspace.deleteChat(original.id)
+        XCTAssertEqual(workspace.history.chat.id, original.id)
         try await waitForOperation(workspace)
+        XCTAssertTrue(workspace.canReplaceChat)
+        workspace.newChat()
+        let next = workspace.history.chat
+        XCTAssertNotEqual(next.id, original.id)
+        XCTAssertEqual(next.model, model.path)
+        XCTAssertEqual(workspace.status?.phase, .loaded)
+        XCTAssertEqual(workspace.history.archived.map(\.id), [original.id])
+        workspace.editDraft("Independent draft", chat: next.id)
         XCTAssertTrue(workspace.history.turns.isEmpty)
-        XCTAssertEqual(workspace.history.draft, "Notes draft")
         await workspace.shutdown()
 
         let reopened = try open(root)
-        XCTAssertEqual(reopened.history.chat?.id, notes.id)
-        XCTAssertEqual(reopened.history.draft, "Notes draft")
-        reopened.selectProject(firstProject.id)
-        XCTAssertEqual(reopened.history.chat?.id, next.id)
+        XCTAssertEqual(reopened.history.chat.id, next.id)
         XCTAssertEqual(reopened.selectedModel?.name, "tiny chat")
         XCTAssertTrue(reopened.installed.contains(model.path))
-        XCTAssertEqual(reopened.history.chat?.title, "Independent draft")
-        XCTAssertEqual(reopened.history.chat?.model, model.path)
         XCTAssertEqual(reopened.history.draft, "Independent draft")
-        reopened.selectChat(original.id)
-        XCTAssertEqual(reopened.history.turns.map(\.response), ["OK"], reopened.currentError ?? "")
+        XCTAssertTrue(reopened.restoreChat(original.id))
+        XCTAssertEqual(reopened.history.archived.map(\.title), ["Independent draft"])
+        XCTAssertEqual(reopened.history.turns.map(\.response), ["OK"])
         reopened.editDraft("What else?", chat: original.id)
         reopened.send()
+        XCTAssertFalse(reopened.restoreChat(next.id))
         try await waitForOperation(reopened)
         XCTAssertEqual(reopened.history.turns.map(\.response), ["OK", "Again"], reopened.currentError ?? "")
-        reopened.selectChat(next.id)
+        XCTAssertTrue(reopened.restoreChat(next.id))
         reopened.send()
         try await waitForOperation(reopened)
         XCTAssertEqual(reopened.history.turns.map(\.response), ["OK"], "The resident model must not carry history between chats.")
-        reopened.updateChat(next.id, action: .delete)
-        XCTAssertEqual(reopened.history.chat?.id, original.id)
-        XCTAssertEqual(reopened.history.turns.count, 2)
-        reopened.deleteProject(firstProject.id)
-        XCTAssertEqual(reopened.history.chat?.id, notes.id)
-        XCTAssertEqual(reopened.history.draft, "Notes draft")
+        reopened.deleteChat(next.id)
+        XCTAssertTrue(reopened.history.turns.isEmpty)
+        XCTAssertEqual(reopened.history.archived.map(\.id), [original.id])
+        XCTAssertFalse(reopened.restoreChat(next.id))
         await reopened.shutdown()
     }
 
     func testFailedLoadsAndCancellationPreserveTheRightDraft() async throws {
         let root = try directory()
         let workspace = try open(root)
-        try firstProject(workspace)
-        let chat = try XCTUnwrap(workspace.history.chat)
+        let chat = workspace.history.chat
         let model = root.appending(path: "absent.gguf")
         workspace.selectModel(model.path)
         workspace.editDraft("  Try this\n", chat: chat.id)
@@ -667,7 +645,6 @@ import XCTest
         let root = try directory()
         let runtime = try NativeRuntime()
         let workspace = try Workspace(database: root.appending(path: "state.sqlite"), modelStorage: .init(override: root), runtime: runtime)
-        try firstProject(workspace)
         let model = try XCTUnwrap(workspace.models.first)
         let path = root.appending(path: model.file)
         try TinyModel.write(to: path)
@@ -675,7 +652,7 @@ import XCTest
         workspace.selectModel(model.id)
         for invalid in ["http://127.0.0.1:11434", "ollama", "openai", "bosun", "/tmp/model.bin"] {
             workspace.selectModel(invalid)
-            XCTAssertEqual(workspace.history.chat?.model, model.id)
+            XCTAssertEqual(workspace.history.chat.model, model.id)
         }
 
         let request = ModelRequest(operation: .chat, directory: root.path, model: path.path,
@@ -691,109 +668,164 @@ import XCTest
         await workspace.shutdown()
     }
 
-    func testSidebarSwitchesDirectlyBetweenProjectsAndKeepsActionsInTheirFolder() async throws {
-        let root = try directory()
-        let workspace = try open(root)
-        try firstProject(workspace)
-        let first = try XCTUnwrap(workspace.history.project)
-        let draft = try XCTUnwrap(workspace.history.chat)
-        workspace.editDraft("  Field\nnotes", chat: draft.id)
+    func testSingleChatSkipsBlanksAndGuardsStaleActions() async throws {
+        let workspace = try open(directory())
+        XCTAssertTrue(workspace.history.archived.isEmpty)
+        XCTAssertEqual(workspace.history.retentionDays, 30)
         workspace.newChat()
-        let other = try XCTUnwrap(workspace.history.chat)
-        workspace.newProject()
-        let editor = try XCTUnwrap(workspace.editor)
-        editor.name = "Weekend plans"
-        workspace.saveProject(editor, model: nil)
-        let weekend = try XCTUnwrap(workspace.history.project)
-        let plans = try XCTUnwrap(workspace.history.chat)
-        workspace.editDraft("Hiking", chat: plans.id)
-
-        XCTAssertEqual(workspace.history.projects.map { $0.chats.map(\.id) }, [[other.id, draft.id], [plans.id]])
-        XCTAssertEqual(workspace.history.projects.first?.chats.last?.title, "Field notes")
-        workspace.selectChat(draft.id)
-        XCTAssertEqual(workspace.history.project?.id, first.id)
-        XCTAssertEqual(workspace.history.draft, "  Field\nnotes")
-
-        workspace.renameChat(plans.id, title: "Trail map")
-        workspace.updateChat(plans.id, action: .archive)
-        workspace.selectChat(plans.id)
-        XCTAssertEqual(workspace.history.chat?.id, draft.id)
-        let folder = try XCTUnwrap(workspace.history.projects.last)
-        XCTAssertEqual(folder.chats.filter(\.archived).map(\.title), ["Trail map"])
-        XCTAssertEqual(folder.chats.filter { !$0.archived }.map(\.id), [try XCTUnwrap(folder.currentChat)])
-        workspace.updateChat(plans.id, action: .restore)
-        workspace.selectChat(plans.id)
-        XCTAssertEqual(workspace.history.draft, "Hiking")
-        workspace.updateChat(plans.id, action: .delete)
-        XCTAssertEqual(workspace.history.chat?.id, folder.currentChat)
-        XCTAssertEqual(workspace.history.project?.id, weekend.id)
-
-        workspace.newChat(in: first.id)
-        XCTAssertEqual(workspace.history.project?.id, first.id)
-        XCTAssertEqual(workspace.history.project?.chats.count, 3)
+        XCTAssertTrue(workspace.history.archived.isEmpty)
+        let first = workspace.history.chat
+        workspace.editDraft("  Field\nnotes", chat: first.id)
+        workspace.newChat()
+        let second = workspace.history.chat
+        XCTAssertEqual(workspace.history.archived.map(\.title), ["Field notes"])
+        workspace.editDraft("Late edit", chat: first.id)
+        workspace.deleteChat(first.id)
+        workspace.deleteArchivedChat(second.id)
+        XCTAssertEqual(workspace.history.chat.id, second.id)
         XCTAssertEqual(workspace.history.draft, "")
-        XCTAssertNil(workspace.storageError)
-        await workspace.shutdown()
-    }
-
-    func testRestoreIntoEmptyProjectReopensArchivedDraftAfterRelaunch() async throws {
-        let root = try directory()
-        let workspace = try open(root)
-        try firstProject(workspace)
-        let archived = try XCTUnwrap(workspace.history.chat)
-        workspace.editDraft("Keep these notes", chat: archived.id)
+        XCTAssertTrue(workspace.restoreChat(first.id))
+        XCTAssertEqual(workspace.history.draft, "  Field\nnotes")
+        XCTAssertTrue(workspace.history.archived.isEmpty)
+        workspace.renameChat(first.id, title: "Trip")
         workspace.newChat()
-        let active = try XCTUnwrap(workspace.history.chat)
-        workspace.updateChat(archived.id, action: .archive)
-        workspace.updateChat(active.id, action: .delete)
+        XCTAssertEqual(workspace.history.archived.map(\.title), ["Trip"])
+        workspace.deleteArchivedChat(first.id)
+        XCTAssertFalse(workspace.restoreChat(first.id))
+        XCTAssertTrue(workspace.history.archived.isEmpty)
         await workspace.shutdown()
-
-        let reopened = try open(root)
-        XCTAssertNil(reopened.history.chat)
-        XCTAssertEqual(reopened.history.project?.chats.map(\.id), [archived.id])
-        reopened.updateChat(archived.id, action: .restore)
-        XCTAssertEqual(reopened.history.chat?.id, archived.id)
-        XCTAssertEqual(reopened.history.draft, "Keep these notes")
-        await reopened.shutdown()
     }
 
-    func testPreviousChatsAndModelChoicesStayWithTheRightProject() async throws {
+    func testArchivedChatsKeepTheirModelAndReasoningLevel() async throws {
         let root = try directory()
         let workspace = try open(root)
-        try firstProject(workspace)
-        let first = try XCTUnwrap(workspace.history.chat)
+        let first = workspace.history.chat
         let model = try XCTUnwrap(workspace.models.first { $0.guidance.efforts.count > 1 })
         let effort = try XCTUnwrap(model.guidance.efforts.first { $0 != model.guidance.defaultEffort })
         try TinyModel.write(to: model.url(in: root))
         workspace.refreshModels()
         let target = workspace.modelTarget
-        workspace.newChat()
-        let second = try XCTUnwrap(workspace.history.chat)
-        workspace.use(model, for: target)
-        XCTAssertNil(workspace.history.chat?.model, "A selection from another chat must not replace this chat's model.")
-        workspace.selectChat(first.id)
         workspace.use(model, for: target)
         workspace.setEffort(effort)
         workspace.editDraft("Unfinished", chat: first.id)
-        workspace.selectChat(second.id)
-        workspace.updateChat(first.id, action: .archive)
-        workspace.selectChat(first.id)
-        XCTAssertEqual(workspace.history.chat?.id, second.id)
+        workspace.newChat()
+        let second = workspace.history.chat
+        XCTAssertEqual(second.model, model.id)
+        XCTAssertEqual(second.effort, effort)
+        let other = root.appending(path: "Other.gguf").path
+        workspace.selectModel(other)
+        workspace.use(model, for: target)
+        XCTAssertEqual(workspace.history.chat.model, other)
+        workspace.editDraft("Second draft", chat: second.id)
         await workspace.shutdown()
 
         let reopened = try open(root)
-        let previous = try XCTUnwrap(reopened.history.project?.chats.first { $0.id == first.id })
-        XCTAssertTrue(previous.archived)
-        XCTAssertEqual(previous.title, "Unfinished")
-        reopened.updateChat(previous.id, action: .restore)
-        reopened.selectChat(previous.id)
+        XCTAssertEqual(reopened.history.chat.id, second.id)
+        XCTAssertTrue(reopened.restoreChat(first.id))
         XCTAssertEqual(reopened.history.draft, "Unfinished")
+        XCTAssertEqual(reopened.history.chat.model, model.id)
         XCTAssertEqual(reopened.effort, effort)
-        XCTAssertEqual(reopened.recentIDs.first, model.id)
-        reopened.updateChat(second.id, action: .delete)
-        XCTAssertEqual(reopened.history.chat?.id, first.id)
-        XCTAssertEqual(reopened.history.project?.chats.map(\.id), [first.id])
+        XCTAssertEqual(reopened.history.archived.map(\.id), [second.id])
+        XCTAssertTrue(reopened.restoreChat(second.id))
+        XCTAssertEqual(reopened.history.draft, "Second draft")
+        XCTAssertEqual(reopened.history.chat.model, other)
         await reopened.shutdown()
+    }
+
+    func testArchiveAgeUsesTimeOfArchivingAndCascadesOnlyExpiredTurns() async throws {
+        let root = try directory()
+        let url = root.appending(path: "chat.sqlite")
+        let db = try ChatDatabase(url: url)
+        let day: TimeInterval = 86_400
+        let now = Date(timeIntervalSince1970: floor(Date.now.timeIntervalSince1970))
+        let first = try db.history().chat.id
+        try db.begin("Old question", chat: first)
+        let second = try db.replaceChat(first, now: now.addingTimeInterval(-31 * day)).chat.id
+        try db.saveDraft("Keep", chat: second)
+        let active = try db.replaceChat(second, now: now.addingTimeInterval(-12 * day)).chat.id
+        try db.saveDraft("Active", chat: active)
+        try db.begin("Current question", chat: active)
+        try db.saveDraft("Current draft", chat: active)
+
+        let workspace = try open(root)
+        XCTAssertEqual(workspace.history.archived.map(\.id), [second], "Opening the app prunes expired chats.")
+        XCTAssertFalse(workspace.restoreChat(first))
+        workspace.pruneArchive(now: now, retentionDays: 12)
+        XCTAssertEqual(workspace.history.archived.map(\.id), [second], "Keep chats at the exact cutoff.")
+        workspace.pruneArchive(now: now.addingTimeInterval(1))
+        XCTAssertTrue(workspace.history.archived.isEmpty)
+        workspace.pruneArchive(now: now.addingTimeInterval(400 * day))
+        XCTAssertEqual(workspace.history.chat.id, active)
+        XCTAssertEqual(workspace.history.turns.map(\.prompt), ["Current question"])
+        XCTAssertEqual(workspace.history.draft, "Current draft")
+        await workspace.shutdown()
+        XCTAssertEqual(try ChatDatabase(url: url).history().retentionDays, 12)
+        var handle: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READONLY, nil), SQLITE_OK)
+        defer { sqlite3_close(handle) }
+        var statement: OpaquePointer?
+        XCTAssertEqual(sqlite3_prepare_v2(handle, "SELECT chat FROM turns", -1, &statement, nil), SQLITE_OK)
+        defer { sqlite3_finalize(statement) }
+        XCTAssertEqual(sqlite3_step(statement), SQLITE_ROW)
+        XCTAssertEqual(sqlite3_column_int64(statement, 0), active)
+        XCTAssertEqual(sqlite3_step(statement), SQLITE_DONE)
+    }
+
+    func testFailedRestoreRollsBackAndRearchiveStartsANewRetentionPeriod() throws {
+        let db = try ChatDatabase(url: directory().appending(path: "chats.sqlite"))
+        let initial = try db.history().chat.id
+        try db.saveDraft("Draft", chat: initial)
+        let then = Date(timeIntervalSince1970: 1_700_000_000)
+        let second = try db.replaceChat(initial, now: then).chat.id
+        try db.saveDraft("Other", chat: second)
+        XCTAssertThrowsError(try db.replaceChat(second, restoring: -1))
+        XCTAssertEqual(try db.history().draft, "Other")
+        XCTAssertEqual(try db.history().archived.map(\.id), [initial])
+        let later = then.addingTimeInterval(20 * 86_400)
+        _ = try db.replaceChat(second, restoring: initial, now: later)
+        let history = try db.replaceChat(initial, restoring: second, now: later)
+        XCTAssertEqual(history.archived.first?.archivedAt, later)
+        XCTAssertThrowsError(try db.change { try db.pruneArchive(now: later, retentionDays: 0) })
+        XCTAssertEqual(try db.history().retentionDays, 30)
+        let pruned = try db.change { try db.pruneArchive(now: later.addingTimeInterval(10 * 86_400), retentionDays: 7) }
+        XCTAssertTrue(pruned.archived.isEmpty)
+        XCTAssertEqual(pruned.draft, "Other")
+    }
+
+    func testUpgradeKeepsSelectedChatAndGivesAllOlderChatsAFullRetentionPeriod() async throws {
+        let root = try directory()
+        let path = root.appending(path: "chat.sqlite")
+        var connection: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(path.path, &connection), SQLITE_OK)
+        let result = sqlite3_exec(connection, """
+            CREATE TABLE projects(id INTEGER PRIMARY KEY, name TEXT, selected INTEGER, current_chat INTEGER, model TEXT);
+            CREATE TABLE chats(id INTEGER PRIMARY KEY, project INTEGER, title TEXT, draft TEXT, model TEXT,
+                               archived INTEGER, updated_at INTEGER, effort TEXT);
+            CREATE TABLE turns(id INTEGER PRIMARY KEY, chat INTEGER REFERENCES chats ON DELETE CASCADE,
+                               prompt TEXT, response TEXT, outcome TEXT, error TEXT);
+            CREATE TABLE local_files(path TEXT, name TEXT, size INTEGER, context INTEGER, repository TEXT);
+            CREATE TABLE model_settings(id TEXT, quantized INTEGER, standard_fit INTEGER, quantized_fit INTEGER, last_used INTEGER);
+            INSERT INTO projects VALUES (1, 'Other', 0, 1, NULL), (2, 'Selected', 1, 3, NULL);
+            INSERT INTO chats VALUES (1, 1, NULL, 'From another project', NULL, 0, 1000, NULL),
+                                     (2, 2, 'Previously archived', '', 'older', 1, 500, NULL),
+                                     (3, 2, 'Current', 'Keep typing', 'selected', 0, 900, NULL);
+            INSERT INTO turns VALUES (1, 2, 'Hello', 'OK', 'complete', NULL);
+            PRAGMA user_version = 2;
+            """, nil, nil, nil)
+        sqlite3_close(connection)
+        XCTAssertEqual(result, SQLITE_OK)
+        let start = Date.now.addingTimeInterval(-1)
+        let workspace = try open(root)
+        XCTAssertEqual(workspace.history.chat.id, 3)
+        XCTAssertEqual(workspace.history.chat.model, "selected")
+        XCTAssertEqual(workspace.history.draft, "Keep typing")
+        XCTAssertEqual(workspace.history.archived.map(\.title), ["From another project", "Previously archived"])
+        XCTAssertTrue(workspace.history.archived.allSatisfy { $0.archivedAt >= start })
+        XCTAssertTrue(workspace.restoreChat(2))
+        XCTAssertEqual(workspace.history.turns.map(\.response), ["OK"])
+        XCTAssertTrue(workspace.restoreChat(1))
+        XCTAssertEqual(workspace.history.draft, "From another project")
+        await workspace.shutdown()
     }
 
     func testAmbiguousPreviousDebugProfilesStaySeparate() throws {
@@ -802,11 +834,11 @@ import XCTest
         try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
         for suffix in ["12345678", "87654321"] {
             let database = try ChatDatabase(url: old.appending(path: "dev.fritz.Hondo.debug.\(suffix).sqlite"))
-            try database.createProject(suffix)
+            try database.saveDraft(suffix, chat: database.history().chat.id)
         }
         let target = try PreviousChats.database(in: root, bundleID: "dev.fritz.Hancho.debug.99999999")
         XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
-        XCTAssertTrue(try ChatDatabase(url: target).history().projects.isEmpty)
+        XCTAssertTrue(try ChatDatabase(url: target).history().draft.isEmpty)
     }
 
     func testPreviousDatabaseWithLiveWALUpgradesWithoutLosingDraftOrHistory() async throws {
@@ -831,9 +863,8 @@ import XCTest
         let id = "dev.fritz.Hancho.debug.87654321"
         let target = try PreviousChats.database(in: root, bundleID: id)
         let workspace = try Workspace(database: target, modelStorage: .init(override: root), runtime: NativeRuntime())
-        XCTAssertNil(workspace.editor)
-        XCTAssertEqual(workspace.history.project?.name, "Research")
-        XCTAssertEqual(workspace.history.chat?.title, "Earlier chat")
+        XCTAssertEqual(workspace.history.chat.id, 9)
+        XCTAssertEqual(workspace.history.chat.title, "Earlier chat")
         XCTAssertEqual(workspace.history.draft, "Follow-up")
         XCTAssertEqual(workspace.history.turns.map(\.response), ["OK"])
         workspace.editDraft("Updated", chat: 9)

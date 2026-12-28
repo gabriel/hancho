@@ -10,8 +10,6 @@ import XCTest
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let database = root.appending(path: "memory.sqlite")
-        let db = try ChatDatabase(url: database)
-        try db.createProject("Memory")
         let workspace = try Workspace(database: database, modelStorage: .init(override: root), runtime: NativeRuntime())
         removeFixture(root, afterClosing: workspace)
         let window = chatWindow(workspace)
@@ -36,7 +34,6 @@ import XCTest
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let database = root.appending(path: "stats.sqlite")
-        try ChatDatabase(url: database).createProject("Memory")
         let workspace = try Workspace(database: database, modelStorage: .init(override: root),
                                       runtime: NativeRuntime(), readPressure: { .normal })
         removeFixture(root, afterClosing: workspace)
@@ -138,94 +135,65 @@ import XCTest
         return try XCTUnwrap(window.childWindows?.first(where: \.isVisible))
     }
 
-    func testCreatingAndDeletingChatsUpdatesSidebarRows() async throws {
+    func testNewChatArchivesTheDraftAndSettingsShowsTheArchive() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let database = root.appending(path: "sidebar.sqlite")
-        let db = try ChatDatabase(url: database)
-        try db.createProject("First Project")
-        let original = try XCTUnwrap(db.history().chat)
-        try db.renameChat(original.id, title: "Where can I go see snow?")
-        let workspace = try Workspace(database: database, modelStorage: .init(override: root), runtime: NativeRuntime())
+        let workspace = try Workspace(database: root.appending(path: "archive.sqlite"),
+                                      modelStorage: .init(override: root), runtime: NativeRuntime())
         removeFixture(root, afterClosing: workspace)
         let window = chatWindow(workspace)
-        window.appearance = NSAppearance(named: .darkAqua)
+        window.appearance = NSAppearance(named: .aqua)
         window.makeKeyAndOrderFront(nil)
         defer { close(window) }
-        try await capture(window, name: "threads-start")
-        let list = try XCTUnwrap(find(NSTableView.self, in: try XCTUnwrap(window.contentView)))
-        let first = try XCTUnwrap(list.selectedRowIndexes.first)
-        let folder = list.rect(ofRow: first - 1)
-        func create(_ name: String) async throws {
-            try click(list.convert(NSPoint(x: folder.maxX - 24, y: folder.midY), to: nil), in: window)
-            try await capture(window, name: name)
-        }
-        func delete(_ row: Int, _ name: String, cancel: Bool = false) async throws {
-            let rect = list.rect(ofRow: row)
-            let point = list.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
-            let event = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            let actions = try XCTUnwrap(list.menu(for: event))
-            let item = try XCTUnwrap(actions.item(withTitle: "Delete Chat…"))
-            actions.performActionForItem(at: actions.index(of: item))
-            let deadline = ContinuousClock.now + .seconds(3)
-            while window.attachedSheet == nil && ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            let content = try XCTUnwrap(window.attachedSheet?.contentView)
-            let button = try XCTUnwrap(find(NSButton.self, in: content) { $0.title == (cancel ? "Cancel" : "Delete") })
-            button.performClick(nil)
-            while window.attachedSheet != nil && ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            XCTAssertNil(window.attachedSheet)
-            try await capture(window, name: name)
-        }
-        // Exercise the project compose button and the actual row menus, including
-        // a non-selected chat whose title matches the selected one.
-        try await create("threads-one")
-        XCTAssertEqual(list.numberOfRows, first + 2)
-        let older = try XCTUnwrap(workspace.history.chat)
-        XCTAssertNotEqual(older.id, original.id)
-        try await create("threads-two")
-        let newer = try XCTUnwrap(workspace.history.chat)
-        XCTAssertNotEqual(newer.id, older.id)
-        XCTAssertEqual(list.numberOfRows, first + 3)
-        try await delete(first + 1, "threads-cancel", cancel: true)
-        XCTAssertEqual(list.numberOfRows, first + 3)
-        XCTAssertEqual(try db.history().project?.chats.map(\.id), [newer.id, older.id, original.id])
-        try await delete(first + 1, "threads-remove-older")
-        XCTAssertEqual(workspace.history.project?.chats.map(\.id), [newer.id, original.id])
-        XCTAssertEqual(workspace.history.chat?.id, newer.id)
-        XCTAssertEqual(list.selectedRow, first)
-        XCTAssertEqual(list.numberOfRows, first + 2)
-        try await delete(first, "threads-remove-newer")
-        XCTAssertEqual(workspace.history.chat?.id, original.id)
-        XCTAssertEqual(list.numberOfRows, first + 1)
-        try await delete(first, "threads-empty")
-        XCTAssertEqual(list.numberOfRows, first)
-        XCTAssertNil(try db.history().chat)
-        try await create("threads-recreated")
-        XCTAssertEqual(list.numberOfRows, first + 1)
-        XCTAssertEqual(workspace.history.chat?.title, "New Chat")
+        try await capture(window, name: "onboarding")
+        let content = try XCTUnwrap(window.contentView)
+        XCTAssertNil(find(NSSplitView.self, in: content))
+        XCTAssertEqual(window.title, "Hancho")
+        let first = workspace.history.chat.id
+        workspace.editDraft("What should I take on a short hike?", chat: first)
+        let newChat = try XCTUnwrap(window.toolbar?.visibleItems?.first { $0.label == "New Chat" }?.view)
+        try click(newChat.convert(NSPoint(x: newChat.bounds.midX, y: newChat.bounds.midY), to: nil), in: window)
+        try await capture(window, name: "new-chat")
+        XCTAssertNotEqual(workspace.history.chat.id, first)
+        XCTAssertTrue(workspace.history.draft.isEmpty)
+        XCTAssertEqual(workspace.history.archived.map(\.id), [first])
+
+        workspace.editDraft("Help me plan a weekend in the mountains", chat: workspace.history.chat.id)
+        workspace.newChat()
+        let settings = NSHostingController(rootView: HanchoSettings(updater: AppUpdater(), workspace: workspace))
+        let panel = NSWindow(contentViewController: settings)
+        panel.isReleasedWhenClosed = false
+        panel.setContentSize(NSSize(width: 720, height: 500))
+        panel.makeKeyAndOrderFront(nil)
+        defer { close(panel) }
+        try await capture(panel, name: "settings-models")
+        let split = try XCTUnwrap(find(NSSplitView.self, in: settings.view))
+        let sidebar = try XCTUnwrap(find(NSTableView.self, in: try XCTUnwrap(split.arrangedSubviews.first)))
+        XCTAssertEqual(sidebar.numberOfRows, 3)
+        sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        try await capture(panel, name: "settings-archive")
+        XCTAssertEqual(sidebar.selectedRow, 1)
+        XCTAssertTrue(settings.view.fittingSize.width <= 720)
+        panel.appearance = NSAppearance(named: .darkAqua)
+        panel.setContentSize(NSSize(width: 640, height: 400))
+        try await capture(panel, name: "settings-archive-dark")
+        XCTAssertTrue(workspace.restoreChat(first))
+        XCTAssertEqual(workspace.history.draft, "What should I take on a short hike?")
+        workspace.deleteArchivedChat(try XCTUnwrap(workspace.history.archived.first?.id))
+        try await capture(panel, name: "settings-archive-empty")
+        sidebar.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+        try await capture(panel, name: "settings-updates")
+        XCTAssertEqual(sidebar.selectedRow, 2)
         await workspace.shutdown()
     }
 
-    func testProjectAndChatStayVisibleAtMinimumWidth() async throws {
+    func testSingleConversationStaysVisibleAtMinimumWidth() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         addTeardownBlock { try FileManager.default.removeItem(at: root) }
         let url = root.appending(path: "example.sqlite")
         let db = try ChatDatabase(url: url)
-        try db.createProject("Reading list")
-        let firstProject = try XCTUnwrap(db.history().project)
-        try db.createProject("Field notes")
-        try db.createProject("Weekend plans")
-        let draft = try XCTUnwrap(db.history().chat)
-        try db.saveDraft("Draft for Saturday", chat: draft.id)
-        try db.newChat(in: try XCTUnwrap(db.history().project?.id))
-        let chat = try XCTUnwrap(db.history().chat)
+        let chat = try db.history().chat
         try db.begin("What should I take on a short hike?", chat: chat.id)
         let turn = try XCTUnwrap(db.history().turns.first)
         try db.finish(turn.id, response: """
@@ -242,7 +210,6 @@ import XCTest
             - Add cucumber, carrots and roasted peppers.
             - Roll it up and pack an apple on the side.
             """, outcome: .complete, error: nil)
-        try db.selectProject(firstProject.id)
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -254,33 +221,17 @@ import XCTest
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         defer { close(window) }
-        try await capture(window, name: "empty")
-        let split = try XCTUnwrap(find(NSSplitView.self, in: host))
-        let sidebar = try XCTUnwrap(split.arrangedSubviews.first)
-        let detail = try XCTUnwrap(split.arrangedSubviews.last)
-        let list = try XCTUnwrap(find(NSTableView.self, in: sidebar))
-        let firstChatRow = try XCTUnwrap(list.selectedRowIndexes.first)
-        workspace.selectChat(chat.id)
+        XCTAssertNil(find(NSSplitView.self, in: host))
         let compact = try XCTUnwrap(workspace.models.min(by: { $0.name.count < $1.name.count }))
         try TinyModel.write(to: compact.url(in: root))
         workspace.refreshModels()
         workspace.selectModel(compact.id)
         XCTAssertEqual(workspace.history.turns.count, 2)
-        XCTAssertEqual(workspace.history.chat?.model, compact.id)
+        XCTAssertEqual(workspace.history.chat.model, compact.id)
         window.setContentSize(NSSize(width: 900, height: 620))
-        split.setPosition(248, ofDividerAt: 0)
         try await capture(window, name: "conversation")
-        XCTAssertEqual(window.title, "Weekend plans")
+        XCTAssertEqual(window.title, "Hancho")
         XCTAssertTrue(try XCTUnwrap(window.toolbar).items.contains { $0.label == "Models" })
-
-        // Both projects stay expanded. A child in another folder can be opened directly.
-        XCTAssertGreaterThan(list.selectedRow, firstChatRow)
-        list.selectRowIndexes(IndexSet(integer: firstChatRow), byExtendingSelection: false)
-        try await capture(window, name: "other-project")
-        XCTAssertEqual(window.title, firstProject.name)
-        XCTAssertEqual(workspace.history.project?.id, firstProject.id)
-        XCTAssertEqual(workspace.history.chat?.id, firstProject.currentChat)
-        workspace.selectChat(chat.id)
 
         // Exercise truncation separately from the ordinary conversation.
         let model = try XCTUnwrap(workspace.models.max(by: { $0.name.count < $1.name.count }))
@@ -288,21 +239,15 @@ import XCTest
         workspace.refreshModels()
         workspace.selectModel(model.id)
         window.appearance = NSAppearance(named: .darkAqua)
-        split.setPosition(316, ofDividerAt: 0)
         for width: CGFloat in [940, 900, 560] {
             window.setContentSize(NSSize(width: width, height: width == 940 ? 700 : 440))
             try await capture(window, name: "chat-\(Int(width))")
-            let left = sidebar.convert(sidebar.bounds, to: host)
-            let right = detail.convert(detail.bounds, to: host)
-            let transcript = try XCTUnwrap(find(NSScrollView.self, in: detail))
+            let transcript = try XCTUnwrap(find(NSScrollView.self, in: host))
             let viewport = transcript.convert(transcript.bounds, to: nil)
             XCTAssertEqual(viewport.maxY, window.frame.height, accuracy: 1)
             XCTAssertEqual(viewport.maxX, width, accuracy: 1)
             XCTAssertEqual(viewport.minY, 0, accuracy: 1)
-            XCTAssertGreaterThan(left.width, 0)
-            XCTAssertGreaterThanOrEqual(left.minX, 0)
-            XCTAssertLessThanOrEqual(right.maxX, width)
-            XCTAssertGreaterThanOrEqual(min(width, right.maxX) - max(left.maxX, right.minX), 320)
+            XCTAssertEqual(viewport.minX, 0, accuracy: 1)
             if width != 940 {
                 // Scroll a Markdown heading under the title at normal and minimum widths.
                 let clip = transcript.contentView
@@ -344,38 +289,15 @@ import XCTest
         XCTAssertFalse(updater.isConfigured, "Local builds must stay off the production update feed")
         let settings = NSHostingController(rootView: HanchoSettings(updater: updater, workspace: workspace))
         window.contentViewController = settings
-        window.setContentSize(NSSize(width: 500, height: 380))
+        window.setContentSize(NSSize(width: 720, height: 500))
         try await capture(window, name: "settings-light")
         window.appearance = NSAppearance(named: .darkAqua)
         let custom = root.appending(path: "Local Models")
         try FileManager.default.createDirectory(at: custom, withIntermediateDirectories: true)
         try workspace.setModelsDirectory(custom)
-        window.setContentSize(NSSize(width: 440, height: 360))
+        window.setContentSize(NSSize(width: 640, height: 400))
         try await capture(window, name: "settings-dark")
-        XCTAssertLessThanOrEqual(settings.view.fittingSize.width, 440)
-        await workspace.shutdown()
-    }
-
-    func testFirstProjectBecomesTheChatWindowTitle() async throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let workspace = try Workspace(database: root.appending(path: "onboarding.sqlite"),
-                                      modelStorage: .init(override: root), runtime: NativeRuntime())
-        removeFixture(root, afterClosing: workspace)
-        let window = chatWindow(workspace)
-        window.appearance = NSAppearance(named: .aqua)
-        window.setContentSize(NSSize(width: 960, height: 760))
-        window.makeKeyAndOrderFront(nil)
-        defer { close(window) }
-        try await capture(window, name: "onboarding")
-        let draft = try XCTUnwrap(workspace.editor)
-        draft.choosingModel = true
-        window.setContentSize(NSSize(width: 540, height: 440))
-        try await capture(window, name: "project-model")
-        workspace.saveProject(draft, model: nil)
-        try await capture(window, name: "first-project")
-        XCTAssertEqual(window.titleVisibility, .visible)
-        XCTAssertEqual(window.title, draft.name)
+        XCTAssertLessThanOrEqual(settings.view.fittingSize.width, 640)
         await workspace.shutdown()
     }
 
@@ -405,7 +327,7 @@ import XCTest
         let idleHeight = list.rect(ofRow: row + 1).height
         XCTAssertGreaterThan(idleHeight, initialHeight)
         XCTAssertNil(workspace.transferID)
-        XCTAssertNil(workspace.editor?.model)
+        XCTAssertNil(workspace.history.chat.model)
 
         let size = model.size
         // Give Stop Download a cancellable operation without any network traffic.
@@ -506,7 +428,7 @@ import XCTest
         workspace.transfers[model.id] = .failed("The connection was interrupted. Retry to resume the download.")
         try await capture(window, name: "catalog-retry")
         XCTAssertNil(window.attachedSheet)
-        XCTAssertNil(workspace.editor?.model)
+        XCTAssertNil(workspace.history.chat.model)
         workspace.transfers[model.id] = nil
         try FileManager.default.createDirectory(at: workspace.modelsDirectory, withIntermediateDirectories: true)
         try TinyModel.write(to: model.url(in: workspace.modelsDirectory))
@@ -516,7 +438,7 @@ import XCTest
         XCTAssertNil(find(NSProgressIndicator.self, in: list))
         try clickAction(in: row + 1)
         try await capture(window, name: "catalog-used")
-        XCTAssertEqual(workspace.editor?.model, model.id)
+        XCTAssertEqual(workspace.history.chat.model, model.id)
         XCTAssertEqual(list.selectedRow, -1)
         await workspace.shutdown()
     }
@@ -681,7 +603,7 @@ import XCTest
         }
         XCTAssertEqual(defaults.data(forKey: key), collapsed)
         XCTAssertNil(workspace.transferID)
-        XCTAssertNil(workspace.editor?.model)
+        XCTAssertNil(workspace.history.chat.model)
         await workspace.shutdown()
     }
 
@@ -818,7 +740,7 @@ import XCTest
         XCTAssertNotEqual(list.selectedRow, last)
         XCTAssertEqual(list.numberOfRows, count + 1)
         XCTAssertNil(workspace.transferID)
-        XCTAssertNil(workspace.editor?.model)
+        XCTAssertNil(workspace.history.chat.model)
         XCTAssertNil(window.attachedSheet)
 
         let search = try XCTUnwrap(window.toolbar?.items.compactMap { $0 as? NSSearchToolbarItem }.first?.searchField)
