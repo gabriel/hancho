@@ -38,3 +38,7 @@ Please fix both failures in ChatWindowTests.swift. Verify actual layout bounds a
 ## Delegated follow-up checks
 
 Monitor the combined push to #39 with the UI test fixes, retention refinements and updated website screenshot. Verify both checks on the new head, coordinate before edits, fix any new failures and report the checked SHA and run URL.
+
+## Delegated final screenshot checks
+
+Recheck the final head of PR #39 after replacing the homepage image with the sharper lossless capture from the passing Mac mini run. Follow both checks to completion, coordinate before edits, fix any failures, and report the SHA and run URL. Do not merge.
