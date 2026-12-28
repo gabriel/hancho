@@ -181,6 +181,7 @@ import XCTest
         let models = NSHostingController(rootView: LocalModelsView(workspace: workspace))
         let modelsWindow = NSWindow(contentViewController: models)
         modelsWindow.isReleasedWhenClosed = false
+        modelsWindow.title = "Local Models"
         modelsWindow.appearance = window.appearance
         modelsWindow.toolbarStyle = .unified
         modelsWindow.setContentSize(NSSize(width: 900, height: 620))

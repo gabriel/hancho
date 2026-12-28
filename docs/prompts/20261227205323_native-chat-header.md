@@ -13,3 +13,7 @@ The screenshots show a chat heading visible under the Hancho toolbar and the nat
 ## Verify spacing and project creation with GPT-6 Luna
 
 > Recheck Hancho PR #27 on the new head with native toolbar spacing and the first-project title test. Monitor all automatic jobs through completion. Coordinate before editing, fix change-related failures, push necessary fixes and follow any new head. No local GUI or merge. Report the final SHA, results, run link and screenshots artifact.
+
+## Final screenshot check with GPT-6 Luna
+
+> Recheck PR #27 after matching the standalone test window title to Local Models. Monitor every automatic job to completion. Coordinate before edits, fix change-related failures, push and recheck any new head. No local GUI or merge. Report final SHA, results and run link.
