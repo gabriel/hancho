@@ -63,6 +63,10 @@ transfer speed, estimated time remaining and **Stop Download**. Choose
 **Use Model** when you're ready. You can also import a public, single-file
 GGUF from Hugging Face or use **Models → Open GGUF…** to open one in place.
 
+In **Hancho → Settings → Models**, choose the folder for downloads and
+Hugging Face imports. Hancho looks for catalog models in that folder immediately.
+Existing files stay where they are. Choose **Reset** to return to `~/Models`.
+
 Expand a project folder in the sidebar to open a chat, or search by title
 across projects. Use **New Chat** (⌘N) in the current project or the compose
 button beside a folder to start one there. A spinner marks the chat that’s
@@ -170,10 +174,11 @@ On the [configured release Mac](docs/releases.md), `mise run beta` or
 tip of `origin/main`. Run `mise test-release` after setup to test the workflow
 without credentials or uploads.
 
-Downloads go to `~/Models`. Hancho saves conversations and model choices
+Downloads default to `~/Models`. Hancho saves conversations and model choices
 in a separate SQLite database under `~/Library/Application Support/Hancho`.
 Debug builds use a database per checkout. Set `HANCHO_MODELS_DIR` and
-`HANCHO_DATA_DIR` before `mise dev-open` to use isolated directories.
+`HANCHO_DATA_DIR` before `mise dev-open` to use isolated directories. The model folder
+override takes precedence over Settings for that session.
 
 On first launch, Hancho takes a consistent snapshot of the previous app’s database.
 The original remains untouched. A debug build only imports a single unambiguous

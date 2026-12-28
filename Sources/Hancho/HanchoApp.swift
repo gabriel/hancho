@@ -63,9 +63,9 @@ struct HanchoApp: App {
             }
         }
         Settings {
-            HanchoSettings(updater: delegate.updater)
+            HanchoSettings(updater: delegate.updater, workspace: try? delegate.workspace.get())
         }
-        .defaultSize(width: 480, height: 260)
+        .defaultSize(width: 500, height: 380)
         .windowResizability(.contentMinSize)
         .fritzWindowStyle()
 
@@ -88,8 +88,7 @@ struct HanchoApp: App {
     override init() {
         workspace = Result {
             let environment = ProcessInfo.processInfo.environment
-            let home = FileManager.default.homeDirectoryForCurrentUser
-            let models = environment["HANCHO_MODELS_DIR"].map { URL(filePath: $0) } ?? home.appending(path: "Models")
+            let storage = ModelStorage(override: environment["HANCHO_MODELS_DIR"].map { URL(filePath: $0) })
             let dataID = Bundle.main.object(forInfoDictionaryKey: "HanchoDataIdentifier") as? String
                 ?? Bundle.main.bundleIdentifier ?? "dev.fritz.Hancho"
             let database: URL
@@ -99,7 +98,7 @@ struct HanchoApp: App {
                 database = try PreviousChats.database(in: .applicationSupportDirectory, bundleID: dataID)
             }
             let catalog = database.deletingLastPathComponent().appending(path: "\(dataID)-model-catalog-v1.signed")
-            return try Workspace(database: database, modelsDirectory: models, runtime: NativeRuntime(catalogURL: catalog))
+            return try Workspace(database: database, modelStorage: storage, runtime: NativeRuntime(catalogURL: catalog))
         }
         super.init()
     }

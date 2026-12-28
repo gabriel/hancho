@@ -19,7 +19,8 @@ final class Workspace {
     let runtime: NativeRuntime
     private(set) var catalog: NativeRuntime.Catalog
     private(set) var checkingCatalog = false
-    let modelsDirectory: URL
+    private(set) var modelStorage: ModelStorage
+    var modelsDirectory: URL { modelStorage.directory }
     let importer = HuggingFaceImport()
     private(set) var history: ChatHistory
     private(set) var reply: Reply?
@@ -49,8 +50,8 @@ final class Workspace {
     private(set) var interruptedForMemory = false
     static let memoryMessage = "There isn’t enough memory for local chat right now. Close other apps or try again later."
 
-    convenience init(database: URL, modelsDirectory: URL, runtime: NativeRuntime) throws {
-        try self.init(database: database, modelsDirectory: modelsDirectory, runtime: runtime,
+    convenience init(database: URL, modelStorage: ModelStorage, runtime: NativeRuntime) throws {
+        try self.init(database: database, modelStorage: modelStorage, runtime: runtime,
                       readPressure: Workspace.systemPressure)
         let monitor = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
         monitor.setEventHandler { [weak self] in self?.releaseForMemoryPressure() }
@@ -60,14 +61,14 @@ final class Workspace {
 
     // Keep system notifications paired with the system reader. Tests that inject
     // pressure also drive changes explicitly through releaseForMemoryPressure().
-    init(database: URL, modelsDirectory: URL, runtime: NativeRuntime,
+    init(database: URL, modelStorage: ModelStorage, runtime: NativeRuntime,
          readPressure: @escaping () -> DispatchSource.MemoryPressureEvent?) throws {
         let db = try ChatDatabase(url: database)
         self.db = db
         self.runtime = runtime
         catalog = runtime.initialCatalog
         self.readPressure = readPressure
-        self.modelsDirectory = modelsDirectory
+        self.modelStorage = modelStorage
         history = try db.history()
         files = try db.localFiles().map(LocalModel.init(file:))
         contextFits = try db.contextFits()
@@ -77,6 +78,17 @@ final class Workspace {
     }
 
     var busy: Bool { task != nil || lookupTask != nil || shuttingDown }
+
+    func setModelsDirectory(_ directory: URL) throws {
+        guard !busy else { throw ChatFailure("Finish the current model operation and try again.") }
+        guard directory.path != modelsDirectory.path else { return }
+        try modelStorage.select(directory)
+        transfers.removeAll()
+        refreshModels()
+        // A loaded catalog ID now resolves relative to a different folder.
+        if let status, !status.id.hasPrefix("/") { unload() }
+    }
+
     var canSend: Bool {
         !busy && history.chat?.model != nil && !history.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }

@@ -12,7 +12,7 @@ import XCTest
     }
 
     private func open(_ directory: URL, pressure: DispatchSource.MemoryPressureEvent? = .normal) throws -> Workspace {
-        try Workspace(database: directory.appending(path: "chat.sqlite"), modelsDirectory: directory,
+        try Workspace(database: directory.appending(path: "chat.sqlite"), modelStorage: .init(override: directory),
                       runtime: NativeRuntime(), readPressure: { pressure })
     }
 
@@ -171,6 +171,55 @@ import XCTest
         XCTAssertFalse(operation.isCancelled)
         workspace.stopDownload("second")
         XCTAssertTrue(operation.isCancelled)
+        await workspace.shutdown()
+    }
+
+    func testModelFolderSwitchRefreshesCatalogAndPersistsUntilReset() async throws {
+        let root = try directory()
+        let custom = root.appending(path: "My Models")
+        try FileManager.default.createDirectory(at: custom, withIntermediateDirectories: true)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func storage() -> ModelStorage { ModelStorage(defaults: defaults, defaultDirectory: root) }
+
+        let workspace = try Workspace(database: root.appending(path: "chat.sqlite"), modelStorage: storage(),
+                                      runtime: NativeRuntime())
+        XCTAssertEqual(workspace.modelsDirectory, root)
+        let first = try XCTUnwrap(workspace.models.first)
+        let second = try XCTUnwrap(workspace.models.last)
+        let original = first.url(in: root)
+        try Data().write(to: original)
+        try Data().write(to: second.url(in: custom))
+        let opened = root.appending(path: "opened.gguf")
+        try Data().write(to: opened)
+        workspace.files = [LocalModel(file: LocalFile(path: opened.path, name: "Opened", size: 0,
+                                                      context: 4096, repository: nil))]
+        workspace.refreshModels()
+        XCTAssertEqual(workspace.installed, [first.id, opened.path])
+        workspace.transfers[second.id] = .failed("Previous download failed")
+        try workspace.setModelsDirectory(custom)
+        XCTAssertEqual(workspace.installed, [second.id, opened.path])
+        XCTAssertEqual(workspace.installState(second), .installed)
+        XCTAssertEqual(storage().directory.path, custom.path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: original.path))
+
+        var overridden = ModelStorage(override: root, defaults: defaults)
+        XCTAssertEqual(overridden.directory, root)
+        XCTAssertThrowsError(try overridden.select(custom))
+        XCTAssertEqual(storage().directory.path, custom.path)
+
+        XCTAssertThrowsError(try workspace.setModelsDirectory(original))
+        XCTAssertEqual(workspace.modelsDirectory, custom)
+        workspace.task = Task {}
+        XCTAssertThrowsError(try workspace.setModelsDirectory(root))
+        XCTAssertEqual(storage().directory.path, custom.path)
+        workspace.endOperation()
+
+        try workspace.setModelsDirectory(root)
+        XCTAssertEqual(workspace.installed, [first.id, opened.path])
+        XCTAssertEqual(ModelStorage(defaults: defaults).directory.path,
+                       FileManager.default.homeDirectoryForCurrentUser.appending(path: "Models").path)
         await workspace.shutdown()
     }
 
@@ -566,7 +615,7 @@ import XCTest
     func testOnlyLocalWeightsCanBeSelectedAndStreamed() async throws {
         let root = try directory()
         let runtime = try NativeRuntime()
-        let workspace = try Workspace(database: root.appending(path: "state.sqlite"), modelsDirectory: root, runtime: runtime)
+        let workspace = try Workspace(database: root.appending(path: "state.sqlite"), modelStorage: .init(override: root), runtime: runtime)
         try firstProject(workspace)
         let model = try XCTUnwrap(workspace.models.first)
         let path = root.appending(path: model.file)
@@ -730,7 +779,7 @@ import XCTest
         XCTAssertEqual(result, SQLITE_OK)
         let id = "dev.fritz.Hancho.debug.87654321"
         let target = try PreviousChats.database(in: root, bundleID: id)
-        let workspace = try Workspace(database: target, modelsDirectory: root, runtime: NativeRuntime())
+        let workspace = try Workspace(database: target, modelStorage: .init(override: root), runtime: NativeRuntime())
         XCTAssertNil(workspace.editor)
         XCTAssertEqual(workspace.history.project?.name, "Research")
         XCTAssertEqual(workspace.history.chat?.title, "Earlier chat")

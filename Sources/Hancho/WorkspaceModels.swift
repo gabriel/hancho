@@ -2,6 +2,46 @@ import Foundation
 import FritzChatCore
 import FritzChatUI
 
+struct ModelStorage {
+    private static let key = "modelsDirectory"
+    private let defaults: UserDefaults
+    let defaultDirectory: URL
+    let isOverridden: Bool
+    private(set) var directory: URL
+
+    init(override: URL? = nil, defaults: UserDefaults = .standard,
+         defaultDirectory: URL = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Models")) {
+        self.defaults = defaults
+        self.defaultDirectory = defaultDirectory
+        isOverridden = override != nil
+        if let override {
+            directory = override
+        } else if let path = defaults.string(forKey: Self.key), path.hasPrefix("/") {
+            directory = URL(filePath: path)
+        } else {
+            directory = defaultDirectory
+        }
+    }
+
+    mutating func select(_ folder: URL) throws {
+        guard !isOverridden else { throw ChatFailure("HANCHO_MODELS_DIR sets the model folder for this session.") }
+        if folder.path == defaultDirectory.path {
+            // The runtime creates ~/Models on the first download.
+            defaults.removeObject(forKey: Self.key)
+        } else {
+            let manager = FileManager.default
+            var isDirectory: ObjCBool = false
+            guard folder.isFileURL, manager.fileExists(atPath: folder.path, isDirectory: &isDirectory),
+                  isDirectory.boolValue, manager.isReadableFile(atPath: folder.path),
+                  manager.isWritableFile(atPath: folder.path) else {
+                throw ChatFailure("Choose a folder where Hancho can read and write files.")
+            }
+            defaults.set(folder.path, forKey: Self.key)
+        }
+        directory = folder
+    }
+}
+
 extension Workspace {
     /// Preserve the intended selection while a separate model window is open.
     enum ModelTarget: Equatable {
