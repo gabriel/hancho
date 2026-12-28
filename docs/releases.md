@@ -94,9 +94,12 @@ commit dates in UTC, titles and direct crates.io versions.
 The **Out of date** column compares each GitHub library with the same upstream
 target used for beta builds. It shows a newer stable version or the first 12
 characters of the default branch tip if it differs from the pinned commit.
-A blank cell means the pin is current. `unknown` means the lookup failed or
-timed out. These checks run in parallel at report time and never change the
-pins or require a connection to finish an ordinary build.
+For a changed tip, the **Latest** line immediately below the built commit
+shows the upstream commit’s UTC date and title. If that lookup fails, the
+short hash stays visible. A blank cell means the pin is current. `unknown`
+means Git could not determine the latest version or commit. These checks run
+in parallel and never change the pins or require a connection to finish an
+ordinary build.
 
 For distribution betas, `dist/releases/<version>/work/` also keeps `Package.resolved`,
 `Cargo.lock` and `pins.json` for the local Git checkouts. A release tag alone

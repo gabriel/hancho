@@ -6,7 +6,9 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import tomllib
+from typing import NamedTuple
 
 LLAMA_URL = "https://github.com/ggml-org/llama.cpp"
 RESOLVED = Path("Hancho.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved")
@@ -56,29 +58,59 @@ def latest(pin, **git_options):
     return {"location": url, "state": state}
 
 
+class Update(NamedTuple):
+    label: str
+    date: str = ""
+    title: str = ""
+
+
+def upstream_info(url, revision, **git_options):
+    # Fetch just the advertised commit, without touching the build's checkouts.
+    with tempfile.TemporaryDirectory() as repo:
+        subprocess.run(["git", "init", "--bare", "-q", repo], check=True, **git_options)
+        subprocess.run(
+            ["git", "-C", repo, "fetch", "-q", "--no-tags", "--depth=1", "--filter=tree:0", url, revision],
+            check=True, **git_options,
+        )
+        _, date, title = commit_info(repo, revision, **git_options)
+        return date, title
+
+
 def out_of_date(pin):
     # Reporting is best effort. Beta resolution still requires a successful lookup.
     state = pin["state"]
+    options = dict(timeout=5, stderr=subprocess.DEVNULL, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
     try:
-        remote = latest(pin, timeout=5, stderr=subprocess.DEVNULL,
-                        env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))["state"]
+        remote = latest(pin, **options)["state"]
         if "version" in state:
             version = remote["version"]
-            return version if version_key(version) > version_key(state["version"]) else ""
-        return remote["revision"][:12] if remote["revision"] != state["revision"] else ""
+            return Update(version if version_key(version) > version_key(state["version"]) else "")
     except (OSError, subprocess.SubprocessError, ValueError):
-        return "unknown"
+        return Update("unknown")
+    revision = remote["revision"]
+    if revision == state["revision"]:
+        return Update("")
+    try:
+        date, title = upstream_info(pin["location"], revision, **options)
+        return Update(revision[:12], date, title)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return Update(revision[:12])
+
+
+def commit_info(path, ref, *, env=os.environ, **git_options):
+    line = subprocess.check_output(
+        ["git", "-C", path, "log", "-1", "--date=short-local", "--format=%H %cd %s", ref],
+        env=dict(env, TZ="UTC"), text=True, **git_options,
+    ).rstrip("\n")
+    commit, date, title = line.split(" ", 2)
+    return commit, date, "".join(c for c in title if c.isprintable())
 
 
 def checkout_info(path, revision):
-    line = subprocess.check_output(
-        ["git", "-C", path, "log", "-1", "--date=short-local", "--format=%H %cd %s"],
-        env=dict(os.environ, TZ="UTC"), text=True,
-    ).rstrip("\n")
-    commit, date, title = line.split(" ", 2)
+    commit, date, title = commit_info(path, "HEAD")
     if commit != revision:
         raise SystemExit(f"{path} is at {commit}, expected {revision}")
-    return date, "".join(c for c in title if c.isprintable())
+    return date, title
 
 
 def report():
@@ -105,7 +137,11 @@ def report():
         else:
             path = checkouts / pin["location"].removesuffix(".git").split("/")[-1]
             date, title = checkout_info(path, revision)
-        rows.append(f"{name:26} {state.get('version', '-'):8} {revision[:12]}  {updates[name]:12}  {date}  {title}")
+        update = updates[name]
+        prefix = f"{name:26} {state.get('version', '-'):8} {revision[:12]}  "
+        rows.append(f"{prefix}{update.label:12}  {date}  {title}")
+        if update.date:
+            rows.append(" " * len(prefix) + f"{'Latest':12}  {update.date}  {update.title}")
     print(f"{'Library':26} {'Version':8} {'Commit':12}  {'Out of date':12}  Date (UTC)  Commit title")
     print("\n".join(rows))
     crates = tomllib.loads(Path("Cargo.lock").read_text())["package"]

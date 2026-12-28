@@ -27,3 +27,11 @@ Cargo (crates.io)  anyhow 1.0.105, serde 1.0.230, serde_json 1.0.157, tokio 1.55
 ## Delegated PR monitoring
 
 > Monitor the open gabriel/hancho PR for feature/library-update-column through all automatic checks on its latest head. Report the SHA, job results and run URL. Diagnose failures, coordinate with me before editing, fix any change-related failures, commit and push necessary fixes, and monitor again after any push. Do not merge, publish, change runners, launch apps or run GUI tests locally. This prompt is logged in docs/prompts/20261228130916_library-update-column.md.
+
+## User follow-up
+
+> for out of date commits show commit title and date ... hashes aren't helpful alone
+
+## Delegated follow-up PR monitoring
+
+> Monitor the open gabriel/hancho PR for feature/library-update-details through all automatic checks on the latest head. Report the SHA, job results and run URL. Diagnose failures, coordinate with me before editing, fix change-related failures, commit and push necessary fixes, and monitor again after any push. Do not merge, publish, change runners, launch apps or run GUI tests locally. This prompt is logged in docs/prompts/20261228130916_library-update-column.md.
