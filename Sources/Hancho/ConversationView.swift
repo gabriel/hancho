@@ -69,9 +69,10 @@ struct ConversationView: View {
     }
 
     private var picker: some View {
-        let guidance = workspace.selectedModel?.guidance
+        let selected = workspace.selectedModel
+        let guidance = selected?.guidance
         let efforts = guidance?.efforts ?? []
-        return ChatModelPickerButton(title: chat.model.map(workspace.modelName),
+        return ChatModelPickerButton(title: selected?.displayName ?? chat.model.map(workspace.modelName),
                                      details: efforts.isEmpty ? [] : [workspace.effort.displayName],
                                      isPresented: $isChoosing) {
             ChatModelConfiguration(

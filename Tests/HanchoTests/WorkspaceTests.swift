@@ -54,6 +54,22 @@ import XCTest
         XCTAssertThrowsError(try decode([row, small]))
     }
 
+    func testComposerPrefersCatalogDisplayNameAndSupportsOlderFeeds() throws {
+        let data = Data("""
+            {"models":[
+              {"id":"new","name":"Example Full (8B-Q4_K-M)","display_name":"Example",
+               "file":"new.gguf","family":"Example","size":1,"memory_gb":4,"context":4096},
+              {"id":"old","name":"Example Mini 8B (1.5B-UD-IQ3-XXS)",
+               "file":"old.gguf","family":"Example","size":2,"memory_gb":4,"context":4096},
+              {"id":"other","name":"Example (Preview)","display_name":"  ",
+               "file":"other.gguf","family":"Example","size":3,"memory_gb":4,"context":4096}
+            ]}
+            """.utf8)
+        let models = try NativeRuntime.Catalog.models(from: data)
+        XCTAssertEqual(models.map(\.displayName), ["Example", "Example Mini 8B", "Example (Preview)"])
+        XCTAssertEqual(models.first?.name, "Example Full (8B-Q4_K-M)")
+    }
+
     func testEveryBundledDownloadHasComparableSpecificationsAndAScore() throws {
         let models = try NativeRuntime().initialCatalog.models
         XCTAssertTrue(models.contains(where: \.isArchived))
@@ -127,6 +143,7 @@ import XCTest
         let file = LocalFile(path: root.appending(path: model.file).path, name: model.name,
                              size: model.size, context: model.contextTokens, repository: nil)
         let imported = LocalModel(file: file)
+        XCTAssertEqual(imported.displayName, file.name)
         XCTAssertNil(imported.hardwareVerifications)
         XCTAssertNil(imported.localEvaluation)
         XCTAssertEqual(imported.family, model.family)

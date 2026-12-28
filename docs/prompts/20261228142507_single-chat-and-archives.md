@@ -18,3 +18,7 @@ Also remove the projects and threads sidebar UI... Just have a single chat. New 
 ## Delegated PR monitoring
 
 Monitor the Hancho PR for branch codex/single-chat-archive through completion on its current head. Inspect GitHub Actions failures, fix reproducible failures on this branch, commit and push any necessary fixes, and monitor again after any push. Coordinate with me before editing so we avoid conflicts. Do not launch the app or run GUI tests locally. Use the shared runner-ci Mac mini checks, follow AGENTS.md, append any further delegated prompts to the same prompt log, and report the checked SHA, test outcomes and run URL. Do not merge.
+
+## Delegated merge and continued monitoring
+
+Please merge origin/main now, keep both the single-chat and compact-name coverage as you described, append this message to the existing prompt log, commit and push, and monitor the updated PR. I will wait to edit tracked files until you push.
