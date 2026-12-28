@@ -54,10 +54,10 @@ for index in 0..<samples {
     readKernelValue("vm.swapusage", into: &swap)
     let vm = pages(host)
     let pressure = [1: "normal  ", 2: "warning ", 4: "critical"][Int(level)] ?? "unknown "
-    // Mach includes speculative pages in free_count. Count them once as cache.
+    // Mach includes speculative pages in both free and external counts.
     let free = Double(vm.free_count)
     let unused = max(0, free - Double(vm.speculative_count))
-    let reclaimable = free + Double(vm.external_page_count) + Double(vm.purgeable_count)
+    let reclaimable = unused + Double(vm.external_page_count) + Double(vm.purgeable_count)
     let available = min(ram, (free + Double(vm.active_count) + Double(vm.inactive_count)) * page)
     let wired = Double(vm.wire_count)
     let compressed = Double(vm.compressor_page_count)

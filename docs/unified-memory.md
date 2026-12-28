@@ -3,7 +3,7 @@
 Two loads of the same Muse Glimmer file began with **15.55 and 15.58 GiB
 available** on a 24 GiB Mac. The first hit critical pressure. The second
 answered three questions. The biggest visible difference was the mix of
-cached files and private app pages. The second run had 3.61 GiB more free
+cached files and private app pages. The second run had 3.59 GiB more free
 or cached memory. File cache, other apps and swap changed between runs.
 
 ## Check a Mac during chat
@@ -23,7 +23,7 @@ are in GiB. The columns overlap, so adding them would count pages twice.
 | --- | --- |
 | Pressure | Current macOS level. A warning allows chat to continue. Critical pressure cancels work and unloads the model. An unknown level blocks startup. |
 | Unused | Mach free pages less speculative pages. macOS often puts otherwise unused RAM to work caching files. |
-| Free+cache | Free pages including speculative pages, plus file-backed and purgeable pages, capped by the host estimate. Reclaiming these can still cost I/O. |
+| Free+cache | Unused pages plus file-backed and purgeable pages, capped by the host estimate. Reclaiming these can still cost I/O. |
 | Host est. | Physical RAM less wired, internal and physically compressed pages, adding back purgeable pages. This is the starting point for ordinary fitting. |
 | Available | Free + active + inactive pages, the Model Status total. This includes private app pages that macOS may need to compress or swap out. |
 | Wired / Compressed | Pages that must stay resident and physical space occupied by the compressor, respectively. |
@@ -36,7 +36,9 @@ out. A single free percentage misses this. In one snapshot,
 unused. For a quick check without a compiler, run `vm_stat` and
 `sysctl kern.memorystatus_vm_pressure_level vm.swapusage`.
 
-[Mach includes speculative pages in free_count](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/osfmk/kern/host.c#L816-L874).
+[Mach includes speculative pages in free_count](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/osfmk/kern/host.c#L816-L874)
+and [also counts them as file-backed](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/osfmk/vm/vm_resident.c#L5937-L5940).
+Subtract them from free pages before adding file-backed pages.
 The VM counters [can be cached](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/osfmk/kern/host.c#L752-L799).
 These estimates cannot predict the cost of reclaiming every page. The macOS SDK marks
 [`os_proc_available_memory`](https://developer.apple.com/documentation/os/os_proc_available_memory)
@@ -113,15 +115,15 @@ varied. All sizes below are GiB.
 
 | Model and context | Start available | Start free+cache | Estimated Metal | Peak Metal | Minimum available | Swap change | Peak pressure | Replies |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: |
-| [Muse Glimmer 30B IQ3][iq], 4K | 15.55 | 9.36 | 11.73 | 11.51 | 3.03 | +1.75 | Critical | 0 |
-| Muse Glimmer 30B IQ3, 4K | 15.58 | 12.97 | 11.73 | 11.72 | 3.58 | +0.06 | Warning | 3 |
-| [Mistral Small 3.2 24B Q4][mi], 4K | 17.33 | 15.35 | 13.40 | 13.39 | 3.90 | 0.00 | Normal | 3 |
-| [Muse Glimmer 30B INT4][int], 4K | 17.46 | 15.12 | 14.12 | 14.81 | 1.93 | +0.49 | Warning | 3 |
-| Muse Glimmer 30B INT4, 4K | 18.10 | 15.40 | 14.12 | 14.81 | 2.25 | +0.14 | Warning | 8 |
-| [Qwen4 35B IQ3][qw], 4K | 18.33 | 15.30 | 14.55 | 15.06 | 3.05 | 0.00 | Warning | 3 |
-| Qwen4 35B IQ3, 32K | 18.72 | 14.35 | 14.92 | 15.42 | 2.23 | +0.27 | Warning | 8 |
-| Qwen4 35B IQ3, 32K | 18.06 | 15.71 | 14.92 | 15.42 | 2.29 | −0.46 | Warning | 8 |
-| Qwen4 35B IQ3, 32K standard | 18.97 | 13.21 | 15.28 | 15.78 | 2.00 | +0.88 | Critical | 0 |
+| [Muse Glimmer 30B IQ3][iq], 4K | 15.55 | 9.34 | 11.73 | 11.51 | 3.03 | +1.75 | Critical | 0 |
+| Muse Glimmer 30B IQ3, 4K | 15.58 | 12.93 | 11.73 | 11.72 | 3.58 | +0.06 | Warning | 3 |
+| [Mistral Small 3.2 24B Q4][mi], 4K | 17.33 | 15.26 | 13.40 | 13.39 | 3.90 | 0.00 | Normal | 3 |
+| [Muse Glimmer 30B INT4][int], 4K | 17.46 | 15.01 | 14.12 | 14.81 | 1.93 | +0.49 | Warning | 3 |
+| Muse Glimmer 30B INT4, 4K | 18.10 | 15.37 | 14.12 | 14.81 | 2.25 | +0.14 | Warning | 8 |
+| [Qwen4 35B IQ3][qw], 4K | 18.33 | 15.18 | 14.55 | 15.06 | 3.05 | 0.00 | Warning | 3 |
+| Qwen4 35B IQ3, 32K | 18.72 | 14.30 | 14.92 | 15.42 | 2.23 | +0.27 | Warning | 8 |
+| Qwen4 35B IQ3, 32K | 18.06 | 15.68 | 14.92 | 15.42 | 2.29 | −0.46 | Warning | 8 |
+| Qwen4 35B IQ3, 32K standard | 18.97 | 13.20 | 15.28 | 15.78 | 2.00 | +0.88 | Critical | 0 |
 
 The 85% ceiling falls between the two 32K estimates (84.00% and 86.04%).
 It is a policy choice for the minimum required window. A fresh chat still
@@ -161,7 +163,7 @@ as a local file, where catalog-specific effort settings are unavailable.
   are advisory.
 - With 40 layers on the GPU and the rest on the CPU, Muse IQ3 still used
   12.44 GiB of model buffers. Metal fell to 9.27 GiB. Starting with only
-  6.69 GiB free or cached, the system swapped out 2.24 GiB. The trial was
+  6.62 GiB free or cached, the system swapped out 2.24 GiB. The trial was
   stopped after 36 seconds of generation without a complete answer. This
   experimental split is outside the shipped retry policy.
 
