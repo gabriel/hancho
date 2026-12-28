@@ -14,7 +14,7 @@ import XCTest
         try db.createProject("First Project")
         let original = try XCTUnwrap(db.history().chat)
         try db.renameChat(original.id, title: "Where can I go see snow?")
-        let workspace = try Workspace(database: database, modelsDirectory: root, runtime: NativeRuntime())
+        let workspace = try Workspace(database: database, modelStorage: .init(override: root), runtime: NativeRuntime())
         removeFixture(root, afterClosing: workspace)
         let window = chatWindow(workspace)
         window.appearance = NSAppearance(named: .darkAqua)
@@ -108,7 +108,7 @@ import XCTest
             - Roll it up and pack an apple on the side.
             """, outcome: .complete, error: nil)
         try db.selectProject(firstProject.id)
-        let workspace = try Workspace(database: url, modelsDirectory: root, runtime: NativeRuntime())
+        let workspace = try Workspace(database: url, modelStorage: .init(override: root), runtime: NativeRuntime())
         let window = chatWindow(workspace)
         let host = try XCTUnwrap(window.contentView)
         window.appearance = NSAppearance(named: .aqua)
@@ -191,8 +191,11 @@ import XCTest
         window.contentViewController = dialog
         window.setContentSize(dialog.view.fittingSize)
         try await capture(window, name: "setup")
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
         let fresh = try Workspace(database: root.appending(path: "onboarding.sqlite"),
-                                  modelsDirectory: root, runtime: NativeRuntime())
+                                  modelStorage: .init(defaults: defaults, defaultDirectory: root), runtime: NativeRuntime())
         window.contentViewController = NSHostingController(rootView: ChatWindow(workspace: fresh))
         window.setContentSize(NSSize(width: 960, height: 760))
         try await capture(window, name: "onboarding")
@@ -202,12 +205,15 @@ import XCTest
         window.toolbar = nil
         let updater = AppUpdater()
         XCTAssertFalse(updater.isConfigured, "Local builds must stay off the production update feed")
-        let settings = NSHostingController(rootView: HanchoSettings(updater: updater))
+        let settings = NSHostingController(rootView: HanchoSettings(updater: updater, workspace: fresh))
         window.contentViewController = settings
-        window.setContentSize(NSSize(width: 480, height: 260))
+        window.setContentSize(NSSize(width: 500, height: 380))
         try await capture(window, name: "settings-light")
         window.appearance = NSAppearance(named: .darkAqua)
-        window.setContentSize(NSSize(width: 440, height: 240))
+        let custom = root.appending(path: "Local Models")
+        try FileManager.default.createDirectory(at: custom, withIntermediateDirectories: true)
+        try fresh.setModelsDirectory(custom)
+        window.setContentSize(NSSize(width: 440, height: 360))
         try await capture(window, name: "settings-dark")
         XCTAssertLessThanOrEqual(settings.view.fittingSize.width, 440)
         await fresh.shutdown()
@@ -694,7 +700,8 @@ import XCTest
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let workspace = try Workspace(database: root.appending(path: "models.sqlite"),
-                                      modelsDirectory: root.appending(path: "Hancho/Models"), runtime: NativeRuntime())
+                                      modelStorage: .init(override: root.appending(path: "Hancho/Models")),
+                                      runtime: NativeRuntime())
         let defaults = try XCTUnwrap(UserDefaults(suiteName: root.lastPathComponent))
         removeFixture(root, afterClosing: workspace)
         addTeardownBlock {
