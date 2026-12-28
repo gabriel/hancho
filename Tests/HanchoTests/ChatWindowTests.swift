@@ -469,7 +469,8 @@ import XCTest
         let qwen = workspace.models.filter { $0.family == "Qwen" && !$0.isArchived }
         let names = Set(qwen.map(\.name))
         let qwen4 = qwen.filter { $0.comparison.version?.split(separator: ".").first == "4" }
-        let four = try XCTUnwrap(qwen4.first)
+        let four = try XCTUnwrap(qwen4.first { $0.id == "qwen4-35b-a3b-iq3_xxs" })
+        XCTAssertEqual(four.name, "Qwen 4 35B (3B-IQ3-XXS)")
         let first = try XCTUnwrap((0..<list.numberOfRows).first { index in
             guard let item = list.item(atRow: index) else { return false }
             return list.delegate?.outlineView?(list, typeSelectStringFor: list.outlineTableColumn, item: item) == four.name

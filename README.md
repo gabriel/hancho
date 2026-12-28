@@ -41,9 +41,9 @@ In the model picker, type a search and press Return to select the first match.
 
 Open **Models → Local Models…** to compare downloads. The highest
 [**Score**](docs/local-model-discovery.md#how-the-score-works) comes first.
-Expand a model to see which files and machines were tested. Scores without
-**≈** come from [Kingy AI](https://kingy.ai/local-ai-scoreboard/) runs on
-that download. **≈** marks estimates.
+Expand a model to see whether its score is estimated or measured on that
+download, along with the files and machines tested by
+[Kingy AI](https://kingy.ai/local-ai-scoreboard/).
 
 **Popularity** shows all-time Hugging Face downloads across each source
 repository. Click it for the most downloads first. **Download** sorts by file

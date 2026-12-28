@@ -20,9 +20,10 @@ Displaying them makes no request to Hugging Face.
 
 ## Compare one family
 
-In **Families**, click the disclosure arrow next to **Qwen** to hide its
-models. The group stays closed across searches, catalog refreshes and
-relaunches. Its heading still shows the number of matches. **Filters →
+In **Families**, expand **Qwen → 4.x** to see the Qwen4 builds. Collapse
+**4.x** to hide just that version or **Qwen** to hide all its versions.
+Groups remember their state across searches, catalog refreshes and
+relaunches. Each heading shows the number of matching models. **Filters →
 Expand All Families** reopens every group.
 
 Choose **Show Only** on the heading, even while it’s closed. You can also
@@ -37,8 +38,8 @@ their download totals on December 27, 2026.
 
 | Model | Score | Popularity | Family | Size | Active | Quant | Variant |
 | --- | ---: | ---: | --- | --- | --- | --- | --- |
-| Qwen4 35B-A3B | ≈97.3 | 993,371 | Qwen | 35B | 3B | IQ3 | XXS |
-| Qwen 4 35B-A3B | ≈67.3 | 240,621 | Qwen | 35B | 3B | IQ1 | M |
+| Qwen 4 35B (3B-IQ3-XXS) | 97.3 | 993,371 | Qwen | 35B | 3B | IQ3 | XXS |
+| Qwen 4 35B (3B-IQ1-M) | 67.3 | 240,621 | Qwen | 35B | 3B | IQ1 | M |
 
 **Size** counts parameters in billions (B) or millions (M). **Active**
 counts the parameters used per token, including effective counts where
@@ -53,8 +54,8 @@ the order. The sort menu also includes fields hidden in a narrow window.
 
 **Score** ranks language models by capability out of 100. Expand a row for
 the evidence behind it. In short windows, choose **Benchmarks** to see the
-tested files and hardware. A score without **≈** is measured on this download.
-**≈** marks an estimate. Speed, fit, release date and download state have
+tested files and hardware. The details identify estimates and scores
+measured on this download. Speed, fit, release date and download state have
 no effect on the ranking. Small differences across builds or tests may
 not carry over to your tasks.
 
@@ -101,7 +102,7 @@ For Qwen4 35B-A3B, Kingy AI tested two **different** builds on Macs.
 | UD-Q4_K_M | M5 Pro, 64 GB | 95.7 | 55.8 |
 
 Their median is 96.1. Hancho’s IQ3_XXS file passed all three chat checks,
-giving **≈97.3**. The IQ1_M file passed none, giving **≈67.3**. Neither
+giving **97.3**. The IQ1_M file passed none, giving **67.3**. Neither
 file has a direct Kingy AI measurement. Scores using Kingy AI results
 round to one decimal place, other estimates to whole points. Names break
 ties.
