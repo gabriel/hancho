@@ -28,6 +28,14 @@ struct ChatWindow: View {
             .containerBackground(FritzWindowStyle.workspaceBackground, for: .window)
             .sheet(item: $selectedStatus) { ModelStatusView(workspace: workspace, model: $0) }
             .sheet(item: $workspace.renamingChat) { RenameChat(workspace: workspace, chat: $0) }
+            .alert("Switch the Shared Model?", isPresented: Binding(
+                get: { workspace.modelChange != nil }, set: { if !$0 { workspace.resolveChange(nil) } }
+            ), presenting: workspace.modelChange) { change in
+                Button("Switch Model") { workspace.resolveChange(change) }
+                Button("Cancel", role: .cancel) {}
+            } message: { change in
+                Text("Queued API requests will stop. Local clients will need the model ID for \(workspace.modelName(change.target)).")
+            }
             .alert("Delete Chat?", isPresented: Binding(
                 get: { workspace.deletingChat != nil }, set: { if !$0 { workspace.deletingChat = nil } }
             ), presenting: workspace.deletingChat) { chat in

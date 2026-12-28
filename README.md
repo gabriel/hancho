@@ -2,7 +2,8 @@
 
 [Hancho](https://hancho.app) is a native macOS catalog and runner for GGUF
 models. Compare models, download one that fits your Mac and try it in a
-single chat. One model runs inside the app using llama.cpp and Metal. Hancho
+single chat. Other apps on this Mac can use the same loaded weights through
+the optional [Local API](docs/local-api.md). One model runs inside the app using llama.cpp and Metal. Hancho
 shares its composer, transcript and Local Models interface with
 [Fritz](https://github.com/gabriel/fritz).
 
@@ -146,8 +147,20 @@ for the memory budgets and Qwen4 results.
 
 Chat runs locally. Explicit model searches on Hugging Face, imports and downloads
 require a network connection. Replies cannot automatically load image attachments.
-A link you click can open in your browser. Hancho has no model server, account
-setup, agent, tools or orchestration.
+A link you click can open in your browser. Hancho has no account setup,
+agent, tools or orchestration.
+
+## Use the running model from another app
+
+Open **Settings → Local API** and turn on **Enable on this Mac**. Load a
+model, create a key for each client and copy the model ID. OpenAI Chat
+Completions clients use `http://127.0.0.1:11437/v1` by default. Ollama clients
+use `http://127.0.0.1:11437` and must support a bearer header. Both share one
+in-process model with chat. API messages stay out of chat history.
+
+The listener is off by default. Closing the window leaves it running until
+you turn it off or quit Hancho. See the [connection guide and compatibility
+table](docs/local-api.md) for examples, limits and troubleshooting.
 
 ## Build from source
 

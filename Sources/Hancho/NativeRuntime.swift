@@ -35,13 +35,16 @@ final class NativeRuntime: @unchecked Sendable {
     static let catalogLog = Logger(subsystem: "dev.fritz.Hancho", category: "Catalog")
     let initialCatalog: Catalog
     let updates: NativeCatalogUpdates?
+    let api: LocalAPI
     private let queue = DispatchQueue(label: "dev.fritz.Hancho.inference", qos: .userInitiated)
     private var session: OpaquePointer?
 
-    init(catalogURL: URL? = nil) throws {
+    @MainActor
+    init(catalogURL: URL? = nil, api: LocalAPI = LocalAPI()) throws {
         let data = Data(String(cString: hancho_catalog()).utf8)
         let bundled = try JSONDecoder().decode([LocalModel].self, from: data).sorted { $0.size < $1.size }
-        let session = hancho_create()
+        self.api = api
+        let session = hancho_create(api.handle)
         self.session = session
         updates = catalogURL.map { NativeCatalogUpdates(app: .hancho, cacheURL: $0) }
         do {
@@ -132,6 +135,12 @@ final class NativeRuntime: @unchecked Sendable {
             } catch {
                 context.continuation.finish(throwing: error)
             }
+        }
+    }
+
+    func waitUntilIdle() async {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume() }
         }
     }
 

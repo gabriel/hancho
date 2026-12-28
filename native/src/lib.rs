@@ -1,5 +1,7 @@
 //! One app-owned model, no agent, provider connections, tools or routing.
-//! Network operations are limited to user-requested GGUF discovery and downloads.
+//! An optional, key-protected loopback service shares the resident model.
+mod api;
+
 use anyhow::{Context, Result, ensure};
 use fritz_gguf::{
     catalog::{BUNDLED_VERSION, CHAT_MODELS, ChatCatalog, MAX_BYTES},
@@ -41,6 +43,9 @@ enum Request {
         model: String,
     },
     Unload {},
+    Serve {
+        ticket: u64,
+    },
     Chat {
         directory: PathBuf,
         model: String,
@@ -67,6 +72,8 @@ struct Loaded {
     path: PathBuf,
     model: Arc<Model>,
     model_limit: usize,
+    info: api::ModelInfo,
+    settings: Value,
 }
 
 impl Loaded {
@@ -78,7 +85,7 @@ impl Loaded {
     ) -> Result<()> {
         let mut request = settings.clone();
         request["messages"] = json!(messages);
-        request["limit"] = json!((self.model.context_size / 2).clamp(1, 2048));
+        request["limit"] = json!(self.default_limit());
         request["reuse_prompt"] = json!(true);
         emit(json!({"type":"generating"}));
         let (result, timing) = self.model.timed_chat(request, emit).await?;
@@ -106,6 +113,9 @@ const CONTEXT_ERROR: &str =
 pub struct Session {
     loaded: Option<Loaded>,
     catalog: ChatCatalog,
+    hub: Arc<api::Hub>,
+    namespace: [u8; 16],
+    generation: u64,
 }
 
 fn validate_file(path: &Path) -> Result<()> {
@@ -149,6 +159,7 @@ impl Session {
                 .as_ref()
                 .is_none_or(|loaded| loaded.path != path)
         {
+            self.hub.publish(None);
             emit(json!({"type":"loading","fraction":0}));
             // A matching live prefix may fit inside a larger context with the same
             // weights. Otherwise release the old model before a fresh fit.
@@ -156,11 +167,15 @@ impl Session {
                 (Some(_), Some(previous)) if previous.path == path => Some(previous.model),
                 _ => None,
             };
-            let (architecture, model_limit) = if let Some(pin) = pin {
-                (pin.architecture.clone(), pin.context)
+            let (architecture, model_limit, settings) = if let Some(pin) = pin {
+                (pin.architecture.clone(), pin.context, pin.thinking(None)?)
             } else {
                 let (architecture, context) = gguf_metadata(&path).await?;
-                (architecture, context as usize)
+                (
+                    architecture,
+                    context as usize,
+                    json!({"disable_thinking":true}),
+                )
             };
             let window = expansion.unwrap_or_else(|| ChatWindow::initial(model_limit));
             ensure!(window.target <= model_limit, CONTEXT_ERROR);
@@ -187,14 +202,27 @@ impl Session {
                 }
                 result => result?,
             };
+            self.generation += 1;
+            let info = api::ModelInfo::new(
+                self,
+                id,
+                &path,
+                architecture,
+                model_limit,
+                model.context_size,
+            );
+            self.hub.publish(Some(info.clone()));
             self.loaded = Some(Loaded {
                 path,
                 model,
                 model_limit,
+                info,
+                settings,
             });
         }
         let loaded = self.loaded.as_ref().unwrap();
-        emit(json!({"type":"loaded","modelMemory":loaded.model.memory}));
+        emit(json!({"type":"loaded","modelMemory":loaded.model.memory,
+                    "modelID":loaded.info.id,"generation":loaded.info.generation}));
         Ok(loaded)
     }
 
@@ -246,9 +274,11 @@ impl Session {
                 self.load(&directory, &model, None, emit).await?;
             }
             Request::Unload {} => {
+                self.hub.publish(None);
                 self.loaded = None;
                 emit(json!({"type":"unloaded"}));
             }
+            Request::Serve { ticket } => self.serve(ticket, emit).await?,
             Request::Chat {
                 directory,
                 model,
@@ -332,8 +362,12 @@ pub unsafe extern "C" fn hancho_apply_catalog(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn hancho_create() -> *mut Session {
-    Box::into_raw(Box::new(Session::default()))
+pub extern "C" fn hancho_create(api: &api::LocalApi) -> *mut Session {
+    Box::into_raw(Box::new(Session {
+        hub: api.hub.clone(),
+        namespace: api.namespace,
+        ..Session::default()
+    }))
 }
 
 /// # Safety

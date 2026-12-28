@@ -46,7 +46,7 @@ extension Workspace {
     /// Preserve the intended selection while a separate model window is open.
     typealias ModelTarget = Int64
 
-    var modelTarget: ModelTarget? { reply == nil ? history.chat.id : nil }
+    var modelTarget: ModelTarget? { canReplaceChat ? history.chat.id : nil }
 
     func use(_ model: LocalModel, for target: ModelTarget?) {
         guard let target, target == modelTarget, installed.contains(model.id) else { return }
@@ -105,7 +105,7 @@ extension Workspace {
         lookupTask = search
         defer {
             lookupTask = nil
-            if unloadWhenIdle { endOperation() }
+            endOperation()
         }
         return try await withTaskCancellationHandler { try await search.value } onCancel: { search.cancel() }
     }
@@ -185,6 +185,8 @@ extension Workspace {
     }
 
     func observeLoad(_ event: ModelEvent, model: String) {
+        api.modelID = event.modelID
+        api.generation = event.generation
         if event.type == .loading {
             status = LocalModelStatus(id: model, name: modelName(model), phase: .starting, loadProgress: event.fraction)
             return
@@ -217,13 +219,15 @@ extension Workspace {
         return !busy && installed.contains(id)
     }
 
-    func toggle(_ id: String) {
+    func toggle(_ id: String, replacing generation: UInt64? = nil) {
         guard canToggle(id) else { return }
         if status?.id != id {
+            guard approveChange(to: id, replacing: generation, send: false) else { return }
             load(id)
         } else if let task {
             unloadWhenIdle = true
             status?.phase = .stopping
+            api.interrupt()
             task.cancel()
         } else {
             unload()
@@ -260,6 +264,8 @@ extension Workspace {
             do {
                 try await runtime.run(ModelRequest(operation: .unload)) { _ in
                     status = nil
+                    api.modelID = nil
+                    api.generation = nil
                 }
             } catch {
                 status?.phase = .loaded

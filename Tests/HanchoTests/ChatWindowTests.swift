@@ -169,10 +169,13 @@ import XCTest
         try await capture(panel, name: "settings-models")
         let split = try XCTUnwrap(find(NSSplitView.self, in: settings.view))
         let sidebar = try XCTUnwrap(find(NSTableView.self, in: try XCTUnwrap(split.arrangedSubviews.first)))
-        XCTAssertEqual(sidebar.numberOfRows, 3)
+        XCTAssertEqual(sidebar.numberOfRows, 4)
         sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
-        try await capture(panel, name: "settings-archive")
+        try await capture(panel, name: "settings-api-off")
         XCTAssertEqual(sidebar.selectedRow, 1)
+        sidebar.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+        try await capture(panel, name: "settings-archive")
+        XCTAssertEqual(sidebar.selectedRow, 2)
         XCTAssertEqual(settings.view.bounds.width, 720, accuracy: 1)
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.setContentSize(NSSize(width: 640, height: 400))
@@ -182,9 +185,47 @@ import XCTest
         XCTAssertEqual(workspace.history.draft, "What should I take on a short hike?")
         workspace.deleteArchivedChat(try XCTUnwrap(workspace.history.archived.first?.id))
         try await capture(panel, name: "settings-archive-empty")
-        sidebar.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+        sidebar.selectRowIndexes(IndexSet(integer: 3), byExtendingSelection: false)
         try await capture(panel, name: "settings-updates")
-        XCTAssertEqual(sidebar.selectedRow, 2)
+        XCTAssertEqual(sidebar.selectedRow, 3)
+        await workspace.shutdown()
+    }
+
+    func testLocalAPISettingsShowTheResidentModelAndClientsAtBothWidths() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let api = LocalAPI(port: 0)
+        let workspace = try Workspace(database: root.appending(path: "api.sqlite"),
+                                      modelStorage: .init(override: root), runtime: NativeRuntime(api: api),
+                                      readPressure: { .normal })
+        removeFixture(root, afterClosing: workspace)
+        let file = root.appending(path: "Test model.gguf")
+        try TinyModel.write(to: file)
+        workspace.openFile(file, for: workspace.modelTarget)
+        await workspace.task?.value
+        workspace.toggle(file.path)
+        await workspace.task?.value
+        _ = try await api.createKey(label: "Local editor")
+        await api.enable()
+        XCTAssertTrue(api.running)
+        XCTAssertNotNil(api.modelID)
+        let settings = NSHostingController(rootView: HanchoSettings(updater: AppUpdater(), workspace: workspace))
+        let panel = NSWindow(contentViewController: settings)
+        panel.isReleasedWhenClosed = false
+        panel.appearance = NSAppearance(named: .aqua)
+        panel.setContentSize(NSSize(width: 720, height: 560))
+        panel.makeKeyAndOrderFront(nil)
+        defer { close(panel) }
+        try await Task.sleep(for: .milliseconds(180))
+        let split = try XCTUnwrap(find(NSSplitView.self, in: settings.view))
+        let sidebar = try XCTUnwrap(find(NSTableView.self, in: try XCTUnwrap(split.arrangedSubviews.first)))
+        sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        try await capture(panel, name: "settings-api")
+        XCTAssertEqual(sidebar.selectedRow, 1)
+        panel.appearance = NSAppearance(named: .darkAqua)
+        panel.setContentSize(NSSize(width: 640, height: 400))
+        try await capture(panel, name: "settings-api-dark")
+        try assertMinimumSettingsLayout(settings.view)
         await workspace.shutdown()
     }
 

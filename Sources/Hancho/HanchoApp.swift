@@ -46,7 +46,7 @@ struct HanchoApp: App {
                     Button("Show Chat") { openWindow(id: "main") }.keyboardShortcut("1")
                     Button("Stop Response", action: workspace.stop)
                         .keyboardShortcut(".")
-                        .disabled(workspace.reply == nil)
+                        .disabled(workspace.reply == nil && !workspace.waitingForAPI)
                     Divider()
                     Button("Rename Chat…") {
                         openWindow(id: "main")
@@ -103,7 +103,10 @@ struct HanchoApp: App {
                 ?? URL.applicationSupportDirectory.appending(path: "Hancho")
             let database = directory.appending(path: "\(dataID)-chat.sqlite")
             let catalog = directory.appending(path: "\(dataID)-model-catalog-v1.signed")
-            return try Workspace(database: database, modelStorage: storage, runtime: NativeRuntime(catalogURL: catalog))
+            let api = environment["HANCHO_DATA_DIR"] == nil
+                ? LocalAPI(defaults: .standard, keys: LocalAPIKeys(service: "\(dataID).local-api"))
+                : LocalAPI()
+            return try Workspace(database: database, modelStorage: storage, runtime: NativeRuntime(catalogURL: catalog, api: api))
         }
         super.init()
     }
@@ -111,6 +114,7 @@ struct HanchoApp: App {
     func applicationDidFinishLaunching(_ notification: Notification) {
         FritzSheetTermination.install()
         guard case .success(let workspace) = workspace else { return }
+        Task { await workspace.api.resume() }
         archiveCleanup = Task {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(3600)) }
