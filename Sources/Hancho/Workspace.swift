@@ -53,7 +53,7 @@ final class Workspace {
     convenience init(database: URL, modelStorage: ModelStorage, runtime: NativeRuntime) throws {
         try self.init(database: database, modelStorage: modelStorage, runtime: runtime,
                       readPressure: Workspace.systemPressure)
-        let monitor = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        let monitor = DispatchSource.makeMemoryPressureSource(eventMask: .critical, queue: .main)
         monitor.setEventHandler { [weak self] in self?.releaseForMemoryPressure() }
         monitor.activate()
         memoryMonitor = monitor
@@ -299,11 +299,12 @@ final class Workspace {
 
     func stop() { task?.cancel() }
 
-    // A new dispatch source may not have seen an already-active warning.
-    // Check current pressure before either a manual load or a warm follow-up.
+    // A warning alone can persist through successful chats. The native fitter
+    // still measures each allocation. Also catch critical pressure already
+    // in effect when the monitor started, including for a warm follow-up.
     var inferenceBlocker: String? {
         guard let level = readPressure() else { return "Hancho couldn’t check memory pressure on this Mac. Try again." }
-        return level == .normal ? nil : Self.memoryMessage
+        return level == .normal || level == .warning ? nil : Self.memoryMessage
     }
 
     private nonisolated static func systemPressure() -> DispatchSource.MemoryPressureEvent? {

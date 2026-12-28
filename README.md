@@ -99,7 +99,12 @@ takes precedence over a past test.
 The **Model Status** percentage in the toolbar includes free and cached memory
 plus app memory that macOS can compress or move to disk. Open it to see the
 breakdown. The model budget above is more conservative because it excludes
-pageable app memory.
+pageable app memory. If the selected model would otherwise fail to load,
+Hancho tries the smallest chat window once with some pageable memory.
+This can slow other apps while macOS reclaims space. When pressure is normal
+and enough pages are free or cached, this retry can use up to 85% of Metal’s
+recommended working set for estimated GPU buffers. At warning pressure the
+ordinary Metal reserve applies and chat can continue.
 
 For a loaded model, **Model Status** also shows weights, KV cache and state,
 and compute buffers. The total reflects buffer sizes at load time. Weights
@@ -119,8 +124,9 @@ window, working batch and KV cache precision, including 8-bit when needed.
 **Context** shows token counts in the catalog and the active cache mode
 when a model is loaded.
 
-If even the minimum window cannot fit, shorten the message, close other apps
-or choose a smaller model. If macOS signals memory pressure, Hancho stops
+If the minimum window exceeds the budget, Hancho reports the limiting resource
+and estimated shortfall. See [how to check memory on a Mac](docs/unified-memory.md)
+for a read-only diagnostic and real model runs. If macOS signals critical memory pressure, Hancho stops
 inference and unloads the model. An unanswered prompt returns to the composer
 unless you’ve already started a new draft. See [local inference measurements](docs/local-inference.md)
 for the memory budgets and Qwen4 results.

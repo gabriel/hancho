@@ -138,16 +138,31 @@ counter did not increase. Existing swap was already in use.
   subtracts the device’s current allocations. Other apps also need system RAM.
 - Estimate available RAM from physical memory less wired, private and
   compressed pages, adding back purgeable pages. Keep 2 GiB in reserve
-  during fitting and leave at least one quarter of the recommended Metal
+  during initial fitting and leave at least one quarter of the recommended Metal
   working set or 4 GiB, whichever is higher. These constraints overlap.
 - Try the full window with standard cache first. Reducing the physical
   batch from 512 to 128 saved 423 MiB, but time to first text on a
   2,022-token prompt rose from 5.4 to 7.4 seconds. Use the smaller batch
   when necessary, then try 8-bit cache. At 32,768 tokens, Q8 saved another
   370 MiB in cache and state. If necessary, search smaller windows.
+- If no candidate fits, try the minimum window with a physical batch of
+  128 and 8-bit cache first. At normal or warning pressure, the retry may
+  count up to a quarter of installed RAM in additional pageable memory.
+  Total availability stays within the free, active and inactive pages shown
+  by Model Status. Keep the 2 GiB host reserve. At normal pressure only,
+  if free and reclaimable pages cover the estimated device buffers, the
+  retry can reduce the Metal reserve to 15% or 2 GiB, whichever is greater.
+  See [unified memory measurements](unified-memory.md) for the limits,
+  failed loads and larger-model trials. The catalog and first pass
+  continue to exclude pageable app memory.
 - For a long conversation, use the template’s actual token count plus the
   output allowance. Try one larger window, up to 262,144 tokens and the
   model’s own limit. Refuse a fit that would omit part of the prompt.
+  On a minimum-window retry, use the capacity llama.cpp reports up to
+  that target. The backend [rounds up to 256-token blocks](https://github.com/ggml-org/llama.cpp/blob/6a72ead8115d17ffe8d37bd32d49cd1135548f96/src/llama-context.cpp#L446-L461).
+  For example, a Muse inventory prompt needed 4,664 tokens including
+  reply space. Its follow-up needed 4,704. Both fit in the same
+  4,864-token allocation, so Hancho can reuse the prompt.
 - When the live tokens match the new prompt and the file is unchanged,
   keep the same weights and cache precision if a state transfer fits.
   Include the previous allocation, the new context and the temporary
@@ -157,8 +172,38 @@ counter did not increase. Existing swap was already in use.
   its replacement. Unmap the temporary pages immediately after restoration.
   If transfer is unavailable, release the model and fit a fresh window
   for the full history. No partial reply is replayed.
-- Check pressure before starting. On a macOS [warning or critical event](https://developer.apple.com/documentation/dispatch/dispatchsource/memorypressureevent),
+- Check pressure before starting. An unreadable or unknown level blocks
+  the request. A warning allows loading and generation to continue.
+  On a macOS [critical event](https://developer.apple.com/documentation/dispatch/dispatchsource/memorypressureevent),
   cancel active work and release the model. A stopped answer remains
   visible. For an unanswered turn, restore the draft if the composer is
   still empty. [Activity Monitor’s Memory Pressure graph](https://support.apple.com/guide/activity-monitor/view-memory-usage-actmntr1004/mac)
   is a better guide than counting free pages alone.
+
+## Muse Glimmer 1.5 30B
+
+The [UD-IQ3_XXS build](https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/blob/3fd47b689ebdc2e160b537717cae869a85e1811a/Muse-Glimmer-1.5-30B-UD-IQ3_XXS.gguf)
+needs an estimated 12.45 GiB at 4,096 tokens with 8-bit cache and a physical
+batch of 128. This comes from llama.cpp’s allocation estimator using the
+GGUF metadata and tensor sizes. It includes compute buffers and excludes
+the 2 GiB host reserve.
+
+For example, a 32 GiB Mac can show 61% available with 11 GiB free or cached
+and 8.5 GiB of pageable app memory. The first pass leaves 9 GiB for the
+model. The retry counts up to 8 GiB more, allowing this build to load if
+Metal also has room and pressure stays below critical.
+
+### Two live turns on a 24 GiB M4 Pro
+
+Using the full checksum-verified file and Low reasoning, Hancho’s native
+chat runtime loaded a 4,096-token window with 8-bit cache in 3.61 seconds.
+It reported 12.44 GiB of buffers. The first prompt asked for 17 plus 25
+and got “42” in 5.50 seconds. Asked to double that answer, the model
+replied “The double is 84.” in 5.42 seconds, reusing 164 input tokens.
+
+Pressure rose from normal to warning at the start of generation and stayed
+there through both replies. System swap usage grew by about 0.5 GiB during
+that run. In separate attempts with less memory available, the ordinary
+fit declined the load and a fixed-window diagnostic reached critical
+pressure and was cancelled. The successful run used the bounded retry.
+These timings are a single example with the model already in the file cache.
