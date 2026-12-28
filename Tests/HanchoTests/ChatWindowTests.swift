@@ -484,6 +484,15 @@ import XCTest
         XCTAssertGreaterThanOrEqual(versionCount, 2)
         XCTAssertEqual(list.level(forItem: group), 0)
         XCTAssertEqual(list.level(forRow: first), 2)
+        XCTAssertFalse(list.usesAlternatingRowBackgroundColors)
+        // AppKit section headers insert extra space around a family. These
+        // three levels should be contiguous, with evenly stepped disclosures.
+        for row in [heading, versionRow] {
+            let gap = list.rect(ofRow: row + 1).minY - list.rect(ofRow: row).maxY
+            XCTAssertLessThanOrEqual(gap, list.intercellSpacing.height + 1)
+            let indent = list.frameOfOutlineCell(atRow: row + 1).midX - list.frameOfOutlineCell(atRow: row).midX
+            XCTAssertEqual(indent, list.indentationPerLevel, accuracy: 1)
+        }
         let builds = try (0..<list.numberOfChildren(ofItem: branch)).map {
             try modelName(at: versionRow + 1 + $0, in: list)
         }
@@ -516,11 +525,12 @@ import XCTest
         let collapsed = try XCTUnwrap(defaults.data(forKey: key))
         XCTAssertEqual(try JSONDecoder().decode([String].self, from: collapsed), ["qwen"])
 
-        // The Show Only control is at the trailing edge of the family header.
+        // The family filter icon has a 26-point target at the trailing edge.
         let cell = try XCTUnwrap(list.view(atColumn: 0, row: heading, makeIfNecessary: true))
-        try click(cell.convert(NSPoint(x: cell.bounds.maxX - 32, y: cell.bounds.midY), to: nil), in: window)
+        try click(cell.convert(NSPoint(x: cell.bounds.maxX - 13, y: cell.bounds.midY), to: nil), in: window)
         try await capture(window, name: "families-only-qwen")
         XCTAssertEqual(list.numberOfRows, qwen.count)
+        XCTAssertTrue(list.usesAlternatingRowBackgroundColors)
         let visible = try (0..<list.numberOfRows).map { try modelName(at: $0, in: list) }
         XCTAssertEqual(Set(visible), names)
         let iq3 = try XCTUnwrap(qwen.first { $0.id == "qwen4-35b-a3b-iq3_xxs" })
