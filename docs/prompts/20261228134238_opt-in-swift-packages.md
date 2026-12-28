@@ -58,3 +58,9 @@ Come up with the best of all worlds swift package manager and use it for Hancho 
 ## Delegated PR monitoring
 
 > Monitor the open gabriel/hancho PR for branch codex/hancho-swift-packages in /Users/local/projects/hancho-swift-packages through completion. Verify the latest PR head, website and Mac mini checks, hosted GUI tests and screenshot upload. Report the head SHA, results and run URL. Diagnose and fix any failures caused by this change, commit and push necessary fixes and monitor the updated head again. Leave unrelated changes alone. Do not merge, publish, launch apps or run GUI tests locally. This delegated prompt is already logged in docs/prompts/20261228134238_opt-in-swift-packages.md.
+
+## Follow-up request
+
+Profile the full Hancho build and figure out why Swift Depot is slower on signed builds and incremental rebuilds. Optimize the bottlenecks and rerun the benchmarks.
+
+Could we replace use of xcodebuild with faster package compliation caches etc.

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -15,7 +16,8 @@ class DepotBuildTests(unittest.TestCase):
         self.root = Path(temp.name).resolve()
         scripts = self.root / "scripts"
         scripts.mkdir()
-        for script in ("with-build.sh", "build-app.sh", "release.sh"):
+        (self.root / "python3").symlink_to(sys.executable)
+        for script in ("with-build.sh", "build-app.sh", "release.sh", "depot_build.py", "libraries.py"):
             shutil.copy2(Path("scripts") / script, scripts)
         self.env = dict(os.environ, PATH=f"{self.root}:/usr/bin:/bin", MACOS_RELEASE_ROOT=str(self.root),
                         HANCHO_BUILD_ROOT=str(self.root / "Builds"), HANCHO_SWIFT_PM="depot",
