@@ -161,8 +161,10 @@ counter did not increase. Existing swap was already in use.
   largest fitting window up to the original target with the same cache
   precision and microbatch. Charge just the cache, state and compute
   buffers against those new limits. Keep the full estimate within both
-  original budgets. Recheck before allocation. If the larger allocation
-  fails, release it and try the admitted minimum once.
+  original budgets. Sample memory after each probe. If the budget drops
+  below a previously accepted candidate during the search, look below
+  that candidate once more. If the larger allocation fails, release it
+  and try the admitted minimum once.
 - For a long conversation, use the template’s actual token count plus the
   output allowance. Try one larger window, up to 262,144 tokens and the
   model’s own limit. Refuse a fit that would omit part of the prompt.
@@ -222,6 +224,38 @@ Metal and room in the original budgets, the retry selects 32,768. The
 additional 3.50 GiB of pageable app memory in the reported 7.66 GiB
 total does not fund this expansion. These are budget checks using a
 reported snapshot. Live memory changes between loading and generation.
+
+With the wider total held at 7.66 GiB and the initial budgets above,
+the same search measured the following windows directly from the GGUF.
+The replay assumes a 24 GiB Metal recommendation, no other allocations
+in the app and warning pressure. At normal pressure the 4.16 GiB example
+also reached 32,768 tokens.
+
+| Free and cached after weights (GiB) | Selected tokens |
+| ---: | ---: |
+| 2.00 | 4,096 |
+| 2.50 | 13,568 |
+| 2.75 | 22,784 |
+| 3.00 | 32,000 |
+| 4.16 | 32,768 |
+
+### Checking generation at 32K
+
+On the 24 GiB M4 Pro during this test, Hancho's Metal path reported a
+9.07 GiB unified budget, below the 12.45 GiB minimum. A separate CPU
+diagnostic memory-mapped the same GGUF with weight repacking off and
+allocated a 32,768-token Q8 window. It returned “42” for 17 plus 25
+after 651 seconds including load, using 166 input tokens and generating
+31 tokens. Pressure stayed at warning. The CPU run confirms the model
+can generate at this window size. Hancho uses Metal for chat.
+
+To exercise the foreground retry on Metal under controlled conditions,
+a one-layer fixture used Hancho’s session with the retry selected
+explicitly. The first 4,577-token prompt previously overflowed the 4,096
+window. The updated runtime started at 32,768 and answered it. A second
+prompt with 31,202 input tokens plus a 2,048-token reply allowance
+grew to 65,536. The runtime transferred 677,600 bytes of state and reused
+all 4,578 tokens from the first exchange.
 
 ### Two live turns on a 24 GiB M4 Pro
 
