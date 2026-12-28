@@ -51,7 +51,9 @@ size. You can also sort by total or active parameters, quantization or
 variant. Click a column again to reverse the order. For numeric version
 ordering, choose **Version** in the sort menu.
 
-Choose **Families** to collapse a group or **Show Only** to compare its models.
+Choose **Families** to browse by family and major version. For example,
+expand **Qwen → 4.x** to see the Qwen4 builds. Collapse a version or the
+whole family. **Show Only** compares one family across versions.
 **All Families** restores the previous view. Shuffle picks another visible
 result. **Runnable** filters by the memory budget at the reference context.
 Choose **For This Mac** for up to three compatible picks from different

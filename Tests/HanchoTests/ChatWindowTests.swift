@@ -345,16 +345,16 @@ import XCTest
         XCTAssertLessThanOrEqual(list.rect(ofRow: first + 1).maxY, list.visibleRect.maxY + 1)
         XCTAssertEqual(try XCTUnwrap(find(NSProgressIndicator.self, in: list)).doubleValue, 0.61, accuracy: 0.001)
         let child = try XCTUnwrap(list.item(atRow: first))
-        let family = try XCTUnwrap(list.parent(forItem: child))
-        list.collapseItem(family)
-        try await capture(window, name: "catalog-family-collapsed")
+        let version = try XCTUnwrap(list.parent(forItem: child))
+        list.collapseItem(version)
+        try await capture(window, name: "catalog-version-collapsed")
         XCTAssertEqual(list.selectedRow, -1)
-        XCTAssertFalse(list.isItemExpanded(family))
+        XCTAssertFalse(list.isItemExpanded(version))
         XCTAssertEqual(list.row(forItem: child), -1)
         XCTAssertFalse(operation.isCancelled)
         XCTAssertEqual(workspace.transferID, model.id)
-        list.expandItem(family)
-        try await capture(window, name: "catalog-family-restored")
+        list.expandItem(version)
+        try await capture(window, name: "catalog-version-restored")
         XCTAssertEqual(list.selectedRow, -1)
         XCTAssertEqual(try modelName(at: first, in: list), name)
         list.selectRowIndexes(IndexSet(integer: first), byExtendingSelection: false)
@@ -428,7 +428,8 @@ import XCTest
         let list = try modelList(in: window)
         let first = try firstModelRow(in: list)
         let child = try XCTUnwrap(list.item(atRow: first))
-        let family = try XCTUnwrap(list.parent(forItem: child))
+        let version = try XCTUnwrap(list.parent(forItem: child))
+        let family = try XCTUnwrap(list.parent(forItem: version))
         let initialCount = list.numberOfRows
 
         func toggleFamily() throws {
@@ -467,23 +468,43 @@ import XCTest
         let list = try modelList(in: window)
         let qwen = workspace.models.filter { $0.family == "Qwen" && !$0.isArchived }
         let names = Set(qwen.map(\.name))
-        XCTAssertGreaterThan(names.count, 1)
+        let qwen4 = qwen.filter { $0.comparison.version?.split(separator: ".").first == "4" }
+        let four = try XCTUnwrap(qwen4.first)
         let first = try XCTUnwrap((0..<list.numberOfRows).first { index in
-            guard let item = list.item(atRow: index),
-                  let name = list.delegate?.outlineView?(list, typeSelectStringFor: list.outlineTableColumn, item: item)
-            else { return false }
-            return names.contains(name)
+            guard let item = list.item(atRow: index) else { return false }
+            return list.delegate?.outlineView?(list, typeSelectStringFor: list.outlineTableColumn, item: item) == four.name
         })
-        let group = try XCTUnwrap(list.parent(forItem: list.item(atRow: first)))
+        let branch = try XCTUnwrap(list.parent(forItem: list.item(atRow: first)))
+        let group = try XCTUnwrap(list.parent(forItem: branch))
         let heading = list.row(forItem: group)
-        list.scrollRowToVisible(heading)
+        let versionRow = list.row(forItem: branch)
         let count = list.numberOfRows
+        let versionCount = list.numberOfChildren(ofItem: group)
+        XCTAssertGreaterThanOrEqual(versionCount, 2)
+        XCTAssertEqual(list.level(forItem: group), 0)
+        XCTAssertEqual(list.level(forRow: first), 2)
+        let builds = try (0..<list.numberOfChildren(ofItem: branch)).map {
+            try modelName(at: versionRow + 1 + $0, in: list)
+        }
+        XCTAssertEqual(builds.sorted(), qwen4.map(\.name).sorted())
+        var tree = list.rect(ofRow: heading)
+        tree.size.height = list.visibleRect.height
+        list.scrollToVisible(tree)
+        try await capture(window, name: "families-qwen-versions")
+        list.collapseItem(branch)
+        try await capture(window, name: "families-qwen4-collapsed", afterDisclosure: true)
+        XCTAssertEqual(list.numberOfRows, count - qwen4.count)
+        XCTAssertTrue(list.isItemExpanded(group))
+        list.expandItem(branch)
+        try await capture(window, name: "families-qwen4-restored", afterDisclosure: true)
+        XCTAssertEqual(list.numberOfRows, count)
+        list.scrollRowToVisible(heading)
         let disclosure = list.frameOfOutlineCell(atRow: heading)
         XCTAssertFalse(disclosure.isEmpty)
         try click(list.convert(NSPoint(x: disclosure.midX, y: disclosure.midY), to: nil), in: window)
         try await capture(window, name: "families-qwen-collapsed", afterDisclosure: true)
         XCTAssertFalse(list.isItemExpanded(group))
-        XCTAssertEqual(list.numberOfRows, count - qwen.count)
+        XCTAssertEqual(list.numberOfRows, count - qwen.count - versionCount)
         for index in 0..<list.numberOfRows {
             let item = try XCTUnwrap(list.item(atRow: index))
             if list.delegate?.outlineView?(list, shouldSelectItem: item) == true {

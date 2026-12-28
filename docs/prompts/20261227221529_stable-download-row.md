@@ -23,3 +23,21 @@ The screenshot shows a reopened detail row clipped to one line under the install
 > Recheck gabriel/swift-component-catalog PR #9 on the new disclosure fix. Monitor all automatic checks, coordinate before edits, fix any change-related failures, push and monitor again. Do not merge, launch apps or run GUI tests locally. Report the SHA and results. This prompt is logged.
 
 > Monitor the gabriel/fritz PR on codex/stabilize-download-row in /Users/local/projects/hancho-download-fritz through all automatic checks including runner-ci. Diagnose and fix any change-related failures, coordinating with me before edits, then commit, push and recheck any updated head. Follow AGENTS.md. Do not merge, launch apps or run tests locally. Report the final SHA, check results and run link. This prompt is logged.
+
+## User follow-up
+
+> For "Families" view, show a tree... it should go...
+>
+> Family -> Version -> List
+>
+> So Qwen -> 4.x -> all qwen4 models
+>
+> Change the UI to be more like a tree view it it isn't already.
+
+## Delegated PR monitoring
+
+> Monitor the new Families tree revision of gabriel/swift-component-catalog PR #9 through all automatic checks. Diagnose and fix any change-related failures, coordinating with me before edits, then commit, push and recheck any updated head. Do not merge, launch apps or run tests locally. Report the SHA, run link and results. This prompt is logged.
+
+> Monitor the new Families tree revision of gabriel/fritz PR #423 through all automatic checks. Diagnose and fix any change-related failures, coordinating with me before edits, then commit, push and recheck any updated head. Do not merge, launch apps or run tests locally. Report the SHA, run link and results. This prompt is logged.
+
+> Monitor the new Families tree revision of gabriel/hancho PR #28 through all automatic checks. Diagnose and fix any change-related failures, coordinating with me before edits, then commit, push and recheck any updated head. Do not merge, launch apps or run tests locally. Report the SHA, run link and results. This prompt is logged.
