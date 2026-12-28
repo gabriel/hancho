@@ -69,7 +69,7 @@ impl Input {
             fs::read(&manifest).with_context(|| format!("reading {}", manifest.display()))?;
         let pins = pins::parse(&resolved)?;
         let id = key(&[
-            b"swift-depot-v1",
+            b"graph",
             &bytes,
             &resolved,
             scheme.as_bytes(),
@@ -169,8 +169,9 @@ impl Graph {
         let mut actual: Value =
             serde_json::from_slice(&fs::read(workspace.join("workspace-state.json"))?)?;
         let mut artifacts = std::mem::take(
-            actual["object"]["artifacts"]
-                .as_array_mut()
+            actual
+                .pointer_mut("/object/artifacts")
+                .and_then(Value::as_array_mut)
                 .context("invalid SwiftPM artifacts")?,
         );
         ensure!(

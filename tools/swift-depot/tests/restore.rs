@@ -298,3 +298,25 @@ let package = Package(name: "Client", dependencies: [.package(url: "https://exam
     );
     assert_eq!(fs::read(dir.join("Package.resolved")).unwrap(), original);
 }
+
+#[test]
+fn evicted_objects_can_be_restored_without_changing_an_existing_workspace() {
+    let fixture = Fixture::new();
+    let original = fixture.path("original");
+    let cache = fixture.root.path().join("cache");
+    fs::remove_dir_all(cache.join("sources")).unwrap();
+    fail(&mut fixture.xcode("second", true), "missing source");
+    checked(
+        fixture
+            .xcode("second", false)
+            .env("GIT_COMMITTER_NAME", "Different Agent")
+            .output()
+            .unwrap(),
+    );
+    fs::remove_dir_all(cache.join("artifacts")).unwrap();
+    fail(&mut fixture.xcode("third", true), "offline");
+    assert!(fixture.path("third").is_dir());
+    assert_eq!(fixture.path("original"), original);
+    fs::remove_dir_all(cache).unwrap();
+    assert_eq!(fixture.path("original"), original);
+}

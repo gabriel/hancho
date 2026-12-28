@@ -123,10 +123,20 @@ impl Pin {
             "--quiet",
             "--depth=1",
             "--no-tags",
+            "--no-write-fetch-head",
             "origin",
             revision,
         ]))?;
-        run(&mut git(&["checkout", "--quiet", "--detach", revision]))?;
+        // A reflog embeds local identity and wall time, making refetches
+        // of the same commit disagree after a partial cache eviction.
+        run(&mut git(&[
+            "-c",
+            "core.logAllRefUpdates=false",
+            "checkout",
+            "--quiet",
+            "--detach",
+            revision,
+        ]))?;
         ensure!(
             fs::read_to_string(dir.join(".git/HEAD"))?.trim() == revision,
             "Git did not check out {revision}"
@@ -146,7 +156,7 @@ impl Pin {
 
     pub fn install(&self, sources: &Path, checkouts: &Path, offline: bool) -> Result<String> {
         let revision = self.state.revision.as_str();
-        let id = key(&[self.location.as_bytes(), revision.as_bytes()]);
+        let id = key(&[b"source", self.location.as_bytes(), revision.as_bytes()]);
         let entry = sources.join(&id);
         if !entry.try_exists()? {
             ensure!(!offline, "missing source in offline mode");

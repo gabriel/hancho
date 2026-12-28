@@ -33,7 +33,7 @@ struct Args {
     input: Input,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 struct Receipt {
     sources: Vec<String>,
     artifacts: Vec<Value>,
@@ -41,6 +41,16 @@ struct Receipt {
 }
 
 impl Receipt {
+    fn load(path: &Path) -> Result<Option<Self>> {
+        if !path.try_exists()? {
+            return Ok(None);
+        }
+        Ok(Some(
+            serde_json::from_slice(&fs::read(path)?)
+                .with_context(|| format!("reading {}", path.display()))?,
+        ))
+    }
+
     fn verify_sources(&self, graph: &Graph, dir: &Path) -> Result<()> {
         ensure!(self.sources.len() == graph.pins.len(), "wrong source count");
         graph
@@ -67,9 +77,18 @@ impl Receipt {
         artifacts
     }
 
+    fn artifact_store(&self, cache: &Path) -> Result<PathBuf> {
+        ensure!(
+            self.artifact_hash.len() == 64
+                && self.artifact_hash.bytes().all(|b| b.is_ascii_hexdigit()),
+            "invalid artifact hash"
+        );
+        Ok(cache.join("artifacts").join(&self.artifact_hash))
+    }
+
     fn publish(&self, cache: &Path, dir: &Path, path: &Path) -> Result<()> {
         let objects = cache.join("artifacts");
-        let object = objects.join(&self.artifact_hash);
+        let object = self.artifact_store(cache)?;
         let _lock = lock(&object.with_extension("lock"))?;
         if !object.try_exists()? {
             let staging = tempfile::tempdir_in(&objects)?;
@@ -80,9 +99,11 @@ impl Receipt {
         } else {
             verify(&object, &self.artifact_hash)?;
         }
-        let temp = tempfile::NamedTempFile::new_in(cache)?;
-        serde_json::to_writer(&temp, self)?;
-        temp.persist_noclobber(path)?;
+        if !path.try_exists()? {
+            let temp = tempfile::NamedTempFile::new_in(cache)?;
+            serde_json::to_writer(&temp, self)?;
+            temp.persist_noclobber(path)?;
+        }
         Ok(())
     }
 }
@@ -105,31 +126,31 @@ impl Args {
             .join("graphs")
             .join(&graph.id)
             .with_extension("json");
-        // Serialize graph discovery on a miss only. Unrelated graphs can
-        // fetch concurrently, and warm worktrees can clone concurrently.
-        let _writer = if path.try_exists()? {
-            None
-        } else {
-            ensure!(!self.offline, "no validated graph in offline mode");
-            Some(lock(&path.with_extension("lock"))?)
+        let existing = destination.try_exists()?;
+        let mut cached = Receipt::load(&path)?;
+        // Serialize native discovery on missing graphs or evicted artifacts.
+        // Unrelated graphs and warm materializations proceed concurrently.
+        let needs_resolution = match &cached {
+            Some(receipt) => !existing && !receipt.artifact_store(&self.cache)?.try_exists()?,
+            None => true,
         };
-        let cached: Option<Receipt> = if path.try_exists()? {
-            Some(serde_json::from_slice(&fs::read(&path)?)?)
+        let _writer = if needs_resolution {
+            ensure!(!self.offline, "no complete validated graph in offline mode");
+            let writer = lock(&path.with_extension("lock"))?;
+            cached = Receipt::load(&path)?;
+            Some(writer)
         } else {
             None
         };
-        if destination.try_exists()? {
-            let receipt = cached.with_context(|| {
-                format!(
-                    "missing receipt, move {} aside and retry",
-                    destination.display()
-                )
-            })?;
+        let verify_existing = |receipt: &Receipt| -> Result<PathBuf> {
             receipt
                 .verify_workspace(graph, &destination)
                 .with_context(|| format!("move {} aside and retry", destination.display()))?;
             eprintln!("swift-depot: verified existing workspace");
-            return Ok(destination);
+            Ok(destination.clone())
+        };
+        if existing && let Some(receipt) = &cached {
+            return verify_existing(receipt);
         }
 
         let staging = tempfile::tempdir_in(&scratch)?;
@@ -146,38 +167,44 @@ impl Args {
             })
             .collect::<Result<Vec<_>>>()?;
 
-        let receipt = if let Some(receipt) = cached {
-            ensure!(
-                sources == receipt.sources,
-                "source cache disagrees with validated graph"
-            );
-            ensure!(
-                receipt.artifact_hash.len() == 64
-                    && receipt.artifact_hash.bytes().all(|b| b.is_ascii_hexdigit()),
-                "invalid artifact hash"
-            );
-            copy_tree(
-                &self.cache.join("artifacts").join(&receipt.artifact_hash),
-                &artifacts,
-            )?;
-            verify(&artifacts, &receipt.artifact_hash)?;
-            eprintln!("swift-depot: restored validated graph");
-            receipt
-        } else {
-            eprintln!("swift-depot: validating new graph with the native resolver");
-            fs::create_dir(&artifacts)?;
-            graph.write_state(dir, dir, &[])?;
-            self.input.resolve(dir)?;
-            graph.unchanged()?;
-            let receipt = Receipt {
-                sources,
-                artifacts: graph.read_state(dir)?,
-                artifact_hash: digest(&artifacts)?,
-            };
-            receipt.verify_sources(graph, dir)?;
-            receipt.publish(&self.cache, dir, &path)?;
-            receipt
+        let receipt = match cached {
+            Some(receipt) if receipt.artifact_store(&self.cache)?.try_exists()? => {
+                ensure!(
+                    sources == receipt.sources,
+                    "source cache disagrees with validated graph"
+                );
+                copy_tree(&receipt.artifact_store(&self.cache)?, &artifacts)?;
+                verify(&artifacts, &receipt.artifact_hash)?;
+                eprintln!("swift-depot: restored validated graph");
+                receipt
+            }
+            previous => {
+                ensure!(!self.offline, "missing binary artifacts in offline mode");
+                eprintln!("swift-depot: validating graph with the native resolver");
+                fs::create_dir(&artifacts)?;
+                graph.write_state(dir, dir, &[])?;
+                self.input.resolve(dir)?;
+                graph.unchanged()?;
+                let resolved = Receipt {
+                    sources,
+                    artifacts: graph.read_state(dir)?,
+                    artifact_hash: digest(&artifacts)?,
+                };
+                if let Some(previous) = previous {
+                    ensure!(
+                        previous == resolved,
+                        "restored artifacts disagree with validated graph"
+                    );
+                }
+                resolved.verify_sources(graph, dir)?;
+                resolved.publish(&self.cache, dir, &path)?;
+                resolved
+            }
         };
+        // A cache clear must not delete edits in a surviving worktree.
+        if existing {
+            return verify_existing(&receipt);
+        }
         graph.write_state(dir, &destination, &receipt.artifacts)?;
         fs::rename(dir, &destination)?;
         Ok(destination)
