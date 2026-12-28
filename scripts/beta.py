@@ -12,36 +12,9 @@ import sys
 import tempfile
 import tomllib
 
-from libraries import RESOLVED, swift_pins
+from libraries import LLAMA_URL, RESOLVED, latest, swift_pins
 
 LOCAL = {"fritz", "swift-component-catalog", "llama.cpp"}
-
-
-def latest_tag(refs):
-    tags = {}
-    for line in refs.splitlines():
-        sha, ref = line.split()
-        if match := re.fullmatch(r"refs/tags/v?(\d+\.\d+\.\d+)(\^\{\})?", ref):
-            version, peeled = match.groups()
-            if peeled or version not in tags:
-                tags[version] = sha
-    if not tags:
-        raise SystemExit("No stable GitHub version tags found.")
-    version = max(tags, key=lambda v: tuple(map(int, v.split("."))))
-    return {"version": version, "revision": tags[version]}
-
-
-def latest(pin):
-    url = pin["location"]
-    if not url.startswith("https://github.com/"):
-        raise SystemExit(f"Expected a GitHub library, got {url}")
-    if "version" in pin["state"]:
-        refs = subprocess.check_output(["git", "ls-remote", "--tags", url], text=True)
-        state = latest_tag(refs)
-    else:
-        head = subprocess.check_output(["git", "ls-remote", "--exit-code", url, "HEAD"], text=True)
-        state = {"revision": head.split()[0]}
-    return {"location": url, "state": state}
 
 
 def refresh(item):
@@ -116,7 +89,7 @@ def verify(pins):
 def build(distribution):
     root = Path.cwd()
     pins = swift_pins()
-    pins["llama.cpp"] = {"location": "https://github.com/ggml-org/llama.cpp", "state": {}}
+    pins["llama.cpp"] = {"location": LLAMA_URL, "state": {}}
     (root / "dist").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root / "dist", prefix="beta-") as tmp, chdir(tmp):
         for name in ("Sources", "Tests", "Resources", "scripts", "native"):

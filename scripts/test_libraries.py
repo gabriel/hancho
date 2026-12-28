@@ -22,19 +22,45 @@ class LibraryTests(unittest.TestCase):
 bbb refs/tags/v1.10.0
 ccc refs/tags/v1.10.0^{}
 ddd refs/tags/2.0.0-beta.1"""
-        self.assertEqual(beta.latest_tag(refs), {"version": "1.10.0", "revision": "ccc"})
-        with self.assertRaises(SystemExit):
-            beta.latest_tag("ddd refs/tags/2.0.0-beta.1")
+        self.assertEqual(libraries.latest_tag(refs), {"version": "1.10.0", "revision": "ccc"})
+        with self.assertRaises(ValueError):
+            libraries.latest_tag("ddd refs/tags/2.0.0-beta.1")
 
     def test_revision_tracks_default_branch_and_never_falls_back(self):
         pin = {"location": "https://github.com/gabriel/model-catalog.git", "state": {"revision": "old"}}
-        with patch("subprocess.check_output", return_value="new\tHEAD\n") as remote:
+        with patch("subprocess.check_output", return_value="a" * 40 + "\tHEAD\n") as remote:
             _, updated = beta.refresh(("model-catalog", pin))
-            self.assertEqual(updated["state"], {"revision": "new"})
+            self.assertEqual(updated["state"], {"revision": "a" * 40})
             self.assertEqual(remote.call_args.args[0][-1], "HEAD")
+            self.assertEqual(libraries.out_of_date(pin), "a" * 12)
+            self.assertEqual(libraries.out_of_date(updated), "")
             remote.side_effect = subprocess.CalledProcessError(1, "git")
             with self.assertRaises(subprocess.CalledProcessError):
                 beta.refresh(("model-catalog", pin))
+
+    def test_version_updates_only_show_newer_stable_tags(self):
+        pin = {"location": "https://github.com/example/lib", "state": {"version": "1.9.0", "revision": "old"}}
+        refs = "aaa refs/tags/v1.10.0\nbbb refs/tags/2.0.0-beta.1"
+        with patch("subprocess.check_output", return_value=refs) as remote:
+            self.assertEqual(libraries.out_of_date(pin), "1.10.0")
+            self.assertIn("--tags", remote.call_args.args[0])
+            pin["state"]["version"] = "1.10.0"
+            self.assertEqual(libraries.out_of_date(pin), "")
+            pin["state"]["version"] = "1.11.0"
+            self.assertEqual(libraries.out_of_date(pin), "")
+
+    def test_report_lookup_failures_are_nonfatal(self):
+        pin = {"location": libraries.LLAMA_URL, "state": {"revision": "old"}}
+        with patch("subprocess.check_output", side_effect=subprocess.TimeoutExpired("git", 5)) as remote:
+            self.assertEqual(libraries.out_of_date(pin), "unknown")
+            self.assertEqual(remote.call_args.kwargs["timeout"], 5)
+            self.assertEqual(remote.call_args.kwargs["env"]["GIT_TERMINAL_PROMPT"], "0")
+            remote.side_effect = subprocess.CalledProcessError(1, "git")
+            self.assertEqual(libraries.out_of_date(pin), "unknown")
+        with patch("subprocess.check_output", return_value=""):
+            self.assertEqual(libraries.out_of_date(pin), "unknown")
+            pin["state"]["version"] = "1.0.0"
+            self.assertEqual(libraries.out_of_date(pin), "unknown")
 
     def test_scratch_manifests_and_lockfiles_agree(self):
         root = Path.cwd()
@@ -87,8 +113,28 @@ ddd refs/tags/2.0.0-beta.1"""
             with patch("subprocess.check_output", return_value="abc 2026-12-28 Title\n"):
                 with self.assertRaisesRegex(SystemExit, "expected"):
                     libraries.checkout_info(Path("repo"), "def")
-            with patch("libraries.checkout_info", return_value=("2026-12-28", "Commit subject")):
+
+            def upstream(pin, **options):
+                if pin["location"] == libraries.LLAMA_URL:
+                    return {"state": {"revision": "a" * 40}}
+                if pin["location"].endswith("/fritz.git"):
+                    raise subprocess.CalledProcessError(1, "git")
+                if pin["location"].endswith("/swift-settings-ui.git"):
+                    return {"state": {"version": "99.0.0"}}
+                return pin
+
+            with (
+                patch("libraries.checkout_info", return_value=("2026-12-28", "Commit subject")),
+                patch("libraries.latest", side_effect=upstream),
+            ):
                 libraries.report()
+        header, *rows = output.getvalue().splitlines()
+        column = slice(header.index("Out of date"), header.index("Date (UTC)"))
+        updates = {row.split()[0]: row[column].strip() for row in rows[:-1]}
+        self.assertEqual(updates.pop("llama.cpp"), "a" * 12)
+        self.assertEqual(updates.pop("fritz"), "unknown")
+        self.assertEqual(updates.pop("swift-settings-ui"), "99.0.0")
+        self.assertEqual(set(updates.values()), {""})
         self.assertIn("2026-12-28  Commit subject", output.getvalue())
         self.assertIn(libraries.llama_revision()[:12], output.getvalue())
         self.assertIn("swift-component-catalog", output.getvalue())
