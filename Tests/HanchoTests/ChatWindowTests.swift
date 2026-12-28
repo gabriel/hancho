@@ -6,6 +6,38 @@ import XCTest
 @testable import Hancho
 
 @MainActor final class ChatWindowTests: XCTestCase {
+    func testIdleMemoryPopoverLeavesModelsInTheToolbar() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let database = root.appending(path: "memory.sqlite")
+        let db = try ChatDatabase(url: database)
+        try db.createProject("Memory")
+        let workspace = try Workspace(database: database, modelStorage: .init(override: root), runtime: NativeRuntime())
+        removeFixture(root, afterClosing: workspace)
+        let window = chatWindow(workspace)
+        window.makeKeyAndOrderFront(nil)
+        defer { close(window) }
+        try await capture(window, name: "memory-toolbar")
+
+        let items = try XCTUnwrap(window.toolbar?.visibleItems)
+        XCTAssertTrue(items.contains { $0.label == "Models" })
+        let status = try XCTUnwrap(items.last?.view)
+        try click(status.convert(NSPoint(x: status.bounds.midX, y: status.bounds.midY), to: nil), in: window)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while window.childWindows?.contains(where: \.isVisible) != true, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let popover = try XCTUnwrap(window.childWindows?.first(where: \.isVisible))
+        try await capture(popover, name: "memory-status")
+        func hasButton(_ view: NSAccessibilityProtocol) -> Bool {
+            if view.accessibilityRole() == .button { return true }
+            let children = (view.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }
+            return children.contains { hasButton($0) }
+        }
+        XCTAssertFalse(hasButton(try XCTUnwrap(popover.contentView)))
+        await workspace.shutdown()
+    }
+
     func testCreatingAndDeletingChatsUpdatesSidebarRows() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
