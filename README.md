@@ -175,8 +175,12 @@ request it explicitly. Ad hoc signatures may cause repeated permission prompts.
 
 On the [configured release Mac](docs/releases.md), `mise run beta` or
 `make beta` builds, notarizes and publishes the next beta from the clean
-tip of `origin/main`. Run `mise test-release` after setup to test the workflow
-without credentials or uploads.
+tip of `origin/main` with [fresh GitHub dependencies](docs/releases.md#beta-libraries).
+Use `mise build-beta` to compile the same library selection locally without
+publishing. Each app build prints GitHub versions, commits, UTC dates and
+commit titles. Read the report again with
+`cat dist/Hancho.app/Contents/Resources/Libraries.txt`.
+Run `mise test-release` after setup to test the workflow without credentials or uploads.
 
 Downloads default to `~/Models`. Hancho saves conversations and model choices
 in a separate SQLite database under `~/Library/Application Support/Hancho`.
@@ -231,7 +235,9 @@ Only in-process chat weights appear in its catalog. No model files ship in the a
   `project.yml`. When upgrading Fritz, update its Swift and Rust revision pins
   and match the component revision in Fritz’s `Package.swift`. Regenerate,
   run `mise exec -- scripts/with-build.sh scripts/build-app.sh --resolve` and
-  review both lockfiles. Keep the llama.cpp revision in `mise.toml` aligned.
+  review both lockfiles. Keep the llama.cpp revision in `mise.toml` aligned
+  and record its SHA, UTC commit date and subject in `scripts/llama-commit.txt`
+  for offline builds.
 - Regenerate the macOS icon with `scripts/icon.sh` using librsvg and iconutil.
 - Build products live in a checkout-specific directory under
   `$BUILDS_ROOT/Machine/Hancho` (default `~/Builds/Machine/Hancho`).

@@ -79,13 +79,18 @@ run = 'scripts/with-build.sh "$MACOS_RELEASE_ROOT/macos-release" check-release-c
 [tasks.beta]
 description = "Build and publish the next beta (with VERSION BUILD, prepare only)"
 tools = { node = "24.22.2" }
-run = 'scripts/with-build.sh "$MACOS_RELEASE_ROOT/macos-release" beta'
+run = 'scripts/with-build.sh scripts/release.sh beta'
 
 [tasks.release]
 description = "Build and notarize a stable release and sign the Sparkle feed"
-run = 'scripts/with-build.sh "$MACOS_RELEASE_ROOT/macos-release" release'
+run = 'scripts/with-build.sh scripts/release.sh release'
 
 [tasks.publish]
 description = "Publish a verified release to GitHub and hancho.app"
 tools = { node = "24.22.2" }
 run = 'scripts/with-build.sh "$MACOS_RELEASE_ROOT/macos-release" publish'
+
+[tasks.build-beta]
+description = "Build the latest beta dependencies without notarizing or publishing"
+env = { HANCHO_CODE_SIGN_IDENTITY = "-" }
+run = "scripts/with-build.sh python3 -B scripts/beta.py"

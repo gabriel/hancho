@@ -13,4 +13,4 @@ marker = "hancho-enabled"
 channel_key = "HanchoUpdateChannel"
 background_svg = "Resources/Installer.svg"
 setup = ["scripts/build-app.sh", "--setup"]
-build = ["scripts/build-app.sh", "--distribution"]
+build = ["python3", "-B", "scripts/beta.py", "--distribution"]

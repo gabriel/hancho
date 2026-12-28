@@ -71,6 +71,30 @@ pinned macos-release unlock helper and pipe the Hancho key to Sparkle over stand
 Without the override or Hancho marker, the original interactive setup applies.
 GitHub and Cloudflare authorization remain separate.
 
+## Beta libraries
+
+Every new beta build resolves the GitHub dependencies in a temporary copy
+under `dist/`. Revision pins use the remote default branch tip, including
+Fritz, Swift Component Catalog, Model Catalog, Forms UI and llama.cpp.
+Versioned Swift packages use the highest stable `X.Y.Z` or `vX.Y.Z` tag.
+Cargo selects the newest compatible crates.io versions within the declared
+requirements and Rust version. The release tools and compiler stay pinned.
+
+The build adjusts the temporary Fritz and component manifests to share
+the same dependencies across Swift and Rust. It checks the resolved Git
+commits against GitHub, then compiles with locked dependencies. A failed
+lookup, incompatible resolution or build error stops the beta. The reviewed
+checkout, ordinary builds, CI and stable releases keep their checked-in pins.
+
+Run `mise build-beta` for a local optimized, ad hoc signed build without
+publishing. The build summary in `dist/Hancho.app/Contents/Resources/Libraries.txt`
+lists resolved GitHub libraries (including test dependencies SwiftPM resolves),
+commit dates in UTC, titles and direct crates.io versions. For distribution
+betas, `dist/releases/<version>/work/` also keeps `Package.resolved`,
+`Cargo.lock` and `pins.json` for the local Git checkouts. A release tag alone
+doesn't identify the beta dependencies. Resuming notarization reuses the
+prepared app and its report. A fresh build resolves GitHub again.
+
 ## Publish the next beta
 
 On the configured release Mac, run either `make beta` or
