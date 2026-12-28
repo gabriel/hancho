@@ -89,8 +89,16 @@ checkout, ordinary builds, CI and stable releases keep their checked-in pins.
 Run `mise build-beta` for a local optimized, ad hoc signed build without
 publishing. The build summary in `dist/Hancho.app/Contents/Resources/Libraries.txt`
 lists resolved GitHub libraries (including test dependencies SwiftPM resolves),
-commit dates in UTC, titles and direct crates.io versions. For distribution
-betas, `dist/releases/<version>/work/` also keeps `Package.resolved`,
+commit dates in UTC, titles and direct crates.io versions.
+
+The **Out of date** column compares each GitHub library with the same upstream
+target used for beta builds. It shows a newer stable version or the first 12
+characters of the default branch tip if it differs from the pinned commit.
+A blank cell means the pin is current. `unknown` means the lookup failed or
+timed out. These checks run in parallel at report time and never change the
+pins or require a connection to finish an ordinary build.
+
+For distribution betas, `dist/releases/<version>/work/` also keeps `Package.resolved`,
 `Cargo.lock` and `pins.json` for the local Git checkouts. A release tag alone
 doesn't identify the beta dependencies. Resuming notarization reuses the
 prepared app and its report. A fresh build resolves GitHub again.
