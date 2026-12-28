@@ -91,7 +91,9 @@ the tested window, app, KV cache and starting memory.
 available to chat. The catalog shows the estimated model budget beside the
 Mac’s installed RAM. It accounts for other apps and Metal and uses at most
 75% of installed RAM. **Less context** means a shorter window may help.
-**Low memory** means even the weights could exhaust the budget. A warning
+**May fit** means closing other apps may make room for the weights.
+**Low memory** means there is no budget left after reserves, or the weights
+alone would exhaust the Mac’s maximum model budget. The current estimate
 takes precedence over a past test.
 
 The **Model Status** percentage in the toolbar includes free and cached memory

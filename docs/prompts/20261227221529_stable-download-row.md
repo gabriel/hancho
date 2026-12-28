@@ -92,3 +92,28 @@ The screenshot shows a reopened detail row clipped to one line under the install
 > Monitor the family disclosure restoration fix on gabriel/fritz PR #423 again through all checks, including all Mac tests. Coordinate before edits, fix any change-related failures, commit and push and recheck any new head. Do not merge or launch apps or tests locally. Report the final SHA, run link and results. This prompt is logged.
 
 > Monitor the family disclosure restoration fix on gabriel/hancho PR #28 again through all checks, including all Mac tests. Coordinate before edits, fix any change-related failures, commit and push and recheck any new head. Do not merge or launch apps or tests locally. Report the final SHA, run link and results. This prompt is logged.
+
+
+## User follow-up
+
+> Merge all four PRs in dependency order and make sure the pins are updated.
+
+## Delegated PR monitoring
+
+> Monitor the updated merged dependency pins on gabriel/swift-component-catalog PR #9 through all PR checks. Report success promptly so I can merge. If checks fail, coordinate fixes with me before editing, commit and push any needed fixes and recheck. Do not merge, run local app tests or launch apps. This prompt is logged.
+
+> Monitor the updated merged dependency pins on gabriel/fritz PR #423 through all PR checks. Report success promptly so I can merge. If checks fail, coordinate fixes with me before editing, commit and push any needed fixes and recheck. Do not merge, run local app tests or launch apps. This prompt is logged.
+
+> Monitor the updated merged dependency pins on gabriel/hancho PR #28 through all PR checks. Report success promptly so I can merge. If checks fail, coordinate fixes with me before editing, commit and push any needed fixes and recheck. Do not merge, run local app tests or launch apps. This prompt is logged.
+
+## User follow-up
+
+> Muse Glimmer has 12.5G est mem usage, but says "Low Memory".. I think Low Memory should be reserved for much titghter memory situatiojns
+
+## Delegated PR monitoring
+
+> Monitor the new memory warning on gabriel/swift-component-catalog PR #9 through all PR checks. Report success promptly so I can merge. If checks fail, coordinate fixes with me before editing, commit and push any needed fixes and recheck. Do not merge, run local app tests or launch apps. This prompt is logged.
+
+## User follow-up
+
+> Wait .... 32GB of memory assume that 7.6 available is not real true availability right since we can close apps or there might be cached stuff etc

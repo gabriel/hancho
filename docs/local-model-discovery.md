@@ -149,11 +149,19 @@ reserves 2 GiB of available system memory and leaves at least 4 GiB or a
 quarter of Metal's recommended working set free, whichever is larger. The
 lower of the system and Metal budgets applies because they share memory.
 
+The budget already counts reclaimable file cache and purgeable pages as
+available. It treats other apps’ private memory as occupied, even if macOS
+could page it out. For example, a 32 GB Mac showing 7.6 GiB for models may
+have more room after you close other apps and refresh the catalog.
+
 For example, Qwopus3.8 27B Flash needs an estimated 15.66 GiB for weights
 and 16.15 GiB for cache at 262,144 tokens. The combined 31.80 GiB rounds
 to **32G**. At an 18.72 GiB budget this shows **Less context**. A shorter
-window may fit. If even the resident weights use up the budget, **Low memory**
-takes its place. Both warnings leave the model available to browse.
+window may fit. If the weights alone reach the current budget but would
+fit with other apps closed, the row shows **May fit**. **Low memory** means
+the Mac has no model budget left after reserves or the weights would use
+up the maximum budget even without competing allocations. None of these
+states qualifies for **Runnable** or automatic picks.
 
 **Test** reports historical minimum available memory. Current warnings take
 priority, and the expanded row keeps the recorded measurements. The
