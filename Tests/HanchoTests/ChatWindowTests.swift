@@ -270,7 +270,8 @@ import XCTest
         try await capture(window, name: "catalog-expanded")
         XCTAssertNil(window.attachedSheet)
         XCTAssertEqual(list.numberOfRows, count + 1)
-        XCTAssertGreaterThan(list.rect(ofRow: row + 1).height, initialHeight)
+        let idleHeight = list.rect(ofRow: row + 1).height
+        XCTAssertGreaterThan(idleHeight, initialHeight)
         XCTAssertNil(workspace.transferID)
         XCTAssertNil(workspace.editor?.model)
 
@@ -284,12 +285,21 @@ import XCTest
         workspace.transfers[model.id] = .checking
         try await capture(window, name: "catalog-preparing")
         XCTAssertTrue(try XCTUnwrap(find(NSProgressIndicator.self, in: list)).isIndeterminate)
+        let downloadHeight = list.rect(ofRow: row + 1).height
+        XCTAssertGreaterThan(downloadHeight, idleHeight)
+        workspace.transfers[model.id] = .downloading(downloaded: size / 100, total: size)
+        try await capture(window, name: "catalog-waiting-for-speed")
+        XCTAssertEqual(list.rect(ofRow: row + 1).height, downloadHeight)
         workspace.transfers[model.id] = .downloading(downloaded: size * 39 / 100, total: size,
                                                      bytesPerSecond: 32_000_000)
         try await capture(window, name: "catalog-downloading")
+        XCTAssertEqual(list.rect(ofRow: row + 1).height, downloadHeight)
         let expandedBar = try XCTUnwrap(find(NSProgressIndicator.self, in: list))
         XCTAssertEqual(expandedBar.doubleValue, 0.39, accuracy: 0.001)
         let fullWidth = expandedBar.frame.width
+        workspace.transfers[model.id] = .downloading(downloaded: size * 40 / 100, total: size)
+        try await capture(window, name: "catalog-speed-unavailable")
+        XCTAssertEqual(list.rect(ofRow: row + 1).height, downloadHeight)
 
         // Keyboard traversal skips the detail row and leaves the transfer running.
         func press(_ characters: String, code: UInt16, flags: NSEvent.ModifierFlags = []) throws {
@@ -664,11 +674,17 @@ import XCTest
         XCTAssertFalse(position.isEmpty)
         let triangle = list.convert(NSPoint(x: position.midX, y: position.midY), to: nil)
         try click(triangle, in: window)
-        try await capture(window, name: "catalog-disclose")
+        try await capture(window, name: "catalog-disclose", afterDisclosure: true)
         XCTAssertEqual(list.selectedRow, onlyMatch)
+        let detailHeight = list.rect(ofRow: onlyMatch + 1).height
+        XCTAssertGreaterThan(detailHeight, list.rect(ofRow: onlyMatch).height)
         try click(triangle, in: window)
-        try await capture(window, name: "catalog-close")
+        try await capture(window, name: "catalog-close", afterDisclosure: true)
         XCTAssertEqual(list.selectedRow, -1)
+        try click(triangle, in: window)
+        try await capture(window, name: "catalog-reopen", afterDisclosure: true)
+        XCTAssertEqual(list.selectedRow, onlyMatch)
+        XCTAssertEqual(list.rect(ofRow: onlyMatch + 1).height, detailHeight)
         await workspace.shutdown()
     }
 
