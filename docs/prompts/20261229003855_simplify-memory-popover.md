@@ -59,3 +59,7 @@ The screenshot shows the menu bar’s All Usage tab, with compact gauges, icon h
 ## Delegated verification of the loaded layout
 
 > Please fix the failure by adding a no-scroll assertion for the loaded warning screenshot as well as the existing normal case. Factor out the common scroll assertion and retain the existing 580pt limit for both. I’m removing the duplicate load result in the shared UI to make room. Edit only Tests/HanchoTests/ChatWindowTests.swift, commit locally, and let me push with the new pins. Then monitor every updated head, coordinate further fixes and report the tested SHA and checks. This prompt is logged.
+
+## Delegated verification after integrating the model list update
+
+> Monitor the updated PR after integrating the estimated RAM column. Follow all automatic checks with GitHub CLI. Coordinate before edits, fix related failures, commit, push and recheck. No merging, deployments, app launches or local GUI tests. Clean up your processes and return the tested SHA and run links. This prompt is logged.
