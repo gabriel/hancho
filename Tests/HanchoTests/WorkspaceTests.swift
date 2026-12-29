@@ -94,6 +94,39 @@ import XCTest
         }
     }
 
+    func testEstimatedSpeedUsesChipAndActiveResidentWeights() throws {
+        let models = try NativeRuntime().initialCatalog.models
+        let baseline = try XCTUnwrap(models.first { $0.id == "qwen4-35b-a3b-iq3_xxs" })
+        let small = try XCTUnwrap(models.first { $0.id == "qwen4-35b-a3b-ud-iq3_xxs" })
+        let large = try XCTUnwrap(models.first { $0.id == "qwen4-35b-a3b-ud-q4_k_xl" })
+        let pro = LocalModelHardware(memoryGB: 32, appleSilicon: true, chip: "Apple M2 Pro")
+        let newer = LocalModelHardware(memoryGB: 48, appleSilicon: true, chip: "Apple M4 Pro")
+        let reference = try XCTUnwrap(GenerationSpeed(baseline, on: pro))
+        XCTAssertTrue(reference.tokensPerSecond.contains(26))
+        XCTAssertTrue(reference.summary.contains("tokens/s on Apple M2 Pro"))
+        let speed = try XCTUnwrap(GenerationSpeed(small, on: newer))
+        let slower = try XCTUnwrap(GenerationSpeed(small, on: pro))
+        let heavier = try XCTUnwrap(GenerationSpeed(large, on: newer))
+        XCTAssertGreaterThan(speed.tokensPerSecond.lowerBound, slower.tokensPerSecond.lowerBound)
+        XCTAssertGreaterThan(speed.tokensPerSecond.lowerBound, heavier.tokensPerSecond.lowerBound)
+        // The download exceeds 24 GiB. Only the resident weights need to fit.
+        let compact = LocalModelHardware(memoryGB: 24, appleSilicon: true, chip: "Apple M4 Pro")
+        XCTAssertEqual(GenerationSpeed(small, on: compact)?.tokensPerSecond, speed.tokensPerSecond)
+        XCTAssertNil(GenerationSpeed(large, on: compact))
+        let dense = try XCTUnwrap(models.first { $0.id == "qwen3-8b-q4_k_m" })
+        XCTAssertTrue(try XCTUnwrap(GenerationSpeed(dense, on: newer)).tokensPerSecond.contains(35))
+    }
+
+    func testEstimatedSpeedNeedsKnownHardwareAndCatalogSpecs() throws {
+        let model = try XCTUnwrap(NativeRuntime().initialCatalog.models.first { $0.id == "qwen3-8b-q4_k_m" })
+        XCTAssertNil(GenerationSpeed(model, on: .init(memoryGB: 32, appleSilicon: true, chip: "Apple M10")))
+        XCTAssertNil(GenerationSpeed(model, on: .init(memoryGB: 32, appleSilicon: true, metalAvailable: false, chip: "Apple M2")))
+        XCTAssertNil(GenerationSpeed(model, on: .init(memoryGB: 32, appleSilicon: false, chip: "Apple M2")))
+        let file = LocalFile(path: "/" + model.file, name: model.name, size: model.size,
+                             context: model.contextTokens, repository: nil)
+        XCTAssertNil(GenerationSpeed(LocalModel(file: file), on: .init(memoryGB: 32, appleSilicon: true, chip: "Apple M2")))
+    }
+
     func testComposerPrefersCatalogDisplayNameAndSupportsOlderFeeds() throws {
         let data = Data("""
             {"models":[

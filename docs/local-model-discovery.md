@@ -5,6 +5,31 @@
 to reverse the order. Missing values stay at the end in either direction.
 Hancho remembers your sort and layout.
 
+## Estimated speed
+
+Hover over a model name or expand a row to see an estimated range of output
+tokens per second on your Mac. The download dialog and **Model Status** show
+the same range. It assumes a loaded model and a short conversation. Long
+prompts, cache settings, GPU core count and other apps can change the rate.
+**Last reply** measures a real response including prompt processing and
+reasoning. Both exclude loading time.
+
+Hancho calculates the estimate offline. It needs a recognized Apple silicon
+chip, Metal, the recommended RAM and catalog parameter counts. A missing
+estimate leaves the usual fit checks and model selection unchanged.
+
+The starting point is the average [llama.cpp Metal generation rate](https://github.com/ggml-org/llama.cpp/discussions/4167)
+for Llama 7B Q4_0 on the same chip, rounded across tested GPU configurations.
+Hancho scales this by the ratio of the reference cost to the model’s cost.
+For a model with active parameter fraction `f`, the approximate cost per
+token in GiB equivalents is `resident GiB × f + 1 + 4.8 × (1 − f)`.
+The dense reference costs `3.56 + 1`. The fixed term allows for work beyond
+reading weights on small models. The sparse term accounts for the extra
+work of selecting and running experts. It was tuned to the
+[Qwen4 IQ3_XXS run on an M2 Pro](local-inference.md#follow-up-performance).
+The displayed range extends 25% either side as a rough guide. Actual
+speeds can fall outside it, especially on other sparse architectures.
+
 ## Popularity
 
 **Popularity** shows the number of [Hugging Face downloads](https://huggingface.co/docs/hub/models-download-stats)

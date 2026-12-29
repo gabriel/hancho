@@ -32,6 +32,7 @@
 		DC4E50A4E100A64BEC168672 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0E355C618374C31B228C7F5A /* Metal.framework */; };
 		E162B33C8A3ED5195C4DE93F /* TinyModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43BFBADF9E1ED6FF043C182B /* TinyModel.swift */; };
 		E577972C9FA28E126B781324 /* Workspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10878AE3A981A461497432C8 /* Workspace.swift */; };
+		E9DD362D591D4569FCC45E0F /* GenerationSpeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8794D01125541AFE735C48C /* GenerationSpeed.swift */; };
 		F151BC0FD915049076691FE8 /* PreviousChats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CF42AE9B7F0D6C7C89D1232 /* PreviousChats.swift */; };
 		F2B7569CBBE8A6D496DAC491 /* Hancho.icns in Resources */ = {isa = PBXBuildFile; fileRef = 3B57FB572A48BB750D55928B /* Hancho.icns */; };
 		F72361BB3C22791A1C3F9DBB /* FritzUpdates in Frameworks */ = {isa = PBXBuildFile; productRef = C10C853AC4518AAB8C44906A /* FritzUpdates */; };
@@ -71,6 +72,7 @@
 		899FA8A2EEE57A819E700A2F /* HanchoTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HanchoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		8E9F97CCC1A54220D75CD0F4 /* ConversationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationView.swift; sourceTree = "<group>"; };
 		A5242696BA76ADC1376D7083 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		A8794D01125541AFE735C48C /* GenerationSpeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenerationSpeed.swift; sourceTree = "<group>"; };
 		A89C3AD775209FB40C06CE77 /* ChatWindowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatWindowTests.swift; sourceTree = "<group>"; };
 		B1A49806796CD41E85492740 /* LocalModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalModels.swift; sourceTree = "<group>"; };
 		C7F3E38BF20FBFE09F4CC669 /* ModelEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelEvent.swift; sourceTree = "<group>"; };
@@ -161,6 +163,7 @@
 				34499EFC76F124421036F5B9 /* ChatHistory.swift */,
 				D827F46AF716F85265FB59FC /* ChatWindow.swift */,
 				8E9F97CCC1A54220D75CD0F4 /* ConversationView.swift */,
+				A8794D01125541AFE735C48C /* GenerationSpeed.swift */,
 				17F5D1A7B7B0DC30D59794F6 /* HanchoApp.swift */,
 				E62B4622075D5AA1642F0556 /* HanchoBridge.h */,
 				73A62CB0C023CFB1E48118AD /* HanchoSettings.swift */,
@@ -321,6 +324,7 @@
 				7DF19599FBC943D6B12CAB4C /* ChatHistory.swift in Sources */,
 				2C00B56087136037471ECBD2 /* ChatWindow.swift in Sources */,
 				FCE4E5C7825DA26036B041DA /* ConversationView.swift in Sources */,
+				E9DD362D591D4569FCC45E0F /* GenerationSpeed.swift in Sources */,
 				2538B4986F243552C8E68BD4 /* HanchoApp.swift in Sources */,
 				4693F2BD227AE71C8C5CAB61 /* HanchoSettings.swift in Sources */,
 				58352FB10794D911C9CB37F0 /* LocalModels.swift in Sources */,
