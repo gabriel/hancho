@@ -33,3 +33,7 @@ It hides models that can run with a shorter context or 8-bit cache
 ## Hancho grouping integration
 
 > Recheck Hancho #57 after merging main with #58 in /Users/local/projects/hancho-runnable. Monitor every check on the new head through completion. Coordinate before edits, fix change-related failures, commit, push and recheck. No merges, local launches or local tests. Report SHA and results. This prompt is logged.
+
+## Final Fritz pin
+
+> Recheck Hancho #57 after pinning the merged Fritz commit in /Users/local/projects/hancho-runnable. Monitor every check on the updated head through completion, coordinate before edits, fix change-related failures, commit, push and recheck. No merges, app launches or local tests. Report SHA, results and blockers. This prompt is logged.

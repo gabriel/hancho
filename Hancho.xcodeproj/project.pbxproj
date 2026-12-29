@@ -667,7 +667,7 @@
 			repositoryURL = "https://github.com/gabriel/fritz.git";
 			requirement = {
 				kind = revision;
-				revision = 7b2ef4e18b6879c2b584517695974a42bceaa919;
+				revision = 203ee515857d5461f750286d9c36dccb37d84cb0;
 			};
 		};
 		A13FCFA186F5F0A30593F655 /* XCRemoteSwiftPackageReference "swift-settings-ui" */ = {
