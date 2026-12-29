@@ -136,7 +136,10 @@ def seed(derived, product, destination, sources):
     """Publish only the outputs Xcode selected, never the writable DerivedData tree."""
     build = derived / "Build/Intermediates.noindex/Hancho.build/Debug/Hancho.build"
     objects = build / "Objects-normal" / platform.machine()
-    inputs = shlex.split((objects / "Hancho.SwiftFileList").read_text())
+    # Xcode may report /tmp while the checkout uses /private/tmp. Compare
+    # physical directories without accepting a renamed or symlinked source.
+    paths = shlex.split((objects / "Hancho.SwiftFileList").read_text())
+    inputs = [str(p.parent.resolve() / p.name) for p in map(Path, paths)]
     if sorted(inputs) != sorted(sources) or len({Path(p).stem for p in sources}) != len(sources):
         raise SystemExit("swiftdepot: Xcode source list changed. Regenerate the project or use mise build.")
     links = [Path(line).resolve() for line in (objects / "Hancho.LinkFileList").read_text().splitlines()]

@@ -43,3 +43,13 @@
 ## Resumed PR monitoring
 
 > Monitor gabriel/hancho PR #46 on the latest codex/hancho-swiftdepot head in /Users/local/projects/hancho-swiftdepot. The previous run compiled successfully but four hosted memory-fit tests failed. Verify the new run, app launch, all hosted tests, screenshot artifact and homepage check. Diagnose any failure, distinguish runner conditions from regressions, fix and push any change-specific failures, then monitor the updated head again. Do not weaken unrelated assertions, merge, publish, launch GUI apps locally, or interrupt other jobs. Use repository build wrappers and clean up any task-owned processes. This prompt is already logged.
+
+## Merge request
+
+> merge all prs
+
+> Include all open Hancho PRs and their dependencies
+
+### Delegated checks for each revision
+
+> Monitor gabriel/hancho #46 in /Users/local/projects/merge-hancho-46 through all updated PR checks. Verify the tested head and report the run link and results. Coordinate before editing. Fix related failures, commit, push to the PR branch and recheck. No merges, deployments, local app launches or GUI tests.

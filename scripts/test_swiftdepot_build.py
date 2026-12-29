@@ -119,6 +119,20 @@ class DebugCacheTests(unittest.TestCase):
         write("Sources/Hancho/Added.swift")
         self.assertNotEqual(layer(), base)
 
+    def test_xcode_source_directory_alias(self):
+        alias = Path("Source alias")
+        alias.symlink_to(Path("Sources").absolute(), target_is_directory=True)
+        self.source = alias / "Hancho/Main.swift"
+        self.assertEqual(self.build().read_text(), "first")
+        self.assertEqual(self.build().read_text(), "first")
+        self.assertEqual(self.commands, ["xcodebuild"])
+
+    def test_different_source_with_the_same_name_and_bytes_is_rejected(self):
+        self.source = write("Other checkout/Main.swift", "first")
+        with self.assertRaisesRegex(SystemExit, "Xcode source list changed"):
+            self.build()
+        self.assertFalse(list(self.cache.glob("HanchoDebug/*/manifest.json")))
+
     def test_bad_products_never_reach_signing(self):
         self.build()
         binary = self.build()
