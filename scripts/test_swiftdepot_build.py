@@ -23,6 +23,14 @@ def write(path, text="data"):
     return path
 
 
+def report(derived, fingerprint="a" * 64, folder="private"):
+    packages = derived / "Packages" / folder
+    packages.mkdir(parents=True, exist_ok=True)
+    write(derived / "swiftdepot.json", json.dumps({
+        "schema_version": 1, "packages_path": str(packages), "fingerprint": fingerprint,
+    }))
+
+
 class DebugCacheTests(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="SwiftDepot checkout "))).resolve()
@@ -31,14 +39,14 @@ class DebugCacheTests(unittest.TestCase):
         self.cache = root / "cache"
         self.derived = root / "DerivedData"
         self.source = write("Sources/Hancho/Main.swift", "first")
-        self.packages = self.derived / "Packages/graph"
+        report(self.derived)
         for file in ("Hancho.xcodeproj/project.pbxproj", "Hancho.xcodeproj/xcshareddata/scheme",
                      libraries.RESOLVED, "Cargo.toml", "Cargo.lock", "mise.toml", "scripts/build-runtime.sh",
                      "scripts/build-app.sh", "project.yml", "Resources/Info.plist", "native/src/lib.rs",
-                     "llama/test.cpp", swiftdepot.BRIDGE, "cache/graphs/graph.json"):
+                     "llama/test.cpp", swiftdepot.BRIDGE, "scripts/swiftdepot_restore.py"):
             write(file)
         self.enterContext(patch.dict(os.environ, HANCHO_SWIFTDEPOT_CACHE=str(self.cache),
-                                     HANCHO_DERIVED_DATA=str(self.derived), HANCHO_SOURCE_PACKAGES=str(self.packages),
+                                     HANCHO_DERIVED_DATA=str(self.derived),
                                      FRITZ_LLAMA_SOURCE=str(root / "llama")))
         self.enterContext(patch("swiftdepot_build.supported", return_value=True))
         self.enterContext(patch("swiftdepot_build.subprocess.check_output", return_value="/tools/sdk"))
@@ -103,16 +111,21 @@ class DebugCacheTests(unittest.TestCase):
 
     def test_dependency_key_covers_native_code_toolchain_and_packaging(self):
         def layer(sdk="/sdk"):
-            return swiftdepot.build_key(self.cache, self.packages, "/tools", sdk, swiftdepot.swift_inputs())
+            return swiftdepot.build_key(self.derived, "/tools", sdk, swiftdepot.swift_inputs())
 
         base = layer()
+        report(self.derived, folder="new location")
+        self.assertEqual(layer(), base)
+        report(self.derived, fingerprint="b" * 64, folder="new location")
+        self.assertNotEqual(layer(), base)
+        report(self.derived)
         self.source.write_text("edit")
         self.assertEqual(layer(), base)
         self.assertNotEqual(layer("/new-sdk"), base)
         with patch.dict(os.environ, RUSTFLAGS="-Copt-level=1"):
             self.assertNotEqual(layer(), base)
         for file in ("native/src/lib.rs", "llama/test.cpp", "Cargo.lock", "Resources/Info.plist",
-                     "cache/graphs/graph.json", libraries.RESOLVED, swiftdepot.BRIDGE):
+                     "scripts/swiftdepot_restore.py", libraries.RESOLVED, swiftdepot.BRIDGE):
             write(file, "changed")
             self.assertNotEqual(layer(), base, file)
             write(file)
@@ -150,6 +163,7 @@ class DebugCacheTests(unittest.TestCase):
         self.build()
         second = self.derived / "second"
         shutil.copytree(Path.cwd(), second, ignore=shutil.ignore_patterns("cache", "DerivedData"))
+        report(self.derived / "other")
         with chdir(second), patch.dict(os.environ, HANCHO_DERIVED_DATA=str(self.derived / "other")):
             self.assertEqual(self.build().read_text(), "first")
         self.assertEqual(self.commands, ["xcodebuild", "swiftc", "clang"])

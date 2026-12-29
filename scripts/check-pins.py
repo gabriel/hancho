@@ -2,9 +2,20 @@
 import json
 from pathlib import Path
 import re
+import subprocess
 import tomllib
 
-release = tomllib.loads(Path("mise.toml").read_text())["tools"]["http:macos-release"]["version"]
+tools = tomllib.loads(Path("mise.toml").read_text())["tools"]
+swiftdepot = tools["github:gabriel/swift-depot"]
+version = swiftdepot["version"]
+if (not re.fullmatch(r"\d+\.\d+\.\d+", version)
+        or not re.fullmatch("sha256:[a-f0-9]{64}", swiftdepot.get("checksum", ""))):
+    raise SystemExit("Pin SwiftDepot to a release version and its archive SHA-256.")
+if subprocess.check_output(["swiftdepot", "--version"], text=True).strip() != f"swiftdepot {version}":
+    raise SystemExit(f"Run mise install to use SwiftDepot {version}.")
+print(f"Using SwiftDepot {version} from mise")
+
+release = tools["http:macos-release"]["version"]
 workflow = "gabriel/macos-release/.github/workflows/runner-ci.yml"
 if (not re.fullmatch("[a-f0-9]{40}", release)
         or f"    uses: {workflow}@{release}" not in Path(".github/workflows/ci.yml").read_text().splitlines()):
