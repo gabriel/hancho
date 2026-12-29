@@ -149,26 +149,35 @@ private struct CopySetting: View {
     @State private var copied = false
 
     var body: some View {
-        LabeledContent {
-            HStack(spacing: 8) {
-                Text(value).font(.system(.subheadline, design: .monospaced))
-                    .lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(value)
-                Button {
-                    NSPasteboard.general.clearContents()
-                    copied = NSPasteboard.general.setString(value, forType: .string)
-                } label: {
-                    Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 16)
+        let field = Text(value).font(.system(.subheadline, design: .monospaced)).textSelection(.enabled)
+        HStack(spacing: 8) {
+            // The standard Settings label reserves half the row. Keep addresses
+            // and IDs readable even with the sidebar at its widest.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    Text(title).fixedSize()
+                    Spacer(minLength: 10)
+                    field.fixedSize()
                 }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Copy \(title)").help(copied ? "Copied" : "Copy \(title)")
-                .task(id: copied) {
-                    guard copied else { return }
-                    try? await Task.sleep(for: .seconds(2))
-                    copied = false
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                    field.fixedSize(horizontal: false, vertical: true)
                 }
             }
-        } label: {
-            Text(title).fixedSize()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                NSPasteboard.general.clearContents()
+                copied = NSPasteboard.general.setString(value, forType: .string)
+            } label: {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 16)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Copy \(title)").help(copied ? "Copied" : "Copy \(title)")
+            .task(id: copied) {
+                guard copied else { return }
+                try? await Task.sleep(for: .seconds(2))
+                copied = false
+            }
         }
     }
 }
