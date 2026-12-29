@@ -477,11 +477,19 @@ import XCTest
             let model = root.appending(path: "checkpoint.gguf")
             try TinyModel.write(to: model, contextLength: 65_536)
             let runtime = try NativeRuntime()
-            try await runtime.run(ModelRequest(operation: .load, directory: root.path, model: model.path)) { _ in }
-            var window: UInt32?
+            var loaded: UInt32?
+            try await runtime.run(ModelRequest(operation: .load, directory: root.path, model: model.path)) { event in
+                if event.type == .loaded { loaded = event.modelMemory?.contextTokens }
+            }
+            // Under pressure the initial fit can already be at the minimum.
+            // A no-op shrink emits nothing, so retain the actual loaded window.
+            var window = try XCTUnwrap(loaded)
             try await runtime.run(ModelRequest(operation: .resize, grow: false)) { event in
                 XCTAssertEqual(event.type, .loaded)
-                window = event.modelMemory?.contextTokens
+                let shrunk = try XCTUnwrap(event.modelMemory)
+                XCTAssertEqual(shrunk.previousContextTokens, window)
+                XCTAssertLessThan(shrunk.contextTokens, window)
+                window = shrunk.contextTokens
             }
             XCTAssertEqual(window, 4096)
 
