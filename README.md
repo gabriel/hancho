@@ -114,7 +114,7 @@ alone would exhaust the Mac’s maximum model budget. The current estimate
 takes precedence over a past test.
 
 Click the memory percentage in the toolbar to open **Model Status**.
-**Summary** shows free RAM and caches macOS can reuse. **Details**
+**Overview** shows free RAM and caches macOS can reuse. **Details**
 shows Hancho’s GPU memory, an estimate of app memory macOS can compress
 or move to disk, and how much disk space is in use for swap. These
 readings are available even with no model loaded.

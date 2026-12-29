@@ -28,7 +28,7 @@ import XCTest
         try await capture(popover, name: "memory-details", afterDisclosure: true)
         XCTAssertGreaterThan(popover.frame.height, summaryHeight)
         XCTAssertLessThan(popover.frame.height, 380, "Idle details should fit in a short popover")
-        try selectMemoryTab(.summary, in: popover)
+        try selectMemoryTab(.overview, in: popover)
         try await capture(popover, name: "memory-collapsed", afterDisclosure: true)
         XCTAssertEqual(popover.frame.height, summaryHeight, accuracy: 1)
         await workspace.shutdown()
@@ -67,7 +67,7 @@ import XCTest
         try await capture(popover, name: "memory-shortfall-details", afterDisclosure: true)
         XCTAssertGreaterThan(popover.frame.height, shortfallHeight)
         XCTAssertLessThan(popover.frame.height, 500, "A failed fit should not open a table of budgets")
-        try selectMemoryTab(.summary, in: popover)
+        try selectMemoryTab(.overview, in: popover)
         let failure = try XCTUnwrap(workspace.memoryAttempt?.failure)
         XCTAssertEqual(failure.reason, .system)
         XCTAssertEqual(failure.fit?.contextTokens, 4096)
@@ -186,11 +186,11 @@ import XCTest
         XCTAssertLessThan(popover.frame.height, 580, file: file, line: line)
     }
 
-    private enum MemoryTab { case summary, details }
+    private enum MemoryTab { case overview, details }
 
     private func selectMemoryTab(_ tab: MemoryTab, in popover: NSWindow) throws {
         // The tab strip stays pinned above the scroll view as the content resizes.
-        let x = popover.frame.width * (tab == .summary ? 0.25 : 0.75)
+        let x = popover.frame.width * (tab == .overview ? 0.25 : 0.75)
         try click(NSPoint(x: x, y: popover.frame.height - 50), in: popover)
     }
 

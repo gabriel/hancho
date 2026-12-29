@@ -55,7 +55,7 @@ struct MemoryMenuView: View {
 
     private var dashboard: some View {
         VStack(spacing: 0) {
-            MemoryUsageTabs(MemoryOptions.Tab.allCases, selected: menu.tab) { tab in
+            MemoryUsageTabs(MemoryOptions.Tab.allCases, selected: menu.tab, title: \.rawValue) { tab in
                 menu.customizing = false
                 menu.tab = tab
             }

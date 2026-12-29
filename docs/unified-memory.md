@@ -8,7 +8,7 @@ or cached memory. File cache, other apps and swap changed between runs.
 
 ## Read Model Status
 
-Click the memory percentage in the toolbar. **Summary** shows pressure, how
+Click the memory percentage in the toolbar. **Overview** shows pressure, how
 much RAM is free or cached, and whether a local model is running. A loaded
 model also shows its buffers and context. If a load fails, any measured
 shortfall stays visible here.
