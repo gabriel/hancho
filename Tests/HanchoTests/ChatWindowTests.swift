@@ -430,8 +430,8 @@ import XCTest
         let nextModelRow = try firstModelRow(in: list, startingAt: row + 1)
         let name = try modelName(at: row, in: list)
         let model = try XCTUnwrap(workspace.models.first { $0.name == name })
-        let scores = workspace.models.filter { !$0.isArchived }.map { $0.comparison.score.points }
-        XCTAssertEqual(model.comparison.score.points, scores.max())
+        let scores = workspace.models.filter { !$0.isArchived }.compactMap { $0.comparison.score?.points }
+        XCTAssertEqual(model.comparison.score?.points, try XCTUnwrap(scores.max()))
         let initialHeight = list.rect(ofRow: row).height
         list.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         try await capture(window, name: "catalog-expanded")
@@ -556,7 +556,7 @@ import XCTest
         await workspace.shutdown()
     }
 
-    func testCompactWindowKeepsBenchmarkMeasurementsAvailable() async throws {
+    func testCompactWindowKeepsThroughputMeasurementsAvailable() async throws {
         let (workspace, window, _) = try modelsWindow()
         defer { close(window) }
         window.setContentSize(NSSize(width: 860, height: 400))
@@ -572,7 +572,7 @@ import XCTest
         try await capture(window, name: "compact-qwen4")
         let previous = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
         let cell = list.frameOfCell(atColumn: 0, row: row + 1)
-        // Benchmarks is at the trailing end of the score explanation.
+        // Throughput is at the trailing end of the score explanation.
         try click(list.convert(NSPoint(x: cell.maxX - 42, y: cell.minY + 36), to: nil), in: window)
         func results() -> NSWindow? {
             NSApp.windows.first { $0.isVisible && !previous.contains($0.windowNumber) && $0.frame.width > 300 }
@@ -772,11 +772,18 @@ import XCTest
         func visibleModels() throws -> [LocalModelComparison] {
             try (0..<list.numberOfRows).map { try XCTUnwrap(byName[modelName(at: $0, in: list)]) }
         }
-        let scores = byName.values.map(\.score.points)
-        XCTAssertEqual(try visibleModels().map(\.score.points), scores.sorted(by: >))
+        let scores = byName.values.compactMap { $0.score?.points }
+        XCTAssertGreaterThan(Set(scores).count, 1)
+        XCTAssertLessThan(scores.count, current.count)
+        func checkScoreOrder(_ expected: [Double]) throws {
+            let models = try visibleModels()
+            XCTAssertEqual(models.prefix(expected.count).compactMap { $0.score?.points }, expected)
+            XCTAssertTrue(models.dropFirst(expected.count).allSatisfy { $0.score == nil })
+        }
+        try checkScoreOrder(scores.sorted(by: >))
         try choose("Score")
         try await capture(window, name: "sort-score-reversed")
-        XCTAssertEqual(try visibleModels().map(\.score.points), scores.sorted())
+        try checkScoreOrder(scores.sorted())
         try choose("Size")
         try await capture(window, name: "sort-size")
         XCTAssertEqual(try visibleModels().compactMap(\.parametersB), byName.values.compactMap(\.parametersB).sorted())
