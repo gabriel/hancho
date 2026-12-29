@@ -1,4 +1,4 @@
-"""Hancho's local Debug build adapter. Swift Depot has already verified the package graph."""
+"""Hancho's local Debug build adapter. SwiftDepot has already verified the package graph."""
 
 import fcntl
 import hashlib
@@ -22,7 +22,7 @@ EXECUTABLE = "Contents/MacOS/Hancho"
 
 
 def note(message):
-    print(f"swift-depot: {message}", file=sys.stderr, flush=True)
+    print(f"swiftdepot: {message}", file=sys.stderr, flush=True)
 
 
 def profile(phase):
@@ -74,7 +74,7 @@ def key(value):
 
 def verify(path, expected):
     if digest(path) != expected:
-        raise SystemExit(f"swift-depot: content changed in {path}. Move the cache entry aside and retry.")
+        raise SystemExit(f"swiftdepot: content changed in {path}. Move the cache entry aside and retry.")
 
 
 def supported():
@@ -138,12 +138,12 @@ def seed(derived, product, destination, sources):
     objects = build / "Objects-normal" / platform.machine()
     inputs = shlex.split((objects / "Hancho.SwiftFileList").read_text())
     if sorted(inputs) != sorted(sources) or len({Path(p).stem for p in sources}) != len(sources):
-        raise SystemExit("swift-depot: Xcode source list changed. Regenerate the project or use mise build.")
+        raise SystemExit("swiftdepot: Xcode source list changed. Regenerate the project or use mise build.")
     links = [Path(line).resolve() for line in (objects / "Hancho.LinkFileList").read_text().splitlines()]
     packages = [p for p in links if p.parent == product.parent]
     if (not packages or {p.stem for p in links if p.parent == objects} != {Path(p).stem for p in sources}
             or any(p.suffix != ".o" or p.parent not in (objects, product.parent) for p in links)):
-        raise SystemExit("swift-depot: unsupported Xcode link inputs. Use mise build.")
+        raise SystemExit("swiftdepot: unsupported Xcode link inputs. Use mise build.")
     with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
         staging = Path(temp) / "entry"
         modules = staging / "modules"
@@ -197,7 +197,7 @@ def compile_swift(tools, sdk, modules, scratch, sources):
          "-module-cache-path", modules.parent.with_suffix(".modules.noindex"), "-emit-module",
          "-emit-module-path", objects / "Hancho.swiftmodule", "-c", *sources])
     if swift_inputs() != sources:
-        raise SystemExit("swift-depot: Swift inputs changed during compilation")
+        raise SystemExit("swiftdepot: Swift inputs changed during compilation")
     (objects / "inputs.json").write_text(json.dumps(current))
     return [output[path]["object"] for path in sources]
 
@@ -224,7 +224,7 @@ def build(command):
         run(command)
         return product
 
-    cache = Path(os.environ["HANCHO_DEPOT_CACHE"]).resolve()
+    cache = Path(os.environ["HANCHO_SWIFTDEPOT_CACHE"]).resolve()
     packages = Path(os.environ["HANCHO_SOURCE_PACKAGES"])
     tools = Path(subprocess.check_output(["xcrun", "--find", "swiftc"], text=True).strip()).parent
     sdk = Path(subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip())
@@ -241,7 +241,7 @@ def build(command):
                 run(command)
                 profile("publish-dependencies")
                 if swift_inputs() != sources or build_key(cache, packages, tools, sdk, sources) != layer:
-                    raise SystemExit("swift-depot: build inputs changed while Xcode was running")
+                    raise SystemExit("swiftdepot: build inputs changed while Xcode was running")
                 seed(derived, product, entry, sources)
                 return product
 
@@ -266,7 +266,7 @@ def build(command):
     modules = entry / "modules"
     verify(modules, manifest["modules"])
     if sorted(manifest["link"]) != sorted(p.name for p in modules.glob("*.o")):
-        raise SystemExit(f"swift-depot: incorrect package link inputs in {entry}")
+        raise SystemExit(f"swiftdepot: incorrect package link inputs in {entry}")
     profile("swiftc")
     objects = compile_swift(tools, sdk, modules, scratch, sources)
     profile("link")
@@ -276,7 +276,7 @@ def build(command):
         (new / EXECUTABLE).unlink()
         link(tools, sdk, modules, scratch, objects, manifest["link"], new / EXECUTABLE)
         if swift_inputs() != sources or build_key(cache, packages, tools, sdk, sources) != layer:
-            raise SystemExit("swift-depot: inputs changed during the build")
+            raise SystemExit("swiftdepot: inputs changed during the build")
         record = Path(temp) / "latest.json"
         record.write_text(json.dumps({"sources": key(sources), "app": digest(new)}))
         latest.unlink(missing_ok=True)
