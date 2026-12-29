@@ -374,11 +374,11 @@ last verified release or its bundled chat catalog. Changes that need a newer
 engine or a different feed schema still require an app update. See
 [publishing and recovery](https://github.com/gabriel/model-catalog/blob/main/docs/publishing.md).
 
-[Hancho vs. Ollama](https://hancho.app/evals) compares local model load time,
-time to first token, output speed and memory headroom on one Mac. The charts
-read the [recorded trials](website/public/evals). See the
-[benchmark instructions](scripts/evals/README.md) to repeat them locally.
-CI checks the reports and charts without downloading models or running inference.
+The [inference benchmarks](https://hancho.app/evals) list load time, time to first
+token, output speed and system memory for Hancho and Ollama on a single M4 Pro
+Mac mini. The tables and CSV use the [recorded trials](website/public/evals).
+See the [benchmark instructions](scripts/evals/README.md) to repeat them locally.
+CI checks the data and tables without downloading models or running inference.
 
 The homepage reads the size from a HEAD request to the beta download. With
 Node 24 in `website/`, run `npm ci --ignore-scripts`, `npm test` and `npm run build`.

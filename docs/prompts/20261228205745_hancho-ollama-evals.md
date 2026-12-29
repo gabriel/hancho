@@ -33,3 +33,11 @@ be more technical...
 ## Delegated PR recheck
 
 Monitor the updated gabriel/hancho PR #51 on codex/hancho-evals in /Users/local/projects/hancho-evals. Verify the newest homepage copy commit passes both website and runner-ci Mac mini checks. Investigate and fix related failures, commit and push necessary fixes, and follow any new head through completion. Coordinate with me before editing. Follow AGENTS.md, avoid local app launches and GUI tests, and do not merge or deploy. Report the tested SHA, checks, test counts and run URL. This prompt is already logged.
+
+## Evals presentation
+
+For evals page, don't promote it over Ollama... just as a matter of fact... show it more like a spreadsheet not like a powerpoint. Don't oversell it.. the gains are not super big and depends on hardware model etc.
+
+## Delegated evals PR recheck
+
+Monitor the latest spreadsheet-style evals revision on gabriel/hancho PR #51, branch codex/hancho-evals in /Users/local/projects/hancho-evals. Verify both website and runner-ci Mac mini checks on the new head. Investigate and fix related failures, commit and push necessary fixes and monitor any new head through completion. Coordinate with me before editing. Follow AGENTS.md, avoid local app launches and GUI tests, and do not merge or deploy. Report the tested SHA, checks, counts and run link. This prompt is already logged.

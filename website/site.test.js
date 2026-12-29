@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { resolveObjectURL } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseHTML } from "linkedom";
@@ -42,12 +43,11 @@ test("the homepage and sitemap lead to paired, reproducible local evals", () => 
   assert.match(read("index.html"), /href="\/evals"/);
   assert.match(read("sitemap.xml"), /<loc>https:\/\/hancho.app\/evals<\/loc>/);
   const { document } = parseHTML(read("evals.html"));
-  const links = [...document.querySelectorAll("a[download]")];
+  const links = [...document.querySelectorAll(".files a[download]")];
   assert.equal(links.length, 3);
   for (const link of links) {
     const data = JSON.parse(read(link.href.slice(1)));
     assert.equal(data.runs.length, 20);
-    // Keep the pressure summary in sync with the recorded post-reply samples.
     const elevated = data.runs.filter(r => r.after.pressure !== "normal");
     assert.equal(elevated.length, data.model.includes("-9B-") ? 8 : 0);
     assert.ok(elevated.every(r => r.after.pressure === "warning"));
@@ -77,59 +77,118 @@ test("the homepage and sitemap lead to paired, reproducible local evals", () => 
   }
 });
 
-test("evals use per-run rates and switch prompts without changing load times", async t => {
+async function evalsPage(t, name, ok = true) {
   const { document, Event } = parseHTML(read("evals.html"));
   globalThis.document = document;
   t.after(() => { delete globalThis.document; });
-  t.mock.method(globalThis, "fetch", async path => new Response(read(path.slice(1))));
-  await import("./public/evals.js?charts");
-  const values = id => [...document.querySelectorAll("#" + id + " strong")].map(node => node.textContent);
-  const load = values("load");
-  const links = [...document.querySelectorAll("a[download]")];
-  assert.equal(load.length, links.length * 2);
-  assert.equal(document.querySelectorAll("tbody tr").length, links.length);
-  const index = links.findIndex(link => link.href.endsWith("-9b.json"));
-  assert.ok(index >= 0);
-  const headline = [...document.querySelectorAll(".heading strong")].map(node => node.textContent);
-  assert.deepEqual(headline, values("speed").slice(index * 2, index * 2 + 2).map(v => v + " tokens/s"));
-  const { runs } = JSON.parse(read(links[0].href.slice(1)));
-  const hancho = runs.filter(r => r.engine === "hancho");
-  const median = numbers => {
-    numbers.sort((a, b) => a - b);
-    return (numbers[4] + numbers[5]) / 2;
-  };
-  for (const key of ["short", "long", "first"]) {
-    document.querySelector("input[checked]").removeAttribute("checked");
-    const selected = document.querySelector('input[value="' + key + '"]');
-    selected.setAttribute("checked", "");
-    selected.dispatchEvent(new Event("change", { bubbles: true }));
-    const ns = median(hancho.map(r => r[key].ttftNs));
-    assert.equal(values("latency")[0], ns < 1e9 ? Math.round(ns / 1e6) + " ms" : (ns / 1e9).toFixed(2) + " s");
-    assert.equal(values("speed")[0], median(hancho.map(r => 127e9 / r[key].generationNs)).toFixed(1));
-    assert.deepEqual(values("load"), load);
+  t.mock.method(globalThis, "fetch", async path =>
+    ok ? new Response(read(path.slice(1))) : new Response(null, { status: 404 }));
+  await import("./public/evals.js?" + name);
+  const href = document.getElementById("csv").href;
+  if (href) t.after(() => URL.revokeObjectURL(href));
+  return { document, Event };
+}
+
+test("timing and memory rows show each runtime’s median and full range", async t => {
+  const { document } = await evalsPage(t, "tables");
+  const timings = document.querySelectorAll("#times tbody tr");
+  const memory = document.querySelectorAll("#memory tbody tr");
+  assert.equal(timings.length, 6);
+  assert.equal(memory.length, 6);
+  const reports = [...document.querySelectorAll(".files a[download]")].map(link => JSON.parse(read(link.href.slice(1))));
+  for (const [index, tr] of timings.entries()) {
+    const report = reports[Math.floor(index / 2)];
+    const name = index % 2 ? "Ollama" : "Hancho";
+    const rows = report.runs.filter(r => r.engine === name.toLowerCase());
+    for (const row of [tr, memory[index]]) {
+      assert.deepEqual([...row.querySelectorAll("th")].map(th => th.textContent), [report.model.split("-")[1], name]);
+    }
+    const check = (cell, measure, digits) => {
+      const values = rows.map(measure).sort((a, b) => a - b);
+      assert.equal(cell.firstChild.textContent, ((values[4] + values[5]) / 2).toFixed(digits));
+      assert.equal(cell.querySelector("small").textContent, values[0].toFixed(digits) + "–" + values[9].toFixed(digits));
+    };
+    const cells = tr.querySelectorAll("td");
+    assert.equal(cells.length, 7);
+    check(cells[0], r => r.loadNs / 1e9, 2);
+    for (const [i, key] of ["first", "short", "long"].entries()) {
+      check(cells[i * 2 + 1], r => r[key].ttftNs / 1e6, 0);
+      check(cells[i * 2 + 2], r => 127e9 / r[key].generationNs, 1);
+    }
+    const ram = memory[index].querySelectorAll("td");
+    check(ram[0], r => r.before.freeAndCached / 2 ** 30, 2);
+    check(ram[1], r => r.after.freeAndCached / 2 ** 30, 2);
+    assert.equal(ram[2].textContent, rows.filter(r => r.after.pressure === "warning").length + " / 10");
   }
-  const filter = (field, value) => {
-    const input = document.getElementById(field);
-    input.value = value;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    return document.querySelector("output span").textContent;
-  };
-  assert.match(filter("wait", values("latency")[0].split(" ")[0]), /2B/);
-  assert.match(filter("wait", "0"), /No matches/);
-  assert.match(filter("wait", ""), /2B/);
-  assert.match(filter("rate", "10000"), /No matches/);
-  assert.match(filter("rate", values("speed")[0]), /2B/);
-  assert.match(filter("room", "25"), /No matches/);
-  assert.match(filter("room", "0"), /2B/);
 });
 
-test("evals keep the raw files available when chart data cannot load", async t => {
-  const { document } = parseHTML(read("evals.html"));
-  globalThis.document = document;
-  t.after(() => { delete globalThis.document; });
-  t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 404 }));
-  await import("./public/evals.js?offline");
-  assert.ok(document.getElementById("charts").hidden);
-  assert.ok(document.querySelector('#scenario a[href="#data"]'));
-  assert.ok(document.querySelector('#data a[download]'));
+test("prompt and median limits filter both tables, including values at the displayed precision", async t => {
+  const { document, Event } = await evalsPage(t, "filters");
+  const set = (field, value) => {
+    const input = document.getElementById(field);
+    if (field === "prompt") {
+      input.querySelector("[selected]").removeAttribute("selected");
+      input.querySelector('[value="' + value + '"]').setAttribute("selected", "");
+      input.dispatchEvent(new Event("change"));
+    } else {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    const visible = table => [...document.querySelectorAll(table + " tbody tr")].map(tr =>
+      [...tr.querySelectorAll("th")].map(th => th.textContent).join(" "));
+    assert.deepEqual(visible("#times"), visible("#memory"));
+    return visible("#times");
+  };
+  document.getElementById("filters").click();
+  assert.equal(document.getElementById("limits").hidden, false);
+  assert.deepEqual(set("wait", "51"), []);
+  assert.match(document.querySelector("output").textContent, /No rows/);
+  assert.deepEqual(set("prompt", "short"), ["2B Hancho"]);
+  assert.equal(document.querySelectorAll("#times tbody td").length, 3);
+  assert.deepEqual(set("rate", "116.9"), ["2B Hancho"]);
+  assert.deepEqual(set("room", "6.38"), ["2B Hancho"]);
+  assert.deepEqual(set("room", "6.39"), []);
+  document.getElementById("clear").click();
+  assert.equal(document.querySelectorAll("#times tbody tr").length, 6);
+  set("prompt", "long");
+  assert.deepEqual(set("wait", "5000"), ["2B Hancho", "2B Ollama", "4B Ollama"]);
+  assert.deepEqual(set("prompt", "all"), ["2B Hancho", "2B Ollama", "4B Ollama"]);
+  assert.deepEqual(set("wait", "0"), []);
+});
+
+test("CSV includes one record per timed load and all three prompts", async t => {
+  const { document } = await evalsPage(t, "csv");
+  const link = document.getElementById("csv");
+  assert.equal(link.hidden, false);
+  const blob = resolveObjectURL(link.href);
+  const [headers, ...records] = (await blob.text()).trim().split("\r\n").map(line => line.split(","));
+  assert.equal(records.length, 60);
+  let index = 0;
+  for (const file of document.querySelectorAll(".files a[download]")) {
+    const report = JSON.parse(read(file.href.slice(1)));
+    for (const run of report.runs) {
+      const values = records[index++];
+      assert.equal(values.length, headers.length);
+      const record = Object.fromEntries(headers.map((key, i) => [key, values[i]]));
+      assert.equal(record.model, report.model);
+      assert.equal(record.runtime, run.engine);
+      assert.equal(Number(record.pair), run.pair);
+      assert.equal(Number(record.load_s), run.loadNs / 1e9);
+      assert.equal(Number(record.free_cached_after_gib), run.after.freeAndCached / 2 ** 30);
+      for (const key of ["first", "short", "long"]) {
+        assert.equal(Number(record[key + "_ttft_ms"]), run[key].ttftNs / 1e6);
+        assert.equal(Number(record[key + "_tokens_per_s"]), 127e9 / run[key].generationNs);
+      }
+    }
+  }
+});
+
+test("evals keep the raw files available when measurements cannot load", async t => {
+  const { document } = await evalsPage(t, "offline", false);
+  assert.ok(document.getElementById("results").hidden);
+  assert.ok(document.getElementById("memory").hidden);
+  assert.ok(document.getElementById("csv").hidden);
+  assert.equal(document.getElementById("status").hidden, false);
+  assert.ok(document.querySelector('#status a[href="#data"]'));
+  assert.equal(document.querySelectorAll(".files a[download]").length, 3);
 });
