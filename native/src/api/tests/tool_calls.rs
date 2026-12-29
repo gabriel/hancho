@@ -428,6 +428,44 @@ fn only_explicit_grammar_turns_decode_the_private_envelope() {
 }
 
 #[test]
+fn interactive_codex_title_turns_require_a_bounded_tool_free_object() {
+    let mut data = json!({
+        "model":"hancho-current","input":"Name this chat.","stream":true,"tools":[],
+        "text":{"format":{"type":"json_schema","name":"codex_output_schema","strict":true,
+            "schema":{"type":"object","required":["title"],"additionalProperties":false,
+                "properties":{"title":{"type":"string","minLength":1,"maxLength":36}}}}}
+    });
+    let parse = |data: &Value| responses::Responses::codex(&serde_json::to_vec(data).unwrap());
+    let (input, _) = parse(&data).unwrap();
+    assert!(input.disable_thinking);
+    let output = input.output_schema.unwrap();
+    assert_eq!(output.schema, data["text"]["format"]["schema"]);
+    let title = json!({"content":r#"{"title":"Hello"}"#});
+    assert!(output.check(&title).is_ok());
+    for bad in [
+        json!({"content":"partial"}),
+        json!({"content":r#"{"title":""}"#}),
+        json!({"content":r#"{"title":"Hello"}"#,"truncated":true}),
+    ] {
+        assert!(output.check(&bad).is_err());
+    }
+    let reply = sse(&exchange("/v1/codex/responses", &data, title));
+    let response = &reply.last().unwrap()["response"];
+    assert_eq!(response["text"], data["text"]);
+    assert_eq!(
+        response["output"][0]["content"][0]["text"],
+        r#"{"title":"Hello"}"#
+    );
+    assert!(responses::Responses::parse(&serde_json::to_vec(&data).unwrap()).is_err());
+    data["tools"] = json!([{"type":"function","name":"run"}]);
+    assert!(parse(&data).is_err());
+    data["tools"] = json!([]);
+    data["text"]["format"]["schema"]["properties"]["title"] =
+        json!({"$ref":"https://example.invalid/schema"});
+    assert!(parse(&data).is_err());
+}
+
+#[test]
 fn managed_codex_keeps_client_functions_and_omits_hosted_search() {
     let mut data = json!({
         "model":"hancho-current","input":"Hello","stream":true,"store":false,

@@ -3,10 +3,10 @@
 use super::{
     Error,
     input::Generation,
-    tools::{MAX_CALLS, valid_name},
+    tools::{MAX_CALLS, object_validator, valid_name},
     wire::{Completion, Event},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use time::OffsetDateTime;
@@ -36,6 +36,47 @@ struct Request {
     #[serde(rename = "include")]
     _include: Option<Vec<Include>>,
     reasoning: Option<Reasoning>,
+    text: Option<Text>,
+}
+
+// The interactive CLI requests a short JSON title in a separate, tool-free
+// turn. Keep the same limits and offline validation as function parameters.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Text {
+    format: Format,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+enum Format {
+    Text,
+    JsonSchema {
+        name: String,
+        strict: bool,
+        schema: Value,
+    },
+}
+
+pub(super) struct OutputSchema {
+    pub schema: Value,
+    validator: jsonschema::Validator,
+}
+
+impl OutputSchema {
+    pub fn check(&self, response: &Value) -> Result<(), Error> {
+        let object = response["content"]
+            .as_str()
+            .and_then(|s| serde_json::from_str::<Value>(s).ok());
+        if response["truncated"] == true || !object.is_some_and(|v| self.validator.is_valid(&v)) {
+            return Err(Error::new(
+                hyper::StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_output",
+                "The model did not return a complete object matching the response schema.",
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Deserialize)]
@@ -307,6 +348,7 @@ impl Responses {
         // Only the managed Codex endpoint interprets these as client hints.
         if req.store == Some(true)
             || req.background == Some(true)
+            || (!codex && req.text.is_some())
             || req.reasoning.is_some_and(|r| {
                 !codex
                     && (r.effort.is_some()
@@ -331,7 +373,25 @@ impl Responses {
             "tool_choice":choice(selection.clone(), &namespaces)?,"parallel_tool_calls":req.parallel_tool_calls,
             "max_completion_tokens":req.max_output_tokens
         });
-        let generation = Generation::from_responses(chat)?;
+        let mut generation = Generation::from_responses(chat)?;
+        let text = req.text.unwrap_or(Text {
+            format: Format::Text,
+        });
+        if let Format::JsonSchema {
+            name,
+            strict,
+            schema,
+        } = &text.format
+        {
+            if !strict || !valid_name(name) || schema["type"] != "object" || !tools.is_empty() {
+                return Err(Error::bad("Use a strict JSON object schema without tools."));
+            }
+            generation.output_schema = Some(OutputSchema {
+                schema: schema.clone(),
+                validator: object_validator(schema, &mut 8192)?,
+            });
+            generation.disable_thinking = true;
+        }
         let now = OffsetDateTime::now_utc();
         let nonce = now.unix_timestamp_nanos();
         let response = json!({
@@ -339,7 +399,7 @@ impl Responses {
             "status":"in_progress","error":null,"incomplete_details":null,"output":[],"usage":null,
             "tools":tools,"tool_choice":selection,"parallel_tool_calls":req.parallel_tool_calls.unwrap_or(true),
             "instructions":req.instructions,"max_output_tokens":req.max_output_tokens,"store":false,
-            "background":false,"previous_response_id":null,"metadata":{},"text":{"format":{"type":"text"}}
+            "background":false,"previous_response_id":null,"metadata":{},"text":text
         });
         Ok((
             generation,

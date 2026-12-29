@@ -53,7 +53,8 @@ Load a model marked **Tool calling available** and leave Hancho running.
   open the menu for **Hancho** and choose **Switch provider**. Start a new
   chat and select the model shown in Hancho. Reopen Codex if the list hasn't
   refreshed. Switching the provider in Codex can change its default.
-- **CLI** — Copy the command shown in Hancho, usually `codex --profile hancho --no-daemon`.
+- **CLI** — Copy the command shown in Hancho, usually
+  `codex --profile hancho --no-daemon`.
   The profile selects the loaded model for that session, even if your default
   model is pinned. It keeps your sandbox and approval preferences. For a
   read-only test, run `codex --profile hancho --no-daemon --sandbox read-only`.
@@ -270,6 +271,10 @@ After a disconnect, check for completed side effects before retrying.
   context. Hancho accepts Codex's `prompt_cache_key`, `client_metadata`,
   automatic or disabled reasoning summary and `reasoning.encrypted_content`
   include hint. These do not enable storage, prompt reuse or reasoning output.
+- For automatic conversation titles, `/v1/codex/responses` also accepts
+  tool-free `text.format` requests with a strict JSON object schema. These
+  run on the same model. Hancho validates the entire object before emitting
+  any text. The schema has the same limits as function parameters.
 - Set a positive output limit up to 32,768 tokens with `max_completion_tokens`,
   legacy `max_tokens`, Responses `max_output_tokens` or Ollama `options.num_predict`. The default is half
   the loaded context, capped at 2,048. The rendered prompt plus that allowance
@@ -283,9 +288,9 @@ After a disconnect, check for completed side effects before retrying.
   a 10-second deadline. Generation has a 10-minute deadline.
 - Hancho uses the model’s default chat settings and accepts Ollama
   `think: false`. Ollama `/api/generate` is text only. Hosted tools, images,
-  raw templates, custom sampling, structured text output, embeddings and model management are outside
-  this release. Clients cannot load a path, download weights, keep a model
-  alive or switch models.
+  raw templates, custom sampling, general structured output, embeddings and
+  model management are outside this release. Clients cannot load a path,
+  download weights, keep a model alive or switch models.
 
 ## Troubleshooting
 
