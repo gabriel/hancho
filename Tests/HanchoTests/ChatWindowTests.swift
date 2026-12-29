@@ -27,6 +27,7 @@ import XCTest
         try toggleMemoryDetails(in: popover, summaryHeight: summaryHeight)
         try await capture(popover, name: "memory-details", afterDisclosure: true)
         XCTAssertGreaterThan(popover.frame.height, summaryHeight)
+        XCTAssertLessThan(popover.frame.height, 300, "Idle details should fit in a short popover")
         try toggleMemoryDetails(in: popover, summaryHeight: summaryHeight)
         try await capture(popover, name: "memory-collapsed", afterDisclosure: true)
         XCTAssertEqual(popover.frame.height, summaryHeight, accuracy: 1)
@@ -65,6 +66,7 @@ import XCTest
         try toggleMemoryDetails(in: popover, summaryHeight: shortfallHeight)
         try await capture(popover, name: "memory-shortfall-details", afterDisclosure: true)
         XCTAssertGreaterThan(popover.frame.height, shortfallHeight)
+        XCTAssertLessThan(popover.frame.height, 400, "A failed fit should not open a table of budgets")
         try toggleMemoryDetails(in: popover, summaryHeight: shortfallHeight)
         let failure = try XCTUnwrap(workspace.memoryAttempt?.failure)
         XCTAssertEqual(failure.reason, .system)
@@ -161,19 +163,14 @@ import XCTest
         try await capture(popover, name: "memory-idle-growth", afterDisclosure: true)
         workspace.status?.memory = expanded.modelMemory
 
-        // The same popover must grow beyond its viewport and let the user
-        // reach the system readings beneath the newly loaded model.
+        // The model breakdown and system explanation should fit together
+        // without scrolling, even after resizing the context with details open.
+        try await capture(popover, name: "memory-system", afterDisclosure: true)
         let content = try XCTUnwrap(popover.contentView)
         let scroll = try XCTUnwrap(find(NSScrollView.self, in: content))
         let document = try XCTUnwrap(scroll.documentView)
-        let clip = scroll.contentView
-        let bottom = document.bounds.height - clip.bounds.height
-        XCTAssertGreaterThan(bottom, 0)
-        let initial = clip.bounds.origin.y
-        clip.scroll(to: NSPoint(x: 0, y: document.isFlipped ? bottom : 0))
-        scroll.reflectScrolledClipView(clip)
-        try await capture(popover, name: "memory-system")
-        XCTAssertNotEqual(clip.bounds.origin.y, initial)
+        XCTAssertLessThanOrEqual(document.bounds.height, scroll.contentView.bounds.height + 1)
+        XCTAssertLessThan(popover.frame.height, 550)
         workspace.memoryPressureChanged(.critical)
         await workspace.task?.value
         XCTAssertNil(workspace.status)
