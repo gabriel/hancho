@@ -45,9 +45,10 @@ Expand a model for the source. Qwen4 35B A3B builds share the
 [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/models/qwen4-35b-a3b)
 at Xhigh. Other models use local benchmarks or estimates on a different scale.
 
-Hover over a model name or expand its row to see the
-[estimated tokens per second on this Mac](docs/local-model-discovery.md#estimated-speed)
-before downloading. **Model Status** also shows the measured speed of your last reply.
+Click [**Est. tokens/s**](docs/local-model-discovery.md#estimated-speed)
+to compare models by estimated output speed on this Mac. The fastest appear
+first. Click again for the slowest. **Model Status** also shows the measured
+speed of your last reply.
 
 **Popularity** shows all-time Hugging Face downloads across each source
 repository. Click it for the most downloads first. **Download** sorts by file

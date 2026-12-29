@@ -7,10 +7,16 @@ Hancho remembers your sort and layout.
 
 ## Estimated speed
 
-Hover over a model name or expand a row to see an estimated range of output
-tokens per second on your Mac. The download dialog and **Model Status** show
-the same range. It assumes a loaded model and a short conversation. Long
-prompts, cache settings, GPU core count and other apps can change the rate.
+**Est. tokens/s** shows the estimated range of output tokens per second on
+your Mac in **List** and **Families**. Click the heading or choose it from
+the sort menu to put the fastest models first. Click again for slowest first.
+Hancho compares the midpoint of each range and breaks ties by model name.
+Models without an estimate show a dash and sort last in both directions.
+In narrow windows, use the sort menu to bring **Size** or **Active** into view.
+
+The download dialog and **Model Status** show the same range. It assumes
+a loaded model and a short conversation. Long prompts, cache settings, GPU
+core count and other apps can change the rate.
 **Last reply** measures a real response including prompt processing and
 reasoning. Both exclude loading time.
 
