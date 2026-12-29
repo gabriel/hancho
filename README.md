@@ -363,9 +363,10 @@ The [model catalog](https://hancho.app/catalog), [JSON list](https://hancho.app/
 and catalog assets publish automatically from [gabriel/model-catalog](https://github.com/gabriel/model-catalog).
 One tested release serves both Hancho and Fritz. Hancho's page uses the same
 chat selector as `fritz_gguf::catalog::CHAT_MODELS`. The shared client checks
-[the native feed](https://hancho.app/catalog/native-v1.json) with conditional
-requests. Swift and Rust verify the Ed25519 signature, audience, schema and
-increasing version. The runtime switches pins on its serial queue after current
+[the shared SQLite database](https://hancho.app/catalog/v2.sqlite) with conditional
+requests. Swift and Rust independently verify the Ed25519 signature before opening
+the database read-only. Both check the schema and version and select Hancho’s
+in-process GGUF models. The runtime switches pins on its serial queue after current
 work finishes. It retains the loaded model and never changes user-opened GGUFs.
 
 The app saves accepted releases beside the chat database. Offline it uses the

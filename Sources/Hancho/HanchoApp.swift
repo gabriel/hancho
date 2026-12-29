@@ -115,7 +115,7 @@ struct HanchoApp: App {
             let directory = environment["HANCHO_DATA_DIR"].map { URL(filePath: $0) }
                 ?? URL.applicationSupportDirectory.appending(path: "Hancho")
             let database = directory.appending(path: "\(dataID)-chat.sqlite")
-            let catalog = directory.appending(path: "\(dataID)-model-catalog-v1.signed")
+            let catalog = directory.appending(path: "\(dataID)-model-catalog-v2.signed")
             let api = environment["HANCHO_DATA_DIR"] == nil
                 ? LocalAPI(defaults: .standard, keys: LocalAPIKeys(service: "\(dataID).local-api"))
                 : LocalAPI()
