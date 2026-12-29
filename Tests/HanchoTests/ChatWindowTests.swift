@@ -279,15 +279,27 @@ import XCTest
         sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
         try await capture(panel, name: "settings-api")
         XCTAssertEqual(sidebar.selectedRow, 1)
-        func connectButton(_ view: NSAccessibilityProtocol) -> NSAccessibilityProtocol? {
-            if view.accessibilityIdentifier() == "connectToCodex" { return view }
-            for case let child as NSAccessibilityProtocol in view.accessibilityChildren() ?? [] {
-                if let button = connectButton(child) { return button }
+        // A SwiftUI split view can omit the detail host from the window's
+        // accessibility children. Hit-test the displayed pane itself.
+        let detail = try XCTUnwrap(split.arrangedSubviews.last)
+        let buttonTitle = "Connect to Codex"
+        func buttonCenter() -> NSPoint? {
+            if let button = find(NSButton.self, in: detail, matching: { $0.title == buttonTitle }) {
+                return button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+            }
+            let rect = panel.convertToScreen(detail.convert(detail.visibleRect, to: nil))
+            for y in stride(from: rect.maxY, to: rect.minY, by: -10) {
+                for x in stride(from: rect.maxX, to: rect.minX, by: -40) {
+                    guard let hit = detail.accessibilityHitTest(NSPoint(x: x, y: y)) as? NSAccessibilityProtocol,
+                          hit.accessibilityIdentifier() == "connectToCodex" || hit.accessibilityLabel() == buttonTitle ||
+                          hit.accessibilityTitle() == buttonTitle else { continue }
+                    let frame = panel.convertFromScreen(hit.accessibilityFrame())
+                    return NSPoint(x: frame.midX, y: frame.midY)
+                }
             }
             return nil
         }
-        let connect = try XCTUnwrap(connectButton(settings.view))
-        XCTAssertTrue(connect.accessibilityPerformPress())
+        try click(XCTUnwrap(buttonCenter()), in: panel)
         let deadline = ContinuousClock.now + .seconds(3)
         while !api.codexConfigured, api.error == nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
