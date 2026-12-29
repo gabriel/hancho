@@ -398,8 +398,9 @@ The homepage reads the size from a HEAD request to the beta download. With
 Node 24 in `website/`, run `npm ci --ignore-scripts`, `npm test` and `npm run build`.
 Use `npx wrangler dev --local` for a homepage preview. The catalog runs on a
 separate Worker in production. Homepage builds are independent of Xcode, Rust
-and model data. Use the synthetic `models` and `conversation` captures from
-the hosted tests for the two WebP previews.
+and model data. The four WebP previews use synthetic captures from the
+hosted tests. Use `sort-default` for the model list, `variants-closed` for
+families, `conversation` for chat and `menu-overview` for the menu bar.
 
 An authorized maintainer can run `npm run deploy` with Wrangler signed in to the account
 for hancho.app. The configuration binds only the apex domain and disables
