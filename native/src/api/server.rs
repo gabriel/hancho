@@ -211,8 +211,9 @@ async fn route(
         (&Method::GET, "/v1/models") => Ok(json(json!({
             "object":"list","data":model.iter().map(|m| m.openai()).collect::<Vec<_>>()
         }))),
-        (&Method::GET, "/v1/codex/models") => Ok(json(json!({
-            "models":model.iter().filter(|m| m.tools).map(|m| m.codex()).collect::<Vec<_>>()
+        (&Method::GET, "/v1/codex/models" | "/v1/codex/catalog") => Ok(json(json!({
+            "models":model.iter().filter(|m| m.tools)
+                .map(|m| m.codex(path == "/v1/codex/catalog")).collect::<Vec<_>>()
         }))),
         (&Method::GET, path) if path.starts_with("/v1/models/") => {
             let model = model
@@ -225,7 +226,12 @@ async fn route(
         }))),
         (
             &Method::POST,
-            "/v1/chat/completions" | "/v1/responses" | "/api/chat" | "/api/generate" | "/api/show",
+            "/v1/chat/completions"
+            | "/v1/responses"
+            | "/v1/codex/responses"
+            | "/api/chat"
+            | "/api/generate"
+            | "/api/show",
         ) => {
             let mime = headers
                 .get(CONTENT_TYPE)
@@ -278,8 +284,11 @@ async fn route(
             // Compiling client schemas must not stall discovery, disconnect
             // handling or an unrelated stream on the HTTP event loop.
             let responses_api = path == "/v1/responses";
-            let (input, responses) = tokio::task::spawn_blocking(move || {
-                if responses_api {
+            let managed = path == "/v1/codex/responses";
+            let (mut input, responses) = tokio::task::spawn_blocking(move || {
+                if managed {
+                    Responses::codex(&bytes).map(|(input, responses)| (input, Some(responses)))
+                } else if responses_api {
                     Responses::parse(&bytes).map(|(input, responses)| (input, Some(responses)))
                 } else {
                     Generation::parse(protocol, &bytes).map(|input| (input, None))
@@ -287,8 +296,18 @@ async fn route(
             })
             .await
             .map_err(|_| Error::bad("Could not validate the request."))??;
-            let generation = model.ok_or_else(Error::missing)?.generation;
-            generate(hub, client, generation, protocol, input, responses).await
+            let model = model.ok_or_else(Error::missing)?;
+            if managed {
+                if !model.tools {
+                    return Err(Error::bad("Load a model with tool calling in Hancho."));
+                }
+                // Resolve the profile alias against the model observed before
+                // reading the body. Admission still checks the exact generation.
+                if input.model == crate::codex::CURRENT {
+                    input.model = model.id;
+                }
+            }
+            generate(hub, client, model.generation, protocol, input, responses).await
         }
         _ => Err(Error::new(
             StatusCode::NOT_FOUND,

@@ -428,6 +428,22 @@ fn only_explicit_grammar_turns_decode_the_private_envelope() {
 }
 
 #[test]
+fn managed_codex_keeps_client_functions_and_omits_hosted_search() {
+    let mut data = json!({
+        "model":"hancho-current","input":"Hello","stream":true,"store":false,
+        "reasoning":{"effort":"high","summary":"detailed"},"include":["reasoning.encrypted_content"],
+        "tools":[{"type":"function","name":"exec_command"},{"type":"web_search","external_web_access":false}],
+        "tool_choice":"auto"
+    });
+    let reply = exchange("/v1/codex/responses", &data, json!({"content":"OK"}));
+    assert!(reply.contains("response.completed") && reply.contains("exec_command"));
+    assert!(!reply.contains("web_search") && !reply.contains("detailed"));
+    assert!(responses::Responses::parse(&serde_json::to_vec(&data).unwrap()).is_err());
+    data["tool_choice"] = json!({"type":"web_search"});
+    assert!(responses::Responses::codex(&serde_json::to_vec(&data).unwrap()).is_err());
+}
+
+#[test]
 fn codex_responses_preserve_text_turns_and_keep_provider_hints_out_of_inference() {
     let mut data = json!({
         "model":"tiny","instructions":"Base","stream":true,"store":false,

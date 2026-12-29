@@ -35,8 +35,7 @@ struct Request {
     _client_metadata: Option<HashMap<String, String>>,
     #[serde(rename = "include")]
     _include: Option<Vec<Include>>,
-    #[serde(rename = "reasoning")]
-    _reasoning: Option<Reasoning>,
+    reasoning: Option<Reasoning>,
 }
 
 #[derive(Deserialize)]
@@ -48,15 +47,8 @@ enum Include {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Reasoning {
-    #[serde(rename = "summary")]
-    _summary: Option<Summary>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Summary {
-    Auto,
-    None,
+    effort: Option<String>,
+    summary: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -302,14 +294,37 @@ pub(super) struct Responses {
 
 impl Responses {
     pub fn parse(bytes: &[u8]) -> Result<(Generation, Self), Error> {
+        Self::request(bytes, false)
+    }
+
+    pub fn codex(bytes: &[u8]) -> Result<(Generation, Self), Error> {
+        Self::request(bytes, true)
+    }
+
+    fn request(bytes: &[u8], codex: bool) -> Result<(Generation, Self), Error> {
         let req: Request = serde_json::from_slice(bytes).map_err(|_| Error::bad(INPUT))?;
-        if req.store == Some(true) || req.background == Some(true) {
+        // Desktop can carry reasoning preferences over from a cloud provider.
+        // Only the managed Codex endpoint interprets these as client hints.
+        if req.store == Some(true)
+            || req.background == Some(true)
+            || req.reasoning.is_some_and(|r| {
+                !codex
+                    && (r.effort.is_some()
+                        || !matches!(r.summary.as_deref(), None | Some("auto" | "none")))
+            })
+        {
             return Err(Error::bad(INPUT));
         }
         let messages = messages(req.instructions.as_deref(), req.input)?;
-        let tools = req.tools.unwrap_or_default();
-        let (functions, namespaces) = definitions(&tools)?;
         let selection = req.tool_choice.unwrap_or(json!("auto"));
+        let mut tools = req.tools.unwrap_or_default();
+        // Desktop offers provider-hosted search by default, even offline.
+        // Only expose functions the client can execute. Keep explicit tool
+        // selections strict and never claim a hosted search was performed.
+        if codex && (selection == "auto" || selection == "none") {
+            tools.retain(|tool| tool["type"] != "web_search");
+        }
+        let (functions, namespaces) = definitions(&tools)?;
         let chat = json!({
             "model":req.model,"messages":messages,"stream":req.stream,
             "tools":functions,

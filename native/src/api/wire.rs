@@ -35,9 +35,14 @@ impl ModelInfo {
     // Codex uses a separate provider catalog for context limits, shell tools
     // and base instructions. Advertise the current allocation, not the GGUF
     // maximum, and leave permissions and execution to the client.
-    pub fn codex(&self) -> Value {
+    pub fn codex(&self, managed: bool) -> Value {
+        let slug = if managed {
+            crate::codex::CURRENT
+        } else {
+            &self.id
+        };
         json!({
-            "slug":self.id, "display_name":self.id, "description":"Local model served by Hancho.",
+            "slug":slug, "display_name":self.id, "description":"Local model served by Hancho.",
             "visibility":"list", "supported_in_api":true, "priority":1,
             "context_window":self.context, "max_context_window":self.context,
             "truncation_policy":{"mode":"tokens","limit":(self.context / 4).clamp(1, 2048)},
