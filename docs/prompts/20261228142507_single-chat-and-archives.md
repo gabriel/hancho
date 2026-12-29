@@ -52,3 +52,9 @@ Recheck the final head of PR #39 after replacing the homepage image with the sha
 ### Delegated checks for each revision
 
 > Monitor gabriel/hancho #39 in /Users/local/projects/merge-hancho-39 through all updated PR checks. Verify the tested head and report the run link and results. Coordinate before editing. Fix related failures, commit, push to the PR branch and recheck. No merges, deployments, local app launches or GUI tests.
+
+### Follow-up after the Qwen4 Mac mini run
+
+The same workspace tests assumed a 512-token microbatch and a fixed 32K to 64K expansion on a busy machine. Bring the pressure-aware checks from #45 forward to cover the entire series.
+
+> Check the updated Hancho #39 head with the pressure-aware WorkspaceTests from #45. Follow both checks through completion, coordinate before edits, fix related failures, push any fixes to the PR branch and recheck. Do not merge or run the app locally.
