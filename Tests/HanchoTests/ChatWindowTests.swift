@@ -279,27 +279,11 @@ import XCTest
         sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
         try await capture(panel, name: "settings-api")
         XCTAssertEqual(sidebar.selectedRow, 1)
-        // A SwiftUI split view can omit the detail host from the window's
-        // accessibility children. Hit-test the displayed pane itself.
-        let detail = try XCTUnwrap(split.arrangedSubviews.last)
-        let buttonTitle = "Connect to Codex"
-        func buttonCenter() -> NSPoint? {
-            if let button = find(NSButton.self, in: detail, matching: { $0.title == buttonTitle }) {
-                return button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
-            }
-            let rect = panel.convertToScreen(detail.convert(detail.visibleRect, to: nil))
-            for y in stride(from: rect.maxY, to: rect.minY, by: -10) {
-                for x in stride(from: rect.maxX, to: rect.minX, by: -40) {
-                    guard let hit = detail.accessibilityHitTest(NSPoint(x: x, y: y)) as? NSAccessibilityProtocol,
-                          hit.accessibilityIdentifier() == "connectToCodex" || hit.accessibilityLabel() == buttonTitle ||
-                          hit.accessibilityTitle() == buttonTitle else { continue }
-                    let frame = panel.convertFromScreen(hit.accessibilityFrame())
-                    return NSPoint(x: frame.midX, y: frame.midY)
-                }
-            }
-            return nil
-        }
-        try click(XCTUnwrap(buttonCenter()), in: panel)
+        XCTAssertNil(api.codexClient)
+        // The 720 × 560 fixture places Connect to Codex in the first
+        // trailing button of the detail pane. Window coordinates include the title bar.
+        let connect = NSPoint(x: panel.frame.width - 96, y: panel.frame.height - 254)
+        try click(connect, in: panel)
         let deadline = ContinuousClock.now + .seconds(3)
         while !api.codexConfigured, api.error == nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
