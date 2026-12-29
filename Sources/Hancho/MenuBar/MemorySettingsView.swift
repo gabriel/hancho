@@ -11,6 +11,8 @@ struct MemorySettingsView: View {
     @State private var loginError: String?
     @State private var requesting = false
     @State private var managingReadings = false
+    @State private var commandStatus = MemoryCommand.Status.missing
+    @State private var commandError: String?
     @AppStorage(UpdatePreferences.key) private var channel = AppUpdateChannel.release.rawValue
 
     var body: some View {
@@ -70,6 +72,8 @@ struct MemorySettingsView: View {
         .onAppear { login = SMAppService.mainApp.status }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             login = SMAppService.mainApp.status
+            if page == .advanced { commandStatus = MemoryCommand().status }
+            if page == .alerts { Task { await menu.notifications.checkPermission() } }
         }
     }
 
@@ -96,11 +100,31 @@ struct MemorySettingsView: View {
 
     private func pick<T: RawRepresentable & Hashable & CaseIterable>(_ title: String, _ selection: Binding<T>) -> some View
         where T.RawValue == String {
-        row(title) {
+        row(title) { choices(title, selection, Array(T.allCases), label: { $0.rawValue }) }
+    }
+
+    private func choices<T: Hashable>(_ title: String, _ selection: Binding<T>, _ values: [T],
+                                      label: @escaping (T) -> String) -> some View {
+        Menu {
             Picker(title, selection: selection) {
-                ForEach(Array(T.allCases), id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.menu)
+                ForEach(values, id: \.self) { Text(label($0)).tag($0) }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 9) {
+                Text(label(selection.wrappedValue)).font(.system(size: 13))
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10, weight: .medium))
+                    .frame(width: 20, height: 20)
+                    .background(.primary.opacity(0.07), in: Circle())
+            }
+            .foregroundStyle(.primary)
+            .contentShape(Rectangle())
         }
+        .menuIndicator(.hidden)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .accessibilityValue(label(selection.wrappedValue))
     }
 
     private func note(_ text: String) -> some View {
@@ -181,12 +205,13 @@ struct MemorySettingsView: View {
             }
         }
         group("Menu Bar") {
+            pick("Reading Style", $preferences.options.stripStyle)
+            Divider()
             row("Max Sources Shown", "Each group of readings counts once. The first ones that fit stay visible.") {
-                Picker("Max Sources Shown", selection: $preferences.options.maxSources) {
-                    Text("Icon Only").tag(0)
-                    ForEach(1..<MemorySource.allCases.count, id: \.self) { Text("\($0)").tag($0) }
-                    Text("All").tag(MemorySource.allCases.count)
-                }.pickerStyle(.menu)
+                choices("Max Sources Shown", $preferences.options.maxSources, Array(0...MemorySource.allCases.count)) {
+                    if $0 == 0 { return "Icon Only" }
+                    return $0 == MemorySource.allCases.count ? "All" : "\($0)"
+                }
             }
             Divider()
             row("Show Priority Only", "Show pinned readings only while they need attention.") {
@@ -323,13 +348,27 @@ struct MemorySettingsView: View {
         }
         group("Monitoring") {
             row("Menu Bar Refresh", "The open panel updates every second. Model changes update immediately.") {
-                Picker("Refresh", selection: $preferences.options.refreshSeconds) {
-                    ForEach([1, 2, 5, 10, 30], id: \.self) { Text("\($0)s").tag($0) }
-                }.pickerStyle(.menu)
+                choices("Refresh", $preferences.options.refreshSeconds, [1, 2, 5, 10, 30]) { "\($0)s" }
             }
             Divider()
             Button("Reset Peak Marks") { menu.resetHistory() }.frame(minHeight: 36).foregroundStyle(.blue)
         }
+        group("Command Line") {
+            row("Terminal Helper") {
+                switch commandStatus {
+                case .installed, .available:
+                    Button(commandStatus == .installed ? "Uninstall" : "Install", action: toggleCommand)
+                        .foregroundStyle(.blue)
+                case .occupied, .missing:
+                    Text("Unavailable").foregroundStyle(.secondary)
+                }
+            }
+            if let commandError { note(commandError) }
+            else if commandStatus == .occupied { note("Another file already uses ~/.local/bin/hancho-memory.") }
+            else if commandStatus == .missing { note("The helper is included in packaged builds of Hancho.") }
+            else { note("Read system memory with ~/.local/bin/hancho-memory. Add --json for byte counts.") }
+        }
+        .onAppear { commandStatus = MemoryCommand().status }
         group("Updates") {
             row("Check Automatically") {
                 Toggle("Check Automatically", isOn: Binding(get: { updater.automaticallyChecksForUpdates },
@@ -349,5 +388,15 @@ struct MemorySettingsView: View {
                 .disabled(!updater.canCheckForUpdates).foregroundStyle(.blue).frame(minHeight: 36)
             if !updater.isConfigured { note("Update checks are unavailable in this development build.") }
         }
+    }
+
+    private func toggleCommand() {
+        let command = MemoryCommand()
+        do {
+            if commandStatus == .installed { try command.uninstall() }
+            else { try command.install() }
+            commandError = nil
+        } catch { commandError = error.localizedDescription }
+        commandStatus = command.status
     }
 }

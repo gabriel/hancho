@@ -1,6 +1,23 @@
 import AppKit
 import SwiftUI
 
+private extension MemoryReading {
+    var shortLabel: String {
+        switch id {
+        case .ram: "RAM"
+        case .buffers: "Model"
+        case .window: "Context"
+        case .cache: "Cache"
+        case .precision: "KV"
+        case .usage: "Turn"
+        case .metal: "Metal"
+        case .systemShortfall: "RAM gap"
+        case .metalShortfall: "GPU gap"
+        default: String(label.prefix(12))
+        }
+    }
+}
+
 /// The saved layout is never trimmed to fit a display. Only the trailing
 /// columns in this drawing are omitted, keeping pairs within their source.
 struct MemoryStrip: Equatable {
@@ -10,6 +27,7 @@ struct MemoryStrip: Equatable {
         var columns: [[String]] = []
     }
     var groups: [Group] = []
+    var labeled = false
     var update = false
     var spoken = "Hancho"
     var warning = false
@@ -17,9 +35,11 @@ struct MemoryStrip: Equatable {
     @MainActor
     init(_ board: MemoryBoard, width: CGFloat, update: Bool = false) {
         self.update = update
+        labeled = board.options.stripStyle == .labels
         var remaining = width - (update ? 25 : 0)
         var descriptions: [String] = []
-        warning = !board.options.privacy && board.rows.contains { $0.id == .pressure && $0.level != .regular }
+        warning = !board.options.privacy && board.options.maxSources > 0 &&
+            board.rows.contains { $0.id == .pressure && $0.level != .regular }
         if warning { remaining -= 16 }
         groupsLoop: for card in board.strip {
             var group = Group(symbol: card.id.symbol)
@@ -32,15 +52,22 @@ struct MemoryStrip: Equatable {
                     remaining -= size
                 }
             }
-            for start in stride(from: 0, to: card.readings.count, by: 2) {
-                let pair = card.readings[start..<min(start + 2, card.readings.count)]
-                let column = pair.map(\.compact)
+            let count = labeled ? 1 : 2
+            for start in stride(from: 0, to: card.readings.count, by: count) {
+                let pair = card.readings[start..<min(start + count, card.readings.count)]
+                let first = card.readings[start]
+                let column = labeled ? [first.shortLabel, first.compact] : pair.map(\.compact)
                 let size = column.map { Self.width($0, small: column.count == 2) }.max() ?? 0
-                remaining -= size + (start == 0 ? 0 : 5)
-                if remaining < 0 {
+                if start > 0 { remaining -= 5 }
+                if remaining < size {
+                    if !labeled, column.count == 2, Self.width(first.compact, small: false) <= remaining {
+                        group.columns.append([first.compact])
+                        descriptions.append(card.title + " · " + first.spoken)
+                    }
                     if !group.columns.isEmpty { groups.append(group) }
                     break groupsLoop
                 }
+                remaining -= size
                 group.columns.append(column)
                 descriptions.append(card.title + " · " + pair.map(\.spoken).joined(separator: ", "))
             }
@@ -94,7 +121,7 @@ struct MemoryStripView: View {
                         let column = group.columns[i]
                         if column.count == 2 {
                             VStack(alignment: .leading, spacing: 0) {
-                                Text(column[0]).frame(height: 10)
+                                Text(column[0]).frame(height: 10).opacity(strip.labeled ? 0.84 : 1)
                                 Text(column[1]).frame(height: 10)
                             }
                             .font(.system(size: 9, weight: .semibold).monospacedDigit())

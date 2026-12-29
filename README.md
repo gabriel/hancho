@@ -169,6 +169,8 @@ how much fits in the menu bar, switch between used and remaining amounts,
 set a global shortcut and opt in to alerts. Thresholds affect the display
 and notifications only. macOS pressure and the model's memory limits stay
 independent. Turn the menu bar item off or on in **Hancho → Settings**.
+See the [menu bar guide](docs/menu-bar.md) for shortcuts, privacy and how
+to interpret each reading.
 
 ## Build from source
 

@@ -59,7 +59,8 @@ struct MemoryPriorityView: View {
             let unavailable = board.rows.filter { ($0.id == .ram || $0.id == .pressure) && $0.value == "—" }
             let issues = urgent.filter { $0.id == .pressure || $0.id == .outcome } + unavailable
             let low = urgent.filter { $0.isLimit && !isEmpty($0) }
-            let empty = urgent.filter { $0.isLimit && isEmpty($0) }
+            let empty = urgent.filter { $0.isLimit && $0.id != .metal && isEmpty($0) }
+            let metal = urgent.filter { $0.id == .metal && isEmpty($0) }
             let resize = urgent.filter { $0.id == .resize }
             let pins = board.pinned.filter { row in !unavailable.contains { $0.id == row.id } }
             if !issues.isEmpty {
@@ -80,20 +81,28 @@ struct MemoryPriorityView: View {
                 }
             }
             section("Used Up", empty)
+            section("At or Above Metal Recommendation", metal)
             section("Running Out", low)
             section("Context Reduced", resize)
             section("Pinned", pins)
-            if urgent.isEmpty && unavailable.isEmpty {
+            let pressure = board.rows.first { $0.id == .pressure }
+            let pressureShown = (issues + pins).contains { $0.id == .pressure }
+            let clear = urgent.isEmpty && unavailable.isEmpty && (pressure?.level ?? .regular) == .regular
+            if clear || (!pressureShown && pressure != nil) {
                 HStack(spacing: 5) {
-                    if board.rows.contains(where: { $0.isLimit }) {
+                    if clear && board.rows.contains(where: { $0.isLimit }) {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                         Text("All Clear").fontWeight(.medium)
-                    } else {
+                    } else if clear {
                         Text("No limits to monitor")
+                    } else {
+                        Text("macOS pressure").foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if let pressure = board.rows.first(where: { $0.id == .pressure }) {
-                        Text("\(pressure.value) pressure").foregroundStyle(pressure.textColor)
+                    if let pressure, !pressureShown {
+                        Circle().fill(pressure.tint).frame(width: 7, height: 7)
+                        Text(clear ? "\(pressure.value) pressure" : pressure.value)
+                            .foregroundStyle(pressure.textColor)
                     }
                 }
                 .font(.system(size: 12))
@@ -103,7 +112,6 @@ struct MemoryPriorityView: View {
                     Image(systemName: "cpu")
                     Text("No model loaded")
                     Spacer()
-                    if let menu { Button("Browse", action: menu.openModels).foregroundStyle(.blue) }
                 }
                 .font(.system(size: 12)).foregroundStyle(.secondary)
             } else if !pins.contains(where: { $0.id == .buffers }), let model = board.sample.model {
@@ -132,7 +140,8 @@ struct MemoryPriorityView: View {
                     HStack(spacing: 12) {
                         MemoryRing(reading: row)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(row.label).font(.system(size: 14, weight: .medium))
+                            Text(row.id == .outcome ? board.title(.attempt) : row.label)
+                                .font(.system(size: 14, weight: .medium))
                             Text(detail(row)).font(.system(size: 12)).foregroundStyle(.secondary)
                         }
                         .lineLimit(1)
@@ -218,22 +227,28 @@ struct MemoryCardView: View {
     @State private var target: String?
 
     private var editing: Bool { menu?.customizing == true }
-    private var expanded: Bool { menu?.expanded.contains(card.id) ?? !card.details.isEmpty }
-    private var editableDetails: Bool { menu != nil && !editing && !card.details.isEmpty }
+    private var hasHistory: Bool { card.id == .system && !board.layout.hidden.contains(.ram) }
+    private var hasDetails: Bool { hasHistory || !card.details.isEmpty || card.readings.contains { $0.id.inDetails } }
+    private var expanded: Bool { menu?.expanded.contains(card.id) ?? hasDetails }
+    private var editableDetails: Bool { menu != nil && !editing && hasDetails }
+    private var visibleRows: [MemoryReading] {
+        let shown = card.readings.filter { editing || expanded || !$0.id.inDetails || board.layout.pins.contains($0.id) }
+        return shown.isEmpty ? card.readings : shown
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             header
                 .padding(.horizontal, 10)
                 .contentShape(Rectangle())
-                .dropDestination(for: String.self) { items, _ in
+                .memoryDropTarget(editing) { items, _ in
                     guard editing, let source = items.first.flatMap(MemorySource.init(rawValue:)) else { return false }
-                    menu?.preferences.edit { $0.move(source, to: card.id) }
+                    menu?.preferences.edit { $0.move(source, to: card.id, grouping: board.options) }
                     return true
                 } isTargeted: { on in target = on && editing ? card.id.rawValue : nil }
                 .contextMenu { if let menu { cardActions(menu) } }
             VStack(spacing: 0) {
-                ForEach(card.readings) { row in
+                ForEach(visibleRows) { row in
                     Group {
                         if let menu, editing { checkbox(row, menu) }
                         else { reading(row) }
@@ -247,15 +262,16 @@ struct MemoryCardView: View {
                             cardActions(menu)
                         }
                     }
-                    .dropDestination(for: String.self) { items, _ in
+                    .memoryDropTarget(editing) { items, _ in
                         guard editing, let source = items.first.flatMap(MemoryMetric.init(rawValue:)),
                               source.source == row.id.source else { return false }
                         menu?.preferences.edit { $0.move(source, to: row.id) }
                         return true
                     } isTargeted: { on in target = on && editing ? row.id.rawValue : nil }
                 }
-                if expanded && !editing && !card.details.isEmpty {
+                if expanded && !editing && (hasHistory || !card.details.isEmpty) {
                     Divider().padding(.vertical, 6)
+                    if hasHistory { MemoryTrend(board: board) }
                     ForEach(card.details) { detail in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(detail.id).fixedSize()
@@ -337,9 +353,9 @@ struct MemoryCardView: View {
     }
 
     private func reading(_ row: MemoryReading) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 9) {
             Text(row.label)
-                .frame(width: row.percent == nil ? nil : 102, alignment: .leading)
+                .frame(width: row.percent == nil ? nil : 96, alignment: .leading)
             if let percent = row.percent {
                 MemoryBar(reading: row)
                 Text(percent).foregroundStyle(row.textColor).frame(minWidth: 38, alignment: .trailing)
@@ -375,6 +391,21 @@ struct MemoryCardView: View {
                 set: { menu.preferences.options.combineSystem = $0 }))
         }
         Button("Copy \(card.title) as Image", systemImage: "doc.on.doc") { menu.copyImage(card: card, theme: scheme) }
+    }
+}
+
+private extension View {
+    /// Drop targets are AppKit views. Keep them out of both normal browsing
+    /// and the off-screen image renderer.
+    @ViewBuilder func memoryDropTarget(
+        _ editing: Bool, action: @escaping ([String], CGPoint) -> Bool,
+        isTargeted: @escaping (Bool) -> Void
+    ) -> some View {
+        if editing {
+            dropDestination(for: String.self, action: action, isTargeted: isTargeted)
+        } else {
+            self
+        }
     }
 }
 

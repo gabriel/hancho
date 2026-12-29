@@ -81,6 +81,10 @@ final class MemoryMenuController: NSObject {
         }
         NotificationCenter.default.addObserver(self, selector: #selector(displayChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(displayChanged),
+                                                          name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(displayChanged),
+                                                          name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         observe()
     }
 
@@ -89,6 +93,7 @@ final class MemoryMenuController: NSObject {
         deactivate()
         updateObservation = nil
         NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         if UNUserNotificationCenter.current().delegate === notifications {
             UNUserNotificationCenter.current().delegate = nil
         }
@@ -159,7 +164,7 @@ final class MemoryMenuController: NSObject {
     private func schedule() {
         ticking?.cancel()
         guard started, item != nil else { return }
-        let interval = panel == nil ? preferences.options.refreshSeconds : 1
+        let interval = panel == nil && !preferences.options.maskScreenSharing ? preferences.options.refreshSeconds : 1
         ticking = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(interval), tolerance: .milliseconds(150)) }
             catch { return }
@@ -182,7 +187,8 @@ final class MemoryMenuController: NSObject {
         let width = min(380, max(24, space), fittingWidth ?? .infinity)
         let strip = MemoryStrip(board, width: width, update: updateVersion != nil)
         guard strip != lastStrip else { return }
-        if lastStrip?.groups != strip.groups || lastStrip?.warning != strip.warning || lastStrip?.update != strip.update {
+        if lastStrip?.groups != strip.groups || lastStrip?.warning != strip.warning ||
+            lastStrip?.update != strip.update || lastStrip?.labeled != strip.labeled {
             button.image = strip.image()
         }
         lastStrip = strip
@@ -194,7 +200,8 @@ final class MemoryMenuController: NSObject {
         guard !strip.groups.isEmpty else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self, weak button] in
             guard let self, let button, let window = button.window, self.lastStrip == strip,
-                  window.screen != nil, !window.occlusionState.contains(.visible),
+                  let screen = window.screen, window.frame.intersects(screen.frame),
+                  !window.occlusionState.contains(.visible),
                   window.isVisible, window.frame.width > 28 else { return }
             self.fittingWidth = min(width - 18, window.frame.width - 18)
             self.drawStrip()

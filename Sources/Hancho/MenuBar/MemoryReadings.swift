@@ -175,7 +175,6 @@ struct MemoryBoard {
         let system = sample.system
         for (metric, amount) in sample.capacities {
             let remaining = amount.total - min(amount.used, amount.total)
-            let left = Double(remaining) / Double(amount.total)
             let value = options.amount == .left ? remaining : amount.used
             let fraction = Double(value) / Double(amount.total)
             let percent = fraction.formatted(.percent.precision(.fractionLength(0)))
@@ -191,17 +190,24 @@ struct MemoryBoard {
                 reading.help = "\(Reading.bytes(remaining)) free and cached of \(Reading.bytes(amount.total)). Excludes pageable app memory."
                 if sample.falling { reading.alerts.insert(.falling) }
             case .metal:
-                reading.label = options.amount == .left ? "Metal left" : "Allocated"
+                reading.label = options.amount == .left ? "Metal margin" : "Allocated"
+                if amount.used > amount.total, options.amount == .left {
+                    let over = amount.used - amount.total
+                    reading.label = "Over target"
+                    reading.value = Reading.bytes(over)
+                    reading.compact = "+" + Reading.bytes(over, compact: true)
+                    reading.percent = nil
+                }
                 reading.help = "\(Reading.bytes(amount.used)) allocated by Hancho against Metal’s \(Reading.bytes(amount.total)) recommendation. Already part of unified memory."
             case .usage:
                 reading.label = options.amount == .left ? "Room left" : "Last turn"
                 reading.help = "\(amount.used.formatted()) input and output tokens in the last completed turn, compared with the current \(amount.total.formatted())-token window."
             default: break
             }
-            if remaining * 100 <= amount.total * UInt64(options.critical) {
+            if Double(remaining) * 100 <= Double(amount.total) * Double(options.critical) {
                 reading.level = .critical
                 reading.alerts.insert(.critical)
-            } else if left * 100 <= Double(options.warning) {
+            } else if Double(remaining) * 100 <= Double(amount.total) * Double(options.warning) {
                 reading.level = .warning
                 reading.alerts.insert(.warning)
             }
@@ -229,7 +235,12 @@ struct MemoryBoard {
         if let model = sample.model {
             if let memory = model.memory {
                 bytes(.buffers, memory.bufferBytes, "Allocated weights, KV cache, state and compute buffers. Excludes disk-backed weights.")
-                if system.total > 0 { result[.buffers]?.fraction = Double(memory.bufferBytes) / Double(system.total) }
+                if system.total > 0 {
+                    let share = Double(memory.bufferBytes) / Double(system.total)
+                    result[.buffers]?.fraction = share
+                    result[.buffers]?.percent = share.formatted(.percent.precision(.fractionLength(0)))
+                    result[.buffers]?.help += " Percentage of installed RAM."
+                }
                 bytes(.weights, memory.weightBytes, "Weights allocated in memory.")
                 bytes(.cache, memory.contextBytes, "KV cache including any recurrent state.")
                 bytes(.compute, memory.computeBytes, "Working space for processing the prompt and generating tokens.")
@@ -237,6 +248,10 @@ struct MemoryBoard {
                 let tokens = UInt64(memory.contextTokens)
                 result[.window] = Reading(.window, "\(tokens.formatted()) tokens", Reading.tokens(tokens),
                                           help: "Usable context now. Hancho can resize it between turns.")
+                if !layout.hidden.contains(.usage), let usage = result[.usage] {
+                    result[.window]?.fraction = usage.fraction
+                    result[.window]?.peak = usage.peak
+                }
                 if let usage = model.lastUsage {
                     let reused = usage.cachedInputTokens
                     var reading = Reading(.reused, "\(reused.formatted()) tokens", Reading.tokens(reused),

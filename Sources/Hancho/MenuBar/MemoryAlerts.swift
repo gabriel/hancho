@@ -34,7 +34,7 @@ struct MemoryAlertTracker {
             var new = current.subtracting(prior).intersection(options.notify)
             if new.contains(.critical) { new.remove(.warning) }
             for alert in MemoryAlert.allCases where new.contains(alert) {
-                let text = row.isLimit ? "\(row.spoken) \(options.amount.rawValue.lowercased())" : row.spoken
+                let text = row.isLimit && row.percent != nil ? "\(row.spoken) \(options.amount.rawValue.lowercased())" : row.spoken
                 notices.append(MemoryNotice(metric: row.id, alert: alert, message: text))
             }
         }

@@ -41,6 +41,50 @@ import XCTest
 }
 
 @MainActor final class MemoryMenuTests: XCTestCase {
+    func testCommandUsesOnlyItsOwnLinkAndPreservesConflicts() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appending(path: UUID().uuidString)
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        let executable = root.appending(path: "test-helper")
+        let link = root.appending(path: "bin/hancho-memory")
+        let command = MemoryCommand(executable: executable, link: link)
+        XCTAssertEqual(command.status, .missing)
+        try Data("fixture".utf8).write(to: executable)
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        XCTAssertEqual(command.status, .available)
+        try command.install()
+        XCTAssertEqual(command.status, .installed)
+        XCTAssertEqual(try Data(contentsOf: link), Data("fixture".utf8))
+        try command.uninstall()
+        XCTAssertTrue(files.fileExists(atPath: executable.path))
+        try Data("unrelated".utf8).write(to: link)
+        XCTAssertEqual(command.status, .occupied)
+        XCTAssertThrowsError(try command.install())
+        XCTAssertThrowsError(try command.uninstall())
+        XCTAssertEqual(try Data(contentsOf: link), Data("unrelated".utf8))
+        try files.removeItem(at: link)
+        try files.createSymbolicLink(at: link, withDestinationURL: root.appending(path: "missing"))
+        XCTAssertEqual(command.status, .occupied)
+        XCTAssertThrowsError(try command.uninstall())
+    }
+
+    func testLiveMemoryReadingsRespectPhysicalCapacity() throws {
+        for source in MemorySource.allCases {
+            XCTAssertNotNil(NSImage(systemSymbolName: source.symbol, accessibilityDescription: nil), source.rawValue)
+        }
+        let current = SystemMemorySample.read()
+        XCTAssertEqual(current.total, ProcessInfo.processInfo.physicalMemory)
+        let free = try XCTUnwrap(current.freeAndCached)
+        let pageable = try XCTUnwrap(current.pageable)
+        XCTAssertLessThanOrEqual(free + pageable, current.total)
+        XCTAssertNotNil(current.pressure)
+        XCTAssertNotNil(current.wired)
+        XCTAssertNotNil(current.compressed)
+        XCTAssertNotNil(current.swap)
+        if current.metal != nil { XCTAssertGreaterThan(try XCTUnwrap(current.recommended), 0) }
+    }
+
     func testMemoryAccountingUsesFreeAndCachedAndRealContext() throws {
         let sample = MemorySample(system: Fixture.system, model: try Fixture.glimmer())
         var options = MemoryOptions()
@@ -128,8 +172,43 @@ import XCTest
         XCTAssertEqual(strip(500).spoken, "Hancho")
         options.privacy = false
         XCTAssertEqual(strip(500), full)
+        options.stripStyle = .labels
+        let labeled = strip(500)
+        XCTAssertTrue(labeled.labeled)
+        XCTAssertEqual(labeled.groups.first?.columns.first?.first, "RAM")
+        XCTAssertEqual(labeled.groups.first?.columns.count, 3)
         layout.pins.removeAll()
         XCTAssertTrue(strip(500).groups.isEmpty)
+    }
+
+    func testMetalOverTargetAndZeroContextRoomStayDistinct() throws {
+        var model = try Fixture.glimmer()
+        model.lastUsage = .init(inputTokens: 32_768, cachedInputTokens: 0, outputTokens: 1)
+        var vm = Fixture.system
+        vm.metal = 25 * Fixture.gib
+        let sample = MemorySample(system: vm, model: model)
+        let board = MemoryBoard(sample: sample, options: MemoryOptions(), layout: MemoryLayoutChoice())
+        let metal = try XCTUnwrap(board.rows.first { $0.id == .metal })
+        XCTAssertEqual(metal.label, "Over target")
+        XCTAssertEqual(metal.value, "1 GiB")
+        XCTAssertEqual(metal.compact, "+1G")
+        XCTAssertEqual(metal.level, .critical)
+        XCTAssertEqual(board.rows.first { $0.id == .usage }?.fraction, 0)
+        XCTAssertEqual(board.rows.first { $0.id == .ram }?.value, "4 GiB")
+    }
+
+    func testCombinedSourceMovesTogetherAndRetainsEachOrder() throws {
+        var layout = MemoryLayoutChoice()
+        var options = MemoryOptions()
+        options.combineModel = true
+        layout.move(.context, to: .model)
+        layout.move(.model, to: .metal, grouping: options)
+        XCTAssertEqual(layout.sources, [.system, .metal, .context, .model, .swap, .attempt])
+        let original = layout.metrics
+        layout.move(.usage, to: .buffers)
+        XCTAssertEqual(layout.metrics, original)
+        layout.move(.model, to: .system, grouping: options)
+        XCTAssertEqual(layout.sources.prefix(2), [.context, .model])
     }
 
     func testPressureShortfallsAndPrivacyRemainSeparateFromCurrentModel() throws {
@@ -208,7 +287,10 @@ import XCTest
         XCTAssertFalse(recovered.falling)
         XCTAssertNil(recovered.swapOutDelta)
         XCTAssertEqual(recovered.peaks[.ram], 0.36)
-        XCTAssertFalse(at(1000, free: 25, swapped: 55).falling)
+        XCTAssertEqual(recovered.recent.map(\.free), [80, 68, 64, 77])
+        let afterSleep = at(1000, free: 25, swapped: 55)
+        XCTAssertFalse(afterSleep.falling)
+        XCTAssertEqual(afterSleep.recent.map(\.free), [25])
     }
 }
 
@@ -293,12 +375,22 @@ extension ChatWindowTests {
         XCTAssertFalse(menu.customizing)
         try await capture(panel, name: "menu-all-light")
         XCTAssertNotNil(menu.shareImage(card: menu.board.cards.first { $0.id == .model }, theme: .light))
+        menu.expanded.insert(.system)
+        menu.refresh()
+        var trend = menu.board.sample
+        trend.recent = [12, 10, 6, 6, 4, 7, 5, 4].enumerated().map { index, gib in
+            .init(date: trend.date.addingTimeInterval(Double(index - 7) * 8), free: UInt64(gib) * Fixture.gib)
+        }
+        menu.board = MemoryBoard(sample: trend, options: preferences.options, layout: preferences.layout)
+        try await capture(panel, name: "menu-history")
+        menu.expanded.remove(.system)
 
         // Changing the pressure and fit sample does not touch the native
         // runtime. Deliberately fail the next attempt after releasing Muse.
         workspace.status = nil
         vm.pressure = .warning
-        XCTAssertNil(workspace.beginInference("Muse Glimmer", operation: "Load"))
+        let path = root.appending(path: "Muse Glimmer 1.5 30B.gguf").path
+        XCTAssertNil(workspace.beginInference(path, operation: "Load"))
         workspace.finishInference(try XCTUnwrap(try Fixture.rejection().error))
         menu.tab = .priority
         try await waitFor("Both deficits are displayed") {
@@ -334,17 +426,22 @@ extension ChatWindowTests {
         layout.pins.formUnion([.pressure, .cache, .usage])
         let pairs = strip(MemoryOptions())
         var options = MemoryOptions()
+        options.stripStyle = .labels
+        layout = MemoryLayoutChoice()
+        let labeled = strip(options)
+        options.stripStyle = .pairs
         options.priorityOnly = true
         let small = strip(options)
+        let strips = [normal, pairs, labeled, small]
         let view = VStack(spacing: 0) {
-            ForEach([normal, pairs, small].indices, id: \.self) { index in
-                MemoryStripView(strip: [normal, pairs, small][index])
+            ForEach(strips.indices, id: \.self) { index in
+                MemoryStripView(strip: strips[index])
                     .frame(width: 356, height: 30)
-                    .foregroundStyle(index == 1 ? Color.white : .black)
-                    .background(index == 1 ? Color(white: 0.18) : .white)
+                    .foregroundStyle(index.isMultiple(of: 2) ? Color.black : .white)
+                    .background(index.isMultiple(of: 2) ? .white : Color(white: 0.18))
             }
         }
-        let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 356, height: 90),
+        let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 356, height: 120),
                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: view)
         window.isReleasedWhenClosed = false

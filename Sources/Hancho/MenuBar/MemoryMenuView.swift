@@ -46,7 +46,9 @@ struct MemoryMenuView: View {
         .font(.system(size: 13))
         .buttonStyle(.plain)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
-            menu.resize(to: height)
+            // NSWindow.setFrame lays out its content synchronously. Finish
+            // SwiftUI's current layout pass before fitting the window to it.
+            DispatchQueue.main.async { [menu] in menu.resize(to: height) }
         }
     }
 
@@ -224,10 +226,16 @@ private struct MemoryModelActions: View {
         HStack(spacing: 6) {
             Button("Open Hancho", action: menu.openHancho)
             Spacer()
-            if let workspace = menu.workspace, let model = workspace.status, model.phase == .loaded {
+            if let workspace = menu.workspace, workspace.reply != nil {
+                Button("Stop", action: workspace.stop).help("Stop generating the current reply")
+            } else if let workspace = menu.workspace, let model = workspace.status, model.phase == .loaded {
                 Button("Unload") { workspace.toggle(model.id) }
                     .disabled(!workspace.canToggle(model.id))
                     .help("Release the loaded model and its context")
+            } else if let workspace = menu.workspace, let model = workspace.status, model.phase == .starting {
+                Button("Cancel") { workspace.toggle(model.id) }
+                    .disabled(!workspace.canToggle(model.id))
+                    .help("Cancel the model load")
             } else if let workspace = menu.workspace, workspace.status == nil, let selected = workspace.selectedModel,
                       workspace.canToggle(selected.id) {
                 Button("Load") { workspace.toggle(selected.id) }

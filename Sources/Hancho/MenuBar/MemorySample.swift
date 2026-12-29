@@ -68,6 +68,11 @@ struct SystemMemorySample {
 }
 
 struct MemorySample {
+    struct Point {
+        let date: Date
+        let free: UInt64
+    }
+
     var date = Date()
     var system: SystemMemorySample
     var model: LocalModelStatus?
@@ -77,6 +82,7 @@ struct MemorySample {
     var seconds: TimeInterval?
     var falling = false
     var peaks: [MemoryMetric: Double] = [:]
+    var recent: [Point] = []
 
     var capacities: [MemoryMetric: (used: UInt64, total: UInt64)] {
         var result: [MemoryMetric: (UInt64, UInt64)] = [:]
@@ -99,7 +105,7 @@ struct MemorySample {
 /// interval for swap traffic or turn one VM sample into a trend.
 struct MemoryHistory {
     private var previous: MemorySample?
-    private var points: [(date: Date, fraction: Double)] = []
+    private var points: [MemorySample.Point] = []
     private var falling = false
     private var peaks: [MemoryMetric: Double] = [:]
 
@@ -128,20 +134,20 @@ struct MemoryHistory {
 
         points.removeAll { sample.date.timeIntervalSince($0.date) > 60 }
         if let free = sample.system.freeAndCached, sample.system.total > 0 {
-            let fraction = Double(free) / Double(sample.system.total)
             if let first = points.first, sample.date.timeIntervalSince(first.date) >= 15 {
-                let loss = first.fraction - fraction
+                let loss = (Double(first.free) - Double(free)) / Double(sample.system.total)
                 if loss >= 0.10 { falling = true }
                 if loss <= 0.05 { falling = false }
             } else { falling = false }
             if points.last.map({ sample.date.timeIntervalSince($0.date) >= 1 }) ?? true {
-                points.append((sample.date, fraction))
+                points.append(MemorySample.Point(date: sample.date, free: free))
             }
         } else {
             points.removeAll()
             falling = false
         }
         sample.falling = falling
+        sample.recent = points
         if elapsed.map({ $0 >= 0.9 || $0 < 0 }) ?? true { previous = sample }
     }
 }

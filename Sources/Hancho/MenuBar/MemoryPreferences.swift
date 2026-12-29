@@ -14,7 +14,7 @@ enum MemorySource: String, CaseIterable, Codable {
         case .system: "memorychip"
         case .model: "cpu"
         case .context: "square.stack.3d.up"
-        case .metal: "pciecard"
+        case .metal: "display"
         case .swap: "arrow.left.arrow.right"
         case .attempt: "clock.arrow.circlepath"
         }
@@ -66,6 +66,13 @@ enum MemoryMetric: String, CaseIterable, Codable {
     var source: MemorySource {
         MemorySource.allCases.first { $0.metrics.contains(self) }!
     }
+
+    var inDetails: Bool {
+        switch self {
+        case .wired, .compressed, .unused, .host: true
+        default: false
+        }
+    }
 }
 
 enum MemoryAlert: String, CaseIterable, Codable {
@@ -102,6 +109,7 @@ struct MemoryOptions: Equatable, Codable {
     enum Clock: String, CaseIterable, Codable { case auto = "Auto", twelve = "12-hour", twentyFour = "24-hour" }
     enum Amount: String, CaseIterable, Codable { case left = "Left", used = "Used" }
     enum Time: String, CaseIterable, Codable { case relative = "Relative", exact = "Exact" }
+    enum StripStyle: String, CaseIterable, Codable { case pairs = "Pairs", labels = "Labels" }
 
     var enabled = true
     var initialTab = Tab.priority
@@ -112,6 +120,7 @@ struct MemoryOptions: Equatable, Codable {
     var time = Time.relative
     var peakMarks = false
     var maxSources = 3
+    var stripStyle = StripStyle.pairs
     var priorityOnly = false
     var showName = false
     var combineModel = false
@@ -153,9 +162,18 @@ struct MemoryLayoutChoice: Equatable, Codable {
         metrics.filter { source.metrics.contains($0) }
     }
 
-    mutating func move(_ source: MemorySource, to destination: MemorySource) {
-        guard let from = sources.firstIndex(of: source), let to = sources.firstIndex(of: destination) else { return }
-        sources.insert(sources.remove(at: from), at: to)
+    mutating func move(_ source: MemorySource, to destination: MemorySource, grouping options: MemoryOptions = .init()) {
+        let from = options.group(source)
+        let to = options.group(destination)
+        guard from != to else { return }
+        let group = sources.filter { options.group($0) == from }
+        let others = sources.filter { options.group($0) != from }
+        guard let first = sources.firstIndex(where: { options.group($0) == from }),
+              let target = sources.firstIndex(where: { options.group($0) == to }),
+              let start = others.firstIndex(where: { options.group($0) == to }),
+              let end = others.lastIndex(where: { options.group($0) == to }) else { return }
+        sources = others
+        sources.insert(contentsOf: group, at: first < target ? end + 1 : start)
     }
 
     mutating func move(_ metric: MemoryMetric, to destination: MemoryMetric) {

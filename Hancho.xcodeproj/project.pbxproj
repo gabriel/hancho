@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		0C617D922BC31CEF2DF92561 /* ChatWindowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A89C3AD775209FB40C06CE77 /* ChatWindowTests.swift */; };
 		0D814C99EFAEBFC775FAE936 /* MemoryAlerts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CF87D370CA50A6C5A2228BD /* MemoryAlerts.swift */; };
+		0D8F961294CA5E8CCD7E1BA6 /* MemoryCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48D839A4CD3B0C97E77E6FF0 /* MemoryCommand.swift */; };
 		1C33DDE4B4ED587FDA1BF775 /* MemorySettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C306982766CEA5B1CED3E53 /* MemorySettingsView.swift */; };
 		1D0783D399E0B79AE9707485 /* Accelerate.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 03BC5CD6F3090612BC9E9EFF /* Accelerate.framework */; };
 		1D8630E8F495C69E5F917870 /* ModelPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 327EAA519A0AB37AFCC8E620 /* ModelPicker.swift */; };
@@ -32,6 +33,7 @@
 		8223196F003A1A029FC576EB /* FritzChatUI in Frameworks */ = {isa = PBXBuildFile; productRef = 87F75CC0623E8138B2BCCD24 /* FritzChatUI */; };
 		8DCD8C2E137143CAFACF7B06 /* UpdatePreferencesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BDD4F2DC025D51CBDED89D1 /* UpdatePreferencesTests.swift */; };
 		9E344B8EEB9BA7E7A6B9A094 /* FritzUpdateUI in Frameworks */ = {isa = PBXBuildFile; productRef = A7C380C3F4DCC3749D8E752F /* FritzUpdateUI */; };
+		A505B829A140BAA4432A25E0 /* MemoryTrend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08840D38F58CFB24B23FD6E5 /* MemoryTrend.swift */; };
 		A92E796EB4EE214595802FB7 /* MemoryReadings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B741B989A30F2152E224CFA /* MemoryReadings.swift */; };
 		B27AF871751DB76BC4A9D826 /* WorkspaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B29D10EA0D07E3215A4C3C2 /* WorkspaceTests.swift */; };
 		B78591193D45251BBC793D0E /* MemoryStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B636DBB5DD2DF2151B51A1E /* MemoryStrip.swift */; };
@@ -63,6 +65,7 @@
 
 /* Begin PBXFileReference section */
 		03BC5CD6F3090612BC9E9EFF /* Accelerate.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Accelerate.framework; path = System/Library/Frameworks/Accelerate.framework; sourceTree = SDKROOT; };
+		08840D38F58CFB24B23FD6E5 /* MemoryTrend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryTrend.swift; sourceTree = "<group>"; };
 		08C54BC6476260E32AF360A3 /* NativeRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeRuntime.swift; sourceTree = "<group>"; };
 		0A828346C2E444C1BED3F9B9 /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
 		0BC4615BC7990C8130704A59 /* ProjectEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectEditor.swift; sourceTree = "<group>"; };
@@ -79,6 +82,7 @@
 		3B57FB572A48BB750D55928B /* Hancho.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = Hancho.icns; sourceTree = "<group>"; };
 		3BDD4F2DC025D51CBDED89D1 /* UpdatePreferencesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdatePreferencesTests.swift; sourceTree = "<group>"; };
 		43BFBADF9E1ED6FF043C182B /* TinyModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TinyModel.swift; sourceTree = "<group>"; };
+		48D839A4CD3B0C97E77E6FF0 /* MemoryCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryCommand.swift; sourceTree = "<group>"; };
 		4B29D10EA0D07E3215A4C3C2 /* WorkspaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceTests.swift; sourceTree = "<group>"; };
 		4B741B989A30F2152E224CFA /* MemoryReadings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryReadings.swift; sourceTree = "<group>"; };
 		4C306982766CEA5B1CED3E53 /* MemorySettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemorySettingsView.swift; sourceTree = "<group>"; };
@@ -147,6 +151,7 @@
 			children = (
 				0CF87D370CA50A6C5A2228BD /* MemoryAlerts.swift */,
 				D0D9EA1D1800AD5061E3823B /* MemoryCards.swift */,
+				48D839A4CD3B0C97E77E6FF0 /* MemoryCommand.swift */,
 				9B731570FD91775999E22582 /* MemoryMenuController.swift */,
 				9C381FE69C4112CD2D35CCE8 /* MemoryMenuView.swift */,
 				EF7501EF1CF6CE7EDA5767C4 /* MemoryPreferences.swift */,
@@ -155,6 +160,7 @@
 				4C306982766CEA5B1CED3E53 /* MemorySettingsView.swift */,
 				153F520E0D6268DEE2BDF70D /* MemoryShortcut.swift */,
 				2B636DBB5DD2DF2151B51A1E /* MemoryStrip.swift */,
+				08840D38F58CFB24B23FD6E5 /* MemoryTrend.swift */,
 			);
 			path = MenuBar;
 			sourceTree = "<group>";
@@ -368,6 +374,7 @@
 				58352FB10794D911C9CB37F0 /* LocalModels.swift in Sources */,
 				0D814C99EFAEBFC775FAE936 /* MemoryAlerts.swift in Sources */,
 				691C9FFF226921962E541D1D /* MemoryCards.swift in Sources */,
+				0D8F961294CA5E8CCD7E1BA6 /* MemoryCommand.swift in Sources */,
 				6133C02A7D475D942B6B96BB /* MemoryMenuController.swift in Sources */,
 				749CF8A629F8C27F54D77999 /* MemoryMenuView.swift in Sources */,
 				581C28FC43F776F46973B706 /* MemoryPreferences.swift in Sources */,
@@ -376,6 +383,7 @@
 				1C33DDE4B4ED587FDA1BF775 /* MemorySettingsView.swift in Sources */,
 				299E71314760091D3A15376C /* MemoryShortcut.swift in Sources */,
 				B78591193D45251BBC793D0E /* MemoryStrip.swift in Sources */,
+				A505B829A140BAA4432A25E0 /* MemoryTrend.swift in Sources */,
 				C8E2BA920E868F6A41FB34E3 /* ModelEvent.swift in Sources */,
 				1D8630E8F495C69E5F917870 /* ModelPicker.swift in Sources */,
 				D98C368AA756AC2ADA22E9AA /* NativeRuntime.swift in Sources */,
