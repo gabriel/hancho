@@ -1,4 +1,5 @@
 import AppKit
+import FritzChatUI
 import SwiftUI
 
 private extension MemoryReading {
@@ -113,9 +114,7 @@ struct MemoryStripView: View {
             }
             ForEach(strip.groups.indices, id: \.self) { index in
                 let group = strip.groups[index]
-                HStack(spacing: 4) {
-                    Image(systemName: group.symbol)
-                        .font(.system(size: 13, weight: .medium))
+                MemoryUsageGroup(symbol: group.symbol) {
                     if let name = group.name { Text(name) }
                     ForEach(group.columns.indices, id: \.self) { i in
                         let column = group.columns[i]

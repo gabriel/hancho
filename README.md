@@ -48,13 +48,14 @@ Select a file to see the score source and download controls. Qwen4 35B A3B build
 [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/models/qwen4-35b-a3b)
 at Xhigh. A dash means the shared catalog has no score for that model.
 
-Click [**Est. tokens/s**](docs/local-model-discovery.md#estimated-speed)
-to compare models by estimated output speed on this Mac. The fastest appear
-first. Click again for the slowest. **Model Status** also shows the measured
-speed of your last reply.
+Click [**Est. t/s**](docs/local-model-discovery.md#estimated-speed)
+to compare models by estimated output speed on this Mac. Hover over a
+value for the full range. The fastest appear first. Click again for the slowest.
+**Model Status** also shows the measured speed of your last reply.
 
 **Popularity** shows all-time Hugging Face downloads across each source
-repository once per model. Click it for the most downloads first. **Download** sorts by file
+repository once per model. Hover over a count such as **3.7M** for the
+exact total. Click the heading for the most downloads first. **Download** sorts by file
 size. You can also sort by total or active parameters, quantization or
 variant. Click a column again to reverse the order. For numeric version
 ordering, choose **Version** in the sort menu.
@@ -63,7 +64,8 @@ Choose **Families** to browse by family and major version. For example,
 expand **Qwen → 4.x** to see the Qwen4 builds. Collapse a version or the
 whole family. Click the filter icon beside a family to compare its versions.
 **All Families** restores the previous view. Shuffle reveals another matching file
-in an open family or version. **Runnable** filters by the memory budget at the reference context.
+in an open family or version. **Runnable** includes builds estimated to fit the
+current memory budget with a shorter chat window or 8-bit cache.
 Choose **For This Mac** for up to three compatible picks from different
 families that passed three chat checks.
 
@@ -112,34 +114,22 @@ Mac’s installed RAM. It accounts for other apps and Metal and uses at most
 alone would exhaust the Mac’s maximum model budget. The current estimate
 takes precedence over a past test.
 
-The **Model Status** percentage in the toolbar counts free and cached memory.
-Open it to see how much more macOS could reclaim by compressing app data
-or moving it to disk. For example, 4.16 GiB free or cached on a 32 GiB Mac
-shows as 13%. Including 3.50 GiB of pageable app memory gives 24%.
-If the selected model would otherwise fail to load, Hancho can use some
-of that pageable memory to fit the minimum window.
-This can slow other apps while macOS reclaims space. When pressure is normal
-and enough pages are free or cached, this retry can use up to 85% of Metal’s
-recommended working set for estimated GPU buffers. At warning pressure the
-ordinary Metal reserve applies and chat can continue.
+The memory chip in the chat toolbar shows the percentage of RAM that’s
+free or cached. Hover for model status or click to open **Model Status**.
+**Overview** shows free RAM and caches macOS can reuse. **Details**
+shows Hancho’s GPU memory, an estimate of app memory macOS can compress
+or move to disk, and how much disk space is in use for swap. These
+readings are available even with no model loaded.
 
-Open **Model Status** to compare current pressure with the peak during the
-last load or send. If a fit failed, its model, requested context, microbatch,
-cache precision, estimates, budgets and shortfalls remain visible after you
-dismiss the error. Unified memory and Metal shortfalls can overlap. The
-next attempt replaces that record. Hancho keeps it only for the current
-app session.
+For a loaded model, **Details** breaks its memory down into weights,
+conversation cache and working space. Select the model for batch sizes,
+cache precision, time to first visible text and output tokens per second.
+For swap activity, GPU limits and prompt reuse, open **Details** in the
+[menu bar](#memory-in-the-menu-bar).
 
-For a loaded model, the popover shows the actual buffers, batch and
-microbatch, KV precision and usable context. **Minimum / target** shows
-the bounds for this load. **RAM / Metal for context** shows the budgets
-for cache, state and compute after loading weights on a retry.
-Disk-backed weights appear separately. After a reply, compare input
-and output, remaining space and
-prompt reuse. **Extra usable space** is the part of a rounded allocation
-available to later turns. It is already included in the window.
-Select the model for time to first visible text and output tokens per second.
-Both timings include prompt processing and reasoning and exclude loading.
+If a load fails, the summary keeps the model name and any measured shortfall
+until the next attempt or app exit. A warning or critical peak stays visible
+even if pressure has since returned to normal.
 
 Hancho aims for 32,768 tokens in a new chat. A foreground retry starts
 with a minimum of 4,096 tokens, capped at the model limit. After loading
@@ -156,8 +146,8 @@ when a model is loaded.
 Between replies, Hancho can shrink the window when memory runs low and
 grow it again when there’s room. It keeps the weights loaded. Shrinking
 clears the prompt cache, so the next reply processes the saved chat again.
-**Idle resize** in Model Status shows the old and new window sizes and
-the change in buffer space. [How idle resizing works](docs/unified-memory.md#when-the-window-changes-between-replies)
+**Details** reports whether the window grew or shrank.
+[How idle resizing works](docs/unified-memory.md#when-the-window-changes-between-replies)
 explains when Hancho waits and how much space it leaves for macOS.
 
 If the minimum window exceeds the budget, Hancho reports the limiting resource
@@ -334,7 +324,7 @@ A sibling checkout is unnecessary.
 | `swift-settings-ui` | Native macOS Settings sidebar, forms and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/1c846357d50029457354920cd459cc8ab6bc0189/Sources).
+Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/52714d7b963be12ff4610a3ce3fb4063c5095a07/Sources).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 

@@ -71,7 +71,7 @@ struct ChatWindow: View {
                     guard status.memory == nil else { return nil }
                     return workspace.models.first { $0.id == status.id }?.residentWeightBytes
                 },
-                attempt: workspace.memoryAttempt, inProcess: true,
+                attempt: workspace.memoryAttempt, inProcess: true, compactLabel: true,
                 selectModel: { selectedStatus = $0 }
             )
         }

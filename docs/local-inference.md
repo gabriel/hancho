@@ -39,7 +39,8 @@ history, different thinking settings and new chats can require a fresh prefill.
 Cold starts that read most of the weights from storage took about 20–24
 seconds. Reopening with the file in the macOS cache took about 1.4 seconds.
 Subsequent messages keep the model loaded. See **Model Status** for memory
-and token reuse, then select the model for timings and the active cache mode.
+and **Details** in the menu bar for prompt reuse. Select the model in
+**Model Status** for timings and the active cache mode.
 
 In a separate ten-turn chat in the desktop app, the last reply reused
 1,472 of 1,533 input tokens, began in 0.42 seconds and averaged 25.8
@@ -148,8 +149,8 @@ counter did not increase. Existing swap was already in use.
 - If no candidate fits, try the minimum window with a physical batch of
   128 and 8-bit cache first. At normal or warning pressure, the retry may
   count up to a quarter of installed RAM in additional pageable memory.
-  Total availability stays within the free, active and inactive pages shown
-  by Model Status. Keep the 2 GiB host reserve. At normal pressure only,
+  Total availability stays within the sum of free, active and inactive pages.
+  Keep the 2 GiB host reserve. At normal pressure only,
   if free and reclaimable pages cover the estimated device buffers, the
   retry can reduce the Metal reserve to 15% or 2 GiB, whichever is greater.
   See [unified memory measurements](unified-memory.md) for the limits,
