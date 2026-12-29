@@ -1,0 +1,320 @@
+import XCTest
+@testable import Hancho
+
+@MainActor final class LocalAPITests: XCTestCase {
+    private func open(api: LocalAPI = LocalAPI(port: 0),
+                      pressure: @escaping () -> DispatchSource.MemoryPressureEvent? = { .normal }) throws -> Workspace {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let workspace = try Workspace(database: root.appending(path: "test.sqlite"),
+                                      modelStorage: .init(override: root),
+                                      runtime: NativeRuntime(api: api), readPressure: pressure)
+        addTeardownBlock {
+            await workspace.shutdown()
+            try FileManager.default.removeItem(at: root)
+        }
+        return workspace
+    }
+
+    private func wait(_ check: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while !check() {
+            guard ContinuousClock.now < deadline else { throw ChatFailure("Timed out waiting for Local API.") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    private func select(_ workspace: Workspace, name: String = "private-name.gguf") async throws -> URL {
+        let url = workspace.modelsDirectory.appending(path: name)
+        try TinyModel.write(to: url)
+        workspace.openFile(url, for: workspace.modelTarget)
+        try await wait { !workspace.busy }
+        XCTAssertEqual(workspace.history.chat.model, url.path)
+        return url
+    }
+
+    private func request(_ api: LocalAPI, _ path: String, _ key: String, body: [String: Any]? = nil,
+                         status: Int = 200) async throws -> String {
+        var request = URLRequest(url: try XCTUnwrap(URL(string: api.host + path)))
+        request.timeoutInterval = 20
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        if let body {
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let text = String(decoding: data, as: UTF8.self)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, status, text)
+        XCTAssertFalse(text.contains("private-name"))
+        XCTAssertFalse(text.contains(key))
+        return text
+    }
+
+    func testRealSessionSharesOneLoadAcrossChatAndBothAPIsWithoutSharingHistory() async throws {
+        let workspace = try open()
+        let api = workspace.api
+        XCTAssertFalse(api.running)
+        let openai = try await api.createKey(label: "OpenAI client")
+        let ollama = try await api.createKey(label: "Ollama client")
+        await api.enable()
+        XCTAssertTrue(api.running)
+        let empty = try await request(api, "/v1/models", openai)
+        XCTAssertTrue(empty.contains(#""data":[]"#))
+        let url = try await select(workspace)
+        let chat = workspace.history.chat
+        workspace.editDraft("Hello", chat: chat.id)
+        workspace.send()
+        try await wait { !workspace.busy }
+        XCTAssertEqual(workspace.history.turns.map(\.response), ["OK"])
+        workspace.editDraft("Still editing", chat: chat.id)
+        let before = try workspace.db.history()
+        let id = try XCTUnwrap(api.modelID)
+        XCTAssertTrue(id.hasPrefix("gguf-"))
+        XCTAssertEqual(api.generation, 1)
+
+        // The file is deliberately unavailable from here on. A hidden second
+        // load or refit cannot satisfy either client.
+        let moved = url.appendingPathExtension("away")
+        try FileManager.default.moveItem(at: url, to: moved)
+        for path in ["/v1/models", "/v1/models/\(id)", "/api/tags", "/api/ps"] {
+            let info = try await request(api, path, openai)
+            XCTAssertTrue(info.contains(id))
+        }
+        let show = try await request(api, "/api/show", ollama, body: ["model": id])
+        XCTAssertTrue(show.contains(#""llama.context_length":1024"#))
+        let messages = [["role": "user", "content": "Hello"]]
+        let buffered = try await request(api, "/v1/chat/completions", openai, body: [
+            "model": id, "messages": messages, "max_completion_tokens": 10
+        ])
+        XCTAssertTrue(buffered.contains(#""content":"OK""#))
+        XCTAssertTrue(buffered.contains(#""completion_tokens":1"#))
+        try await wait { !workspace.busy }
+        XCTAssertEqual(workspace.status?.lastUsage?.cachedInputTokens, 0)
+        XCTAssertNotNil(workspace.lastTiming?.firstText)
+        XCTAssertEqual(workspace.memoryAttempt?.operation, "Local API")
+        let streamed = try await request(api, "/v1/chat/completions", openai, body: [
+            "model": id, "messages": [["role": "user", "content": [["type": "text", "text": "Hello"]]]],
+            "stream": true, "stream_options": ["include_usage": true], "max_tokens": 1
+        ])
+        XCTAssertTrue(streamed.contains(#""role":"assistant""#))
+        XCTAssertTrue(streamed.contains(#""content":"OK""#))
+        XCTAssertTrue(streamed.contains(#""finish_reason":"length""#))
+        XCTAssertTrue(streamed.contains(#""choices":[]"#))
+        XCTAssertTrue(streamed.hasSuffix("data: [DONE]\n\n"))
+
+        let ndjson = try await request(api, "/api/chat", ollama, body: [
+            "model": id, "messages": messages, "tools": []
+        ])
+        XCTAssertTrue(ndjson.contains(#""content":"OK""#))
+        XCTAssertTrue(ndjson.contains(#""done":true"#))
+        XCTAssertTrue(ndjson.contains(#""eval_count":1"#))
+        let generated = try await request(api, "/api/generate", ollama, body: [
+            "model": id, "prompt": "Hello", "system": "Be concise.", "options": ["num_predict": 10], "stream": false
+        ])
+        XCTAssertTrue(generated.contains(#""response":"Again""#))
+        let overflow = try await request(api, "/v1/chat/completions", openai, body: [
+            "model": id, "messages": messages, "stream": true, "max_tokens": 1024
+        ], status: 400)
+        XCTAssertTrue(overflow.contains("context_length_exceeded") && overflow.contains("1024"))
+        XCTAssertFalse(overflow.contains("data: "))
+        try await wait { !workspace.busy }
+        XCTAssertEqual(api.generation, 1)
+        XCTAssertEqual(workspace.status?.memory?.contextTokens, 1024)
+        let after = try workspace.db.history()
+        XCTAssertEqual(after.chat, before.chat)
+        XCTAssertEqual(after.turns, before.turns)
+        XCTAssertEqual(after.draft, before.draft)
+        XCTAssertTrue(after.archived.isEmpty)
+
+        try FileManager.default.moveItem(at: moved, to: url)
+        workspace.send()
+        try await wait { !workspace.busy }
+        XCTAssertEqual(workspace.history.turns.map(\.response), ["OK", "Again"])
+        XCTAssertEqual(workspace.status?.lastUsage?.cachedInputTokens, 0)
+        XCTAssertEqual(api.generation, 1)
+        workspace.toggle(url.path)
+        try await wait { !workspace.busy }
+        let none = try await request(api, "/api/tags", ollama)
+        XCTAssertTrue(none.contains(#""models":[]"#))
+        _ = try await request(api, "/api/generate", ollama, body: ["model": id, "prompt": "Hi"], status: 404)
+        XCTAssertNil(workspace.status)
+    }
+
+    func testKeysPortConflictAndPersistentIdentity() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = LocalAPIKeys()
+        let api = LocalAPI(defaults: defaults, keys: store, port: 0)
+        let workspace = try open(api: api)
+        await api.resume()
+        XCTAssertFalse(api.running)
+        let key = try await api.createKey(label: "First app")
+        let other = try await api.createKey(label: "Second app")
+        let keys = try await store.load()
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(keys), as: UTF8.self).contains(key))
+        await api.enable()
+        _ = try await request(api, "/api/ps", "not-a-client", status: 401)
+        await api.revoke(keys[0])
+        _ = try await request(api, "/api/ps", key, status: 401)
+        _ = try await request(api, "/api/ps", other)
+        let url = try await select(workspace)
+        workspace.toggle(url.path)
+        try await wait { !workspace.busy }
+        let published = try XCTUnwrap(api.modelID)
+        let second = LocalAPI(defaults: defaults, keys: store, port: api.port)
+        await second.resume()
+        XCTAssertFalse(second.running)
+        XCTAssertNotNil(second.error)
+        await workspace.shutdown()
+        await second.enable()
+        XCTAssertTrue(second.running)
+        XCTAssertNil(second.error)
+        _ = try await request(second, "/api/ps", other)
+        _ = try await request(second, "/api/ps", key, status: 401)
+        let next = try open(api: second)
+        next.openFile(url, for: next.modelTarget)
+        try await wait { !next.busy }
+        next.toggle(url.path)
+        try await wait { !next.busy }
+        XCTAssertEqual(second.modelID, published)
+        second.stop()
+        XCTAssertFalse(second.running)
+        await second.resume()
+        XCTAssertFalse(second.running)
+        XCTAssertNotNil(next.status)
+    }
+
+    func testChatTakesTheNextTurnAndCriticalPressureReleasesTheSession() async throws {
+        let workspace = try open()
+        let api = workspace.api
+        let key = try await api.createKey(label: "Test client")
+        await api.enable()
+        let url = try await select(workspace)
+        workspace.toggle(url.path)
+        try await wait { !workspace.busy }
+        let id = try XCTUnwrap(api.modelID)
+        let chat = workspace.history.chat.id
+        workspace.editDraft("Local question", chat: chat)
+        // Hold admission until both requests are waiting. The real worker can
+        // otherwise complete the tiny model before the next main-actor tick.
+        api.signal.onChange = { [weak api] in api?.refreshQueue() }
+        func submit() -> Task<String, Error> {
+            Task { try await request(api, "/api/generate", key, body: ["model": id, "prompt": "Hi"]) }
+        }
+        let first = submit()
+        let second = submit()
+        try await wait { api.queued == 2 }
+        workspace.processAPIQueue()
+        XCTAssertEqual(api.active?.label, "Test client")
+        workspace.send()
+        XCTAssertTrue(workspace.waitingForAPI)
+        XCTAssertTrue(workspace.history.turns.isEmpty)
+        _ = try await first.value
+        _ = try await second.value
+        try await wait { !workspace.busy }
+        XCTAssertFalse(workspace.waitingForAPI)
+        XCTAssertEqual(workspace.history.turns.map(\.response), ["OK"])
+        XCTAssertEqual(workspace.memoryAttempt?.operation, "Local API")
+        XCTAssertEqual(api.generation, 1)
+        let interrupted = Task {
+            try await request(api, "/api/generate", key, body: ["model": id, "prompt": "Test"], status: 503)
+        }
+        try await wait { api.queued == 1 }
+        workspace.processAPIQueue()
+        workspace.memoryPressureChanged(.critical)
+        _ = try await interrupted.value
+        try await wait { !workspace.busy }
+        XCTAssertNil(workspace.status)
+        XCTAssertNil(api.modelID)
+        XCTAssertEqual(workspace.history.turns.count, 1)
+        XCTAssertEqual(workspace.memoryAttempt?.outcome, "Interrupted")
+    }
+
+    func testSwitchRequiresConfirmationAndRetiresOldWork() async throws {
+        let workspace = try open()
+        let api = workspace.api
+        let key = try await api.createKey(label: "Test client")
+        await api.enable()
+        let original = try await select(workspace)
+        workspace.toggle(original.path)
+        try await wait { !workspace.busy }
+        let id = try XCTUnwrap(api.modelID)
+        let next = try await select(workspace, name: "another-private-model.gguf")
+        workspace.editDraft("Switch?", chat: workspace.history.chat.id)
+        workspace.send()
+        XCTAssertNotNil(workspace.modelChange)
+        workspace.resolveChange(nil)
+        XCTAssertEqual(api.modelID, id)
+        XCTAssertEqual(workspace.history.draft, "Switch?")
+        workspace.toggle(next.path)
+        let change = try XCTUnwrap(workspace.modelChange)
+        let queued = Task {
+            try await request(api, "/api/generate", key, body: ["model": id, "prompt": "Private"], status: 503)
+        }
+        try await wait { api.queued == 1 }
+        workspace.resolveChange(change)
+        _ = try await queued.value
+        try await wait { !workspace.busy }
+        XCTAssertNotEqual(api.modelID, id)
+        XCTAssertEqual(api.generation, 2)
+        XCTAssertTrue(workspace.history.turns.isEmpty)
+        XCTAssertNil(workspace.status?.lastUsage)
+        _ = try await request(api, "/api/generate", key, body: ["model": id, "prompt": "Private"], status: 404)
+    }
+
+    func testStopIsBoundToOneTicketAndPressureIsCheckedBeforeDispatch() async throws {
+        var pressure: DispatchSource.MemoryPressureEvent? = .normal
+        let workspace = try open(pressure: { pressure })
+        let api = workspace.api
+        let key = try await api.createKey(label: "Local client")
+        let url = try await select(workspace)
+        workspace.toggle(url.path)
+        try await wait { !workspace.busy }
+        let id = try XCTUnwrap(api.modelID)
+        await api.enable()
+        api.signal.onChange = { [weak api] in api?.refreshQueue() }
+        func submit(status: Int) -> Task<String, Error> {
+            Task {
+                try await request(api, "/api/generate", key,
+                                  body: ["model": id, "prompt": "Hello", "stream": false], status: status)
+            }
+        }
+
+        let stopped = submit(status: 503)
+        try await wait { api.queued == 1 }
+        workspace.processAPIQueue()
+        let ticket = try XCTUnwrap(api.activeTicket)
+        workspace.stopAPIRequest(ticket)
+        _ = try await stopped.value
+        try await wait { !workspace.busy }
+        XCTAssertEqual(workspace.memoryAttempt?.outcome, "Stopped")
+        XCTAssertNil(workspace.status?.lastUsage)
+
+        let next = submit(status: 200)
+        try await wait { api.queued == 1 }
+        workspace.processAPIQueue()
+        XCTAssertNotEqual(api.activeTicket, ticket)
+        workspace.stopAPIRequest(ticket)
+        workspace.editDraft("Don’t send yet", chat: workspace.history.chat.id)
+        workspace.send()
+        workspace.stop()
+        let result = try await next.value
+        try await wait { !workspace.busy }
+        XCTAssertTrue(result.contains(#""response":"OK""#))
+        XCTAssertEqual(api.generation, 1)
+        XCTAssertEqual(workspace.history.draft, "Don’t send yet")
+        XCTAssertTrue(workspace.history.turns.isEmpty)
+
+        let blocked = submit(status: 503)
+        try await wait { api.queued == 1 }
+        pressure = nil
+        workspace.processAPIQueue()
+        _ = try await blocked.value
+        try await wait { !workspace.busy }
+        XCTAssertNil(workspace.status)
+        XCTAssertNil(api.modelID)
+        XCTAssertEqual(workspace.memoryAttempt?.outcome, "Pressure unavailable")
+    }
+}

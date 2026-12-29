@@ -28,7 +28,7 @@ enum UpdatePreferences {
 }
 
 struct HanchoSettings: View {
-    private enum Pane { case models, archivedChats, updates }
+    private enum Pane { case models, localAPI, archivedChats, updates }
     @State private var selection: Pane? = .models
     @ObservedObject var updater: AppUpdater
     let workspace: Workspace?
@@ -45,13 +45,16 @@ struct HanchoSettings: View {
         SettingsSplitView(selection: $selection, sidebarWidth: (174, 192, 240)) {
             if workspace != nil {
                 SettingsSidebarRow("Models", systemImage: "cpu", color: .blue, value: Pane.models)
+                SettingsSidebarRow("Local API", systemImage: "network", color: .indigo, value: Pane.localAPI)
                 SettingsSidebarRow("Archived Chats", systemImage: "archivebox.fill", color: .orange, value: Pane.archivedChats)
             }
             SettingsSidebarRow("Updates", systemImage: "arrow.down.circle.fill", color: .green, value: Pane.updates)
         } detail: {
             Group {
                 if let workspace, selection != .updates {
-                    if selection == .archivedChats {
+                    if selection == .localAPI {
+                        LocalAPISettings(workspace: workspace)
+                    } else if selection == .archivedChats {
                         ArchivedChatsSettings(workspace: workspace)
                     } else {
                         models(workspace)

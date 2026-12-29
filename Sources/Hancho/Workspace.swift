@@ -15,6 +15,9 @@ final class Workspace {
 
     let db: ChatDatabase
     let runtime: NativeRuntime
+    var api: LocalAPI { runtime.api }
+    private(set) var waitingForAPI = false
+    var modelChange: ModelChange?
     private(set) var catalog: NativeRuntime.Catalog
     private(set) var checkingCatalog = false
     private(set) var modelStorage: ModelStorage
@@ -75,6 +78,7 @@ final class Workspace {
         contextFits = try db.contextFits()
         recentIDs = try db.recentModels()
         refreshModels()
+        api.signal.onChange = { [weak self] in self?.processAPIQueue() }
     }
 
     var busy: Bool { task != nil || lookupTask != nil || shuttingDown }
@@ -90,9 +94,11 @@ final class Workspace {
     }
 
     var canSend: Bool {
-        !busy && history.chat.model != nil && !history.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let canQueue = api.active != nil && status?.phase == .running && status?.id == history.chat.model
+        return !waitingForAPI && !shuttingDown && (!busy || canQueue) && history.chat.model != nil
+            && !history.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
-    var canReplaceChat: Bool { reply == nil && !shuttingDown }
+    var canReplaceChat: Bool { reply == nil && !waitingForAPI && !shuttingDown }
 
     @discardableResult
     func refreshCatalog(manual: Bool = false) async -> String? {
@@ -158,6 +164,7 @@ final class Workspace {
 
     func editDraft(_ draft: String, chat: Int64) {
         guard history.chat.id == chat, draft != history.draft else { return }
+        waitingForAPI = false
         do {
             try db.saveDraft(draft, chat: chat)
             history.draft = draft
@@ -167,7 +174,7 @@ final class Workspace {
     }
 
     func selectModel(_ model: String) {
-        guard reply == nil else { return }
+        guard canReplaceChat else { return }
         let chat = history.chat
         if model.hasPrefix("/") {
             guard URL(filePath: model).pathExtension.lowercased() == "gguf" else { return }
@@ -187,13 +194,19 @@ final class Workspace {
     }
 
     func setEffort(_ value: ChatReasoningEffort) {
-        guard reply == nil, selectedModel?.guidance.efforts.contains(value) == true else { return }
+        guard canReplaceChat, selectedModel?.guidance.efforts.contains(value) == true else { return }
         change { try db.saveEffort(value, chat: history.chat.id) }
     }
 
-    func send() {
+    func send(replacing generation: UInt64? = nil) {
         let chat = history.chat
         guard canSend, let model = chat.model else { return }
+        guard approveChange(to: model, replacing: generation, send: true) else { return }
+        if api.active != nil {
+            // Reserve the next turn for the UI. Leave the draft untouched until admission.
+            waitingForAPI = true
+            return
+        }
         if let reason = beginInference(model, operation: "Send") {
             currentError = reason
             return
@@ -267,7 +280,10 @@ final class Workspace {
         currentError = nil
     }
 
-    func stop() { task?.cancel() }
+    func stop() {
+        if waitingForAPI { waitingForAPI = false }
+        else if api.active == nil { task?.cancel() }
+    }
 
     // Keep the latest attempt separate from the live model. A rejected fit
     // has no resident model and the chat banner may already be dismissed.
@@ -291,7 +307,7 @@ final class Workspace {
             memoryAttempt?.failure = failure
             memoryAttempt?.outcome = failure?.reason == .pressure ? "Pressure blocked load" : "Failed"
         } else {
-            memoryAttempt?.outcome = reply == nil ? "Loaded" : "Completed"
+            memoryAttempt?.outcome = reply == nil && api.active == nil ? "Loaded" : "Completed"
         }
     }
 
@@ -315,6 +331,7 @@ final class Workspace {
     }
 
     private func releaseForMemoryPressure() {
+        waitingForAPI = false
         guard !shuttingDown, status?.phase != .stopping else { return }
         let starting = task != nil && transferID == nil
         guard status != nil || starting else { return }
@@ -324,6 +341,7 @@ final class Workspace {
         interruptedForMemory = true
         unloadWhenIdle = true
         status?.phase = .stopping
+        api.interrupt()
         task?.cancel()
         lookupTask?.cancel()
     }
@@ -336,13 +354,20 @@ final class Workspace {
             if Task.isCancelled { unloadWhenIdle = true } else { status = nil }
         }
         if unloadWhenIdle && !shuttingDown {
+            waitingForAPI = false
             unloadWhenIdle = false
             unload()
+        } else if waitingForAPI {
+            waitingForAPI = false
+            send()
         }
+        processAPIQueue()
     }
 
     func shutdown() async {
         shuttingDown = true
+        waitingForAPI = false
+        api.stop(shutdown: true)
         memoryMonitor?.cancel()
         lookupTask?.cancel()
         task?.cancel()
