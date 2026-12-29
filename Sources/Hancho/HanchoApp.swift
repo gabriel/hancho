@@ -7,12 +7,14 @@ import SwiftUI
 struct HanchoApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some Scene {
         Window("Hancho", id: "main") {
             switch delegate.workspace {
             case .success(let workspace):
                 ChatWindow(workspace: workspace)
+                    .onAppear(perform: connectMenu)
                     .task {
                         while !Task.isCancelled {
                             await workspace.refreshCatalog()
@@ -25,6 +27,7 @@ struct HanchoApp: App {
                                        description: Text(error.localizedDescription))
                     .frame(minWidth: 440, minHeight: 320)
                     .fritzWindowBackground()
+                    .onAppear(perform: connectMenu)
             }
         }
         .defaultSize(width: 960, height: 760)
@@ -32,6 +35,9 @@ struct HanchoApp: App {
         .commands {
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesCommand(updater: delegate.updater)
+                if delegate.memoryMenu.preferences.options.enabled {
+                    Button("Toggle Memory Panel") { delegate.memoryMenu.toggle() }
+                }
             }
             if case .success(let workspace) = delegate.workspace {
                 CommandGroup(replacing: .newItem) {
@@ -46,7 +52,7 @@ struct HanchoApp: App {
                     Button("Show Chat") { openWindow(id: "main") }.keyboardShortcut("1")
                     Button("Stop Response", action: workspace.stop)
                         .keyboardShortcut(".")
-                        .disabled(workspace.reply == nil)
+                        .disabled(workspace.reply == nil && !workspace.waitingForAPI)
                     Divider()
                     Button("Rename Chat…") {
                         openWindow(id: "main")
@@ -70,7 +76,8 @@ struct HanchoApp: App {
             }
         }
         Settings {
-            HanchoSettings(updater: delegate.updater, workspace: try? delegate.workspace.get())
+            HanchoSettings(updater: delegate.updater, workspace: try? delegate.workspace.get(), menu: delegate.memoryMenu)
+                .onAppear(perform: connectMenu)
         }
         .defaultSize(width: 720, height: 500)
         .windowResizability(.contentMinSize)
@@ -85,11 +92,17 @@ struct HanchoApp: App {
             }
         }
     }
+
+    private func connectMenu() {
+        delegate.memoryMenu.openWindow = { [openWindow] id in openWindow(id: id) }
+        delegate.memoryMenu.openAppSettings = { [openSettings] in openSettings() }
+    }
 }
 
 @MainActor private final class AppDelegate: NSObject, NSApplicationDelegate {
     let updater = AppUpdater(updateChannel: UpdatePreferences.initialChannel())
     let workspace: Result<Workspace, Error>
+    lazy var memoryMenu = MemoryMenuController(workspace: try? workspace.get(), updater: updater)
     private var shuttingDown = false
     private var archiveCleanup: Task<Void, Never>?
 
@@ -103,14 +116,22 @@ struct HanchoApp: App {
                 ?? URL.applicationSupportDirectory.appending(path: "Hancho")
             let database = directory.appending(path: "\(dataID)-chat.sqlite")
             let catalog = directory.appending(path: "\(dataID)-model-catalog-v1.signed")
-            return try Workspace(database: database, modelStorage: storage, runtime: NativeRuntime(catalogURL: catalog))
+            let api = environment["HANCHO_DATA_DIR"] == nil
+                ? LocalAPI(defaults: .standard, keys: LocalAPIKeys(service: "\(dataID).local-api"))
+                : LocalAPI()
+            return try Workspace(database: database, modelStorage: storage, runtime: NativeRuntime(catalogURL: catalog, api: api))
         }
         super.init()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         FritzSheetTermination.install()
+        let environment = ProcessInfo.processInfo.environment
+        if environment["XCTestConfigurationFilePath"] == nil && environment["HANCHO_SNAPSHOTS"] == nil {
+            memoryMenu.start()
+        }
         guard case .success(let workspace) = workspace else { return }
+        Task { await workspace.api.resume() }
         archiveCleanup = Task {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(3600)) }
@@ -125,6 +146,7 @@ struct HanchoApp: App {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        memoryMenu.stop()
         guard case .success(let workspace) = workspace else { return .terminateNow }
         guard !shuttingDown else { return .terminateCancel }
         shuttingDown = true

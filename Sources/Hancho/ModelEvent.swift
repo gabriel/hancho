@@ -15,6 +15,9 @@ struct ModelEvent: Decodable, Sendable {
     var bytesPerSecond: UInt64?
     var status: String?
     var modelMemory: LocalModelMemory?
+    var modelID: String?
+    var generation: UInt64?
+    var toolCalling: Bool?
     var memoryFailure: LocalMemoryFailure?
     var usage: LocalModelUsage?
     var timing: LocalModelTiming?

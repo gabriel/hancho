@@ -35,8 +35,8 @@ if [[ -n "${HANCHO_BETA_LIBRARIES:-}" || "${1:-}" == --resolve || "${1:-}" == --
 fi
 case "$manager" in
   xcode) ;;
-  depot) export HANCHO_DERIVED_DATA="$HANCHO_DERIVED_DATA-depot" ;;
-  *) echo "HANCHO_SWIFT_PM must be xcode or depot" >&2; exit 1 ;;
+  swiftdepot) export HANCHO_DERIVED_DATA="$HANCHO_DERIVED_DATA-swiftdepot" ;;
+  *) echo "HANCHO_SWIFT_PM must be xcode or swiftdepot" >&2; exit 1 ;;
 esac
 
 xcode=(xcodebuild -project Hancho.xcodeproj -scheme Hancho -configuration "$config"
@@ -54,13 +54,13 @@ xcode+=(-onlyUsePackageVersionsFromResolvedFile HANCHO_BUILD_ACTIVE="$PWD"
         CARGO_TARGET_DIR="$CARGO_TARGET_DIR" HANCHO_BUNDLE_ID="$bundle_id" ONLY_ACTIVE_ARCH=YES)
 
 if [[ "${1:-}" == --setup ]]; then cargo fetch --locked; fi
-if [[ "$manager" == depot ]]; then
+if [[ "$manager" == swiftdepot ]]; then
   profile restore
-  HANCHO_SOURCE_PACKAGES="$(scripts/swift-depot.sh --scratch "$HANCHO_DERIVED_DATA/Packages" \
+  HANCHO_SOURCE_PACKAGES="$(scripts/swiftdepot.sh --scratch "$HANCHO_DERIVED_DATA/Packages" \
     xcode Hancho.xcodeproj --scheme Hancho)"
   xcode+=(-clonedSourcePackagesDirPath "$HANCHO_SOURCE_PACKAGES" -skipPackageUpdates
           COMPILATION_CACHE_ENABLE_CACHING=YES
-          COMPILATION_CACHE_CAS_PATH="$HANCHO_DEPOT_CACHE/CompilationCache.noindex")
+          COMPILATION_CACHE_CAS_PATH="$HANCHO_SWIFTDEPOT_CACHE/CompilationCache.noindex")
   if [[ "${1:-}" == --setup ]]; then exit 0; fi
 else
   HANCHO_SOURCE_PACKAGES="$HANCHO_DERIVED_DATA/SourcePackages"
@@ -103,10 +103,10 @@ case "${1:-}" in
     exit ;;
   ""|--open|--distribution)
     xcode+=(-quiet CODE_SIGNING_ALLOWED=NO build)
-    if [[ "$manager" == depot && "$config" == Debug && "${HANCHO_DEPOT_BUILD:-}" != xcode ]]; then
-      profile depot
-      product="$(python3 -B scripts/depot_build.py "${xcode[@]}")"
-      report+=(--depot-debug)
+    if [[ "$manager" == swiftdepot && "$config" == Debug && "${HANCHO_SWIFTDEPOT_BUILD:-}" != xcode ]]; then
+      profile swiftdepot
+      product="$(python3 -B scripts/swiftdepot_build.py "${xcode[@]}")"
+      report+=(--swiftdepot-debug)
     else
       profile xcode
       "${xcode[@]}"
@@ -177,7 +177,15 @@ fi
 
 profile libraries
 "${report[@]}" > "$stage/Hancho.app/Contents/Resources/Libraries.txt"
+# The optional terminal command reads Mach and Metal directly. It works
+# without running Hancho, installing Xcode or starting a background service.
+helper="$stage/Hancho.app/Contents/Helpers/hancho-memory"
+mkdir -p "$(dirname "$helper")"
+# Standalone swiftc defaults to the build Mac's OS version.
+minimum=$(plutil -extract LSMinimumSystemVersion raw "$info")
+xcrun swiftc -swift-version 6 -O -target "$(uname -m)-apple-macosx$minimum" scripts/memory.swift -o "$helper"
 profile sign
+codesign --force --identifier "$bundle_id.memory" "${options[@]}" "$helper"
 "$tool" sign-sparkle "$stage/Hancho.app" "${options[@]}"
 codesign --force "${options[@]}" "$stage/Hancho.app"
 profile verify

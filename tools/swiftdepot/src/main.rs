@@ -146,7 +146,7 @@ impl Args {
             receipt
                 .verify_workspace(graph, &destination)
                 .with_context(|| format!("move {} aside and retry", destination.display()))?;
-            eprintln!("swift-depot: verified existing workspace");
+            eprintln!("swiftdepot: verified existing workspace");
             Ok(destination.clone())
         };
         if existing && let Some(receipt) = &cached {
@@ -175,12 +175,12 @@ impl Args {
                 );
                 copy_tree(&receipt.artifact_store(&self.cache)?, &artifacts)?;
                 verify(&artifacts, &receipt.artifact_hash)?;
-                eprintln!("swift-depot: restored validated graph");
+                eprintln!("swiftdepot: restored validated graph");
                 receipt
             }
             previous => {
                 ensure!(!self.offline, "missing binary artifacts in offline mode");
-                eprintln!("swift-depot: validating graph with the native resolver");
+                eprintln!("swiftdepot: validating graph with the native resolver");
                 fs::create_dir(&artifacts)?;
                 graph.write_state(dir, dir, &[])?;
                 self.input.resolve(dir)?;
@@ -221,7 +221,7 @@ fn main() -> Result<()> {
     let packages = args.restore(&graph)?;
     graph.unchanged()?;
     eprintln!(
-        "swift-depot: {} pins in {:.3}s",
+        "swiftdepot: {} pins in {:.3}s",
         graph.pins.len(),
         start.elapsed().as_secs_f64()
     );

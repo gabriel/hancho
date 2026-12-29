@@ -30,6 +30,19 @@ test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = de
 checkout=$(printf '%s' "$PWD" | shasum -a 256 | cut -c 1-8)
 test "$(plutil -extract HanchoDataIdentifier raw "$app/Contents/Info.plist")" = "dev.fritz.Hancho.debug.$checkout"
 test "$(ls -1 "$app/Contents/MacOS")" = Hancho
+helper="$app/Contents/Helpers/hancho-memory"
+codesign --verify --strict "$helper"
+minimum=$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")
+test "$(xcrun vtool -show-build "$helper" | awk '$1 == "minos" { print $2 }')" = "$minimum"
+"$helper" --help
+if [[ "${MACOS_RELEASE_RUNNER:-}" == self-hosted ]]; then
+  "$helper" --json | python3 -c '
+import json, sys
+row = json.load(sys.stdin)
+assert 0 <= row["freeAndCached"] <= row["available"] <= row["total"]
+assert row["freeAndCached"] + row["pageable"] == row["available"]
+'
+fi
 test ! -d "$app/Contents/PlugIns"
 grep -q '^llama.cpp ' "$app/Contents/Resources/Libraries.txt"
 grep -q '^fritz ' "$app/Contents/Resources/Libraries.txt"

@@ -11,7 +11,7 @@ struct ConversationView: View {
     @State private var isChoosing = false
     @State private var setup: SetupRequest?
 
-    private var isResponding: Bool { workspace.reply != nil }
+    private var isResponding: Bool { workspace.reply != nil || workspace.waitingForAPI }
 
     var body: some View {
         if #available(macOS 26, *) {
@@ -25,6 +25,9 @@ struct ConversationView: View {
         ChatConversation(transcript: transcript, isResponding: isResponding) {
             ForEach(workspace.history.turns) { turn in
                 ExchangeView(turn: turn, reply: workspace.reply?.turn == turn.id ? workspace.reply : nil)
+            }
+            if workspace.waitingForAPI {
+                ChatActivityIndicator(label: "Waiting for the Local API request to finish")
             }
             if let error = workspace.currentError {
                 ChatErrorMessage(content: error, onDismiss: workspace.dismissError)

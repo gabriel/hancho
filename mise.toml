@@ -30,14 +30,14 @@ run = "scripts/with-build.sh scripts/build-app.sh --setup"
 description = "Build and sign dist/Hancho.app"
 run = "scripts/with-build.sh scripts/build-app.sh"
 
-[tasks.build-depot]
-description = "Build Hancho with the experimental Rust Swift package manager"
-env = { HANCHO_SWIFT_PM = "depot" }
+[tasks.build-swiftdepot]
+description = "Build and sign Hancho with SwiftDepot"
+env = { HANCHO_SWIFT_PM = "swiftdepot" }
 run = "scripts/with-build.sh scripts/build-app.sh"
 
-[tasks.benchmark-depot]
-description = "Compare locked package restores in fresh workspaces (add --build for unsigned builds)"
-run = "scripts/with-build.sh python3 -B scripts/benchmark-depot.py"
+[tasks.benchmark-swiftdepot]
+description = "Compare SwiftDepot and Xcode restores, unsigned builds (--build) or signed builds (--signed)"
+run = "scripts/with-build.sh python3 -B scripts/benchmark-swiftdepot.py"
 
 [tasks.dev-open]
 description = "Build and launch this checkout at the shared Hancho Debug path"

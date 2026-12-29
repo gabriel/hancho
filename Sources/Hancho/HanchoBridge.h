@@ -3,10 +3,23 @@
 #include <stdint.h>
 
 typedef struct HanchoSession HanchoSession;
+typedef struct HanchoAPI HanchoAPI;
+HanchoAPI * _Nonnull hancho_api_create(const uint8_t * _Nonnull namespaceBytes);
+void hancho_api_destroy(HanchoAPI * _Nonnull api);
+uint16_t hancho_api_start(HanchoAPI * _Nonnull api, uint16_t port, void * _Nonnull context,
+                          void (* _Nonnull wake)(void * _Nonnull));
+void hancho_api_stop(HanchoAPI * _Nonnull api);
+void hancho_api_authorize(HanchoAPI * _Nonnull api, uint64_t client, const uint8_t * _Nonnull digest);
+void hancho_api_revoke(HanchoAPI * _Nonnull api, uint64_t client);
+size_t hancho_api_depth(HanchoAPI * _Nonnull api);
+uint64_t hancho_api_reserve(HanchoAPI * _Nonnull api, uint64_t * _Nonnull client);
+void hancho_api_interrupt(HanchoAPI * _Nonnull api);
+void hancho_api_finish(HanchoAPI * _Nonnull api, uint64_t ticket);
+
 const char * _Nonnull hancho_catalog(void);
 uint64_t hancho_bundled_catalog_version(void);
 uint64_t hancho_apply_catalog(HanchoSession * _Nonnull session, const uint8_t * _Nullable input, size_t len);
-HanchoSession * _Nonnull hancho_create(void);
+HanchoSession * _Nonnull hancho_create(HanchoAPI * _Nonnull api);
 void hancho_destroy(HanchoSession * _Nonnull session);
 void hancho_request(
     HanchoSession * _Nonnull session,

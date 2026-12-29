@@ -12,8 +12,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import depot_build as depot
 import libraries
+import swiftdepot_build as swiftdepot
 
 
 def write(path, text="data"):
@@ -25,7 +25,7 @@ def write(path, text="data"):
 
 class DebugCacheTests(unittest.TestCase):
     def setUp(self):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="Depot checkout "))).resolve()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="SwiftDepot checkout "))).resolve()
         self.enterContext(chdir(root))
         self.enterContext(redirect_stderr(StringIO()))
         self.cache = root / "cache"
@@ -35,15 +35,15 @@ class DebugCacheTests(unittest.TestCase):
         for file in ("Hancho.xcodeproj/project.pbxproj", "Hancho.xcodeproj/xcshareddata/scheme",
                      libraries.RESOLVED, "Cargo.toml", "Cargo.lock", "mise.toml", "scripts/build-runtime.sh",
                      "scripts/build-app.sh", "project.yml", "Resources/Info.plist", "native/src/lib.rs",
-                     "llama/test.cpp", depot.BRIDGE, "cache/graphs/graph.json"):
+                     "llama/test.cpp", swiftdepot.BRIDGE, "cache/graphs/graph.json"):
             write(file)
-        self.enterContext(patch.dict(os.environ, HANCHO_DEPOT_CACHE=str(self.cache),
+        self.enterContext(patch.dict(os.environ, HANCHO_SWIFTDEPOT_CACHE=str(self.cache),
                                      HANCHO_DERIVED_DATA=str(self.derived), HANCHO_SOURCE_PACKAGES=str(self.packages),
                                      FRITZ_LLAMA_SOURCE=str(root / "llama")))
-        self.enterContext(patch("depot_build.supported", return_value=True))
-        self.enterContext(patch("depot_build.subprocess.check_output", return_value="/tools/sdk"))
+        self.enterContext(patch("swiftdepot_build.supported", return_value=True))
+        self.enterContext(patch("swiftdepot_build.subprocess.check_output", return_value="/tools/sdk"))
         self.commands = []
-        self.enterContext(patch("depot_build.run", self.run_tool))
+        self.enterContext(patch("swiftdepot_build.run", self.run_tool))
 
     def run_tool(self, args):
         command = Path(args[0]).name
@@ -53,7 +53,7 @@ class DebugCacheTests(unittest.TestCase):
         self.commands.append(command)
         if command == "xcodebuild":
             project = self.derived / "Build/Intermediates.noindex/Hancho.build/Debug/Hancho.build"
-            objects = project / "Objects-normal" / depot.platform.machine()
+            objects = project / "Objects-normal" / swiftdepot.platform.machine()
             products = self.derived / "Build/Products/Debug"
             write(objects / "Hancho.SwiftFileList", shlex.quote(str(self.source.absolute())))
             write(objects / "Hancho.LinkFileList", f"{objects}/Main.o\n{products}/Kit.o\n")
@@ -61,7 +61,7 @@ class DebugCacheTests(unittest.TestCase):
             write(products / "Kit.o")
             write(products / "Kit.swiftmodule/module")
             write(products / "Sparkle.framework/Modules/module.modulemap")
-            write(products / "Hancho.app" / depot.EXECUTABLE, self.source.read_text())
+            write(products / "Hancho.app" / swiftdepot.EXECUTABLE, self.source.read_text())
         elif command == "swiftc":
             mapping = args[args.index("-output-file-map") + 1]
             if self.source.read_text() == "invalid":
@@ -78,7 +78,7 @@ class DebugCacheTests(unittest.TestCase):
             self.fail(f"Unexpected tool {command}")
 
     def build(self):
-        return depot.build(["xcodebuild"]) / depot.EXECUTABLE
+        return swiftdepot.build(["xcodebuild"]) / swiftdepot.EXECUTABLE
 
     def test_hit_edit_preserved_timestamp_and_failed_compile(self):
         self.assertEqual(self.build().read_text(), "first")
@@ -103,7 +103,7 @@ class DebugCacheTests(unittest.TestCase):
 
     def test_dependency_key_covers_native_code_toolchain_and_packaging(self):
         def layer(sdk="/sdk"):
-            return depot.build_key(self.cache, self.packages, "/tools", sdk, depot.swift_inputs())
+            return swiftdepot.build_key(self.cache, self.packages, "/tools", sdk, swiftdepot.swift_inputs())
 
         base = layer()
         self.source.write_text("edit")
@@ -112,12 +112,26 @@ class DebugCacheTests(unittest.TestCase):
         with patch.dict(os.environ, RUSTFLAGS="-Copt-level=1"):
             self.assertNotEqual(layer(), base)
         for file in ("native/src/lib.rs", "llama/test.cpp", "Cargo.lock", "Resources/Info.plist",
-                     "cache/graphs/graph.json", libraries.RESOLVED, depot.BRIDGE):
+                     "cache/graphs/graph.json", libraries.RESOLVED, swiftdepot.BRIDGE):
             write(file, "changed")
             self.assertNotEqual(layer(), base, file)
             write(file)
         write("Sources/Hancho/Added.swift")
         self.assertNotEqual(layer(), base)
+
+    def test_xcode_source_directory_alias(self):
+        alias = Path("Source alias")
+        alias.symlink_to(Path("Sources").absolute(), target_is_directory=True)
+        self.source = alias / "Hancho/Main.swift"
+        self.assertEqual(self.build().read_text(), "first")
+        self.assertEqual(self.build().read_text(), "first")
+        self.assertEqual(self.commands, ["xcodebuild"])
+
+    def test_different_source_with_the_same_name_and_bytes_is_rejected(self):
+        self.source = write("Other checkout/Main.swift", "first")
+        with self.assertRaisesRegex(SystemExit, "Xcode source list changed"):
+            self.build()
+        self.assertFalse(list(self.cache.glob("HanchoDebug/*/manifest.json")))
 
     def test_bad_products_never_reach_signing(self):
         self.build()
@@ -145,10 +159,10 @@ class DebugCacheTests(unittest.TestCase):
         path.mkdir()
         (path / "Current").symlink_to(self.source.absolute())
         with self.assertRaisesRegex(ValueError, "escapes"):
-            depot.digest(path)
+            swiftdepot.digest(path)
 
     def test_failed_xcode_is_not_published(self):
-        with patch("depot_build.run", side_effect=SystemExit(74)), self.assertRaisesRegex(SystemExit, "74"):
+        with patch("swiftdepot_build.run", side_effect=SystemExit(74)), self.assertRaisesRegex(SystemExit, "74"):
             self.build()
         self.assertFalse(list(self.cache.glob("HanchoDebug/*/manifest.json")))
         self.assertEqual(self.build().read_text(), "first")

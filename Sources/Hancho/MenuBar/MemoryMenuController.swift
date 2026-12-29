@@ -1,0 +1,407 @@
+import AppKit
+import Combine
+import Carbon.HIToolbox
+import FritzChatUI
+import FritzUpdates
+import Observation
+import SwiftUI
+import UserNotifications
+
+enum MemorySettingsPage: String, CaseIterable {
+    case general = "General", display = "Display", alerts = "Alerts", advanced = "Advanced"
+
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .display: "macwindow"
+        case .alerts: "bell"
+        case .advanced: "slider.horizontal.3"
+        }
+    }
+}
+
+@MainActor @Observable
+final class MemoryMenuController: NSObject {
+    let preferences: MemoryPreferences
+    let notifications = MemoryNotifications()
+    let workspace: Workspace?
+    let updater: AppUpdater
+    private let readSystem: () -> SystemMemorySample
+    var tab: MemoryOptions.Tab = .priority
+    var settings: MemorySettingsPage?
+    var customizing = false
+    var expanded = Set<MemorySource>()
+    var recording = false
+    var shortcutError: String?
+    var dismissedUpdate: String?
+    var message: String?
+    var eventLog = MemoryEventLog()
+    var board: MemoryBoard
+    var panelLimit: CGFloat = 540
+    @ObservationIgnored var openWindow: ((String) -> Void)?
+    @ObservationIgnored var openAppSettings: (() -> Void)?
+
+    @ObservationIgnored private(set) var item: NSStatusItem?
+    @ObservationIgnored private(set) var panel: MemoryPanel?
+    @ObservationIgnored private var shortcut = MemoryShortcut()
+    @ObservationIgnored private var ticking: Task<Void, Never>?
+    @ObservationIgnored private var toast: Task<Void, Never>?
+    @ObservationIgnored private var updateObservation: AnyCancellable?
+    @ObservationIgnored private var history = MemoryHistory()
+    @ObservationIgnored private var alerts = MemoryAlertTracker()
+    @ObservationIgnored private var lastStrip: MemoryStrip?
+    @ObservationIgnored private var outsideClick: Any?
+    @ObservationIgnored private var localClick: Any?
+    @ObservationIgnored private var started = false
+    @ObservationIgnored private var fittingWidth: CGFloat?
+
+    init(workspace: Workspace?, updater: AppUpdater, preferences: MemoryPreferences = MemoryPreferences(),
+         readSystem: @escaping () -> SystemMemorySample = SystemMemorySample.read) {
+        self.workspace = workspace
+        self.updater = updater
+        self.preferences = preferences
+        self.readSystem = readSystem
+        board = MemoryBoard(sample: MemorySample(system: .init(total: ProcessInfo.processInfo.physicalMemory)),
+                            options: preferences.options, layout: preferences.layout)
+        super.init()
+    }
+
+    var updateVersion: String? {
+        guard case .available(let version, _) = updater.startupState else { return nil }
+        return version
+    }
+
+    func start() {
+        guard !started else { return }
+        started = true
+        shortcut.toggle = { [weak self] in self?.toggle() }
+        notifications.openUsage = { [weak self] in self?.show(tab: .all) }
+        UNUserNotificationCenter.current().delegate = notifications
+        updateObservation = updater.$startupState.sink { [weak self] _ in
+            Task { @MainActor in self?.drawStrip() }
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(displayChanged),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(displayChanged),
+                                                          name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(displayChanged),
+                                                          name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        observe()
+    }
+
+    func stop() {
+        started = false
+        deactivate()
+        updateObservation = nil
+        NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        if UNUserNotificationCenter.current().delegate === notifications {
+            UNUserNotificationCenter.current().delegate = nil
+        }
+    }
+
+    private func deactivate() {
+        dismiss()
+        shortcut.clear()
+        ticking?.cancel()
+        ticking = nil
+        if let item { NSStatusBar.system.removeStatusItem(item) }
+        item = nil
+        lastStrip = nil
+        fittingWidth = nil
+        history = MemoryHistory()
+        alerts = MemoryAlertTracker()
+        eventLog = MemoryEventLog()
+    }
+
+    /// Observe model transitions independently of the VM timer. In particular,
+    /// a release under pressure must remove the model from the strip immediately.
+    private func observe() {
+        guard started else { return }
+        withObservationTracking {
+            _ = preferences.options
+            _ = preferences.layout
+            if preferences.options.enabled {
+                _ = workspace?.status
+                _ = workspace?.memoryAttempt
+            }
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observe() }
+        }
+        guard preferences.options.enabled else { deactivate(); return }
+        if item == nil {
+            let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+            status.autosaveName = "HanchoMemory"
+            status.button?.target = self
+            status.button?.action = #selector(clicked(_:))
+            status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            item = status
+        }
+        if !shortcut.install(preferences.options.shortcut) { shortcutError = "This shortcut is in use. Choose another." }
+        refresh()
+    }
+
+    func refresh() {
+        var sample = MemorySample(system: readSystem(), model: workspace?.status, attempt: workspace?.memoryAttempt)
+        history.update(&sample)
+        var options = preferences.options
+        if options.maskScreenSharing,
+           let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+           session["CGSSessionScreenIsShared"] as? Bool == true {
+            options.privacy = true
+        }
+        let previous = board
+        board = MemoryBoard(sample: sample, options: options, layout: preferences.layout)
+        guard started, item != nil else { return }
+        eventLog.record(board, after: previous, level: preferences.logLevel)
+        let changes = alerts.changes(board)
+        if !options.privacy { notifications.deliver(changes) }
+        drawStrip()
+        schedule()
+    }
+
+    func resetHistory() {
+        history = MemoryHistory()
+        refresh()
+    }
+
+    private func schedule() {
+        ticking?.cancel()
+        guard started, item != nil else { return }
+        let interval = panel == nil && !preferences.options.maskScreenSharing ? preferences.options.refreshSeconds : 1
+        ticking = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(interval), tolerance: .milliseconds(150)) }
+            catch { return }
+            self?.refresh()
+        }
+    }
+
+    @objc private func displayChanged() {
+        fittingWidth = nil
+        drawStrip()
+        if let panel { resize(to: panel.frame.height) }
+    }
+
+    private func drawStrip() {
+        guard let button = item?.button else { return }
+        let screen = button.window?.screen ?? NSScreen.main
+        let rect = screen?.auxiliaryTopRightArea ?? screen?.frame ?? .zero
+        let edge = button.window?.frame.maxX ?? rect.maxX
+        let space = rect.width > 0 && edge > rect.minX ? edge - rect.minX - 20 : 220
+        let width = min(380, max(24, space), fittingWidth ?? .infinity)
+        let strip = MemoryStrip(board, width: width, update: updateVersion != nil)
+        guard strip != lastStrip else { return }
+        if lastStrip?.groups != strip.groups || lastStrip?.warning != strip.warning ||
+            lastStrip?.update != strip.update || lastStrip?.labeled != strip.labeled {
+            button.image = strip.image()
+        }
+        lastStrip = strip
+        button.toolTip = strip.spoken
+        button.setAccessibilityLabel("Hancho memory")
+        button.setAccessibilityValue(strip.spoken)
+        // The active application's menus can also displace an otherwise
+        // fitting item. Recover one column at a time without losing pins.
+        guard !strip.groups.isEmpty else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self, weak button] in
+            guard let self, let button, let window = button.window, self.lastStrip == strip,
+                  let screen = window.screen, window.frame.intersects(screen.frame),
+                  !window.occlusionState.contains(.visible),
+                  window.isVisible, window.frame.width > 28 else { return }
+            self.fittingWidth = min(width - 18, window.frame.width - 18)
+            self.drawStrip()
+        }
+    }
+
+    @objc private func clicked(_ sender: NSStatusBarButton) {
+        if let event = NSApp.currentEvent, event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
+            dismiss()
+            let menu = NSMenu()
+            func add(_ title: String, _ action: Selector, _ key: String = "") {
+                menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
+            }
+            add("Open Hancho", #selector(openHancho))
+            add("Local Models…", #selector(openModels))
+            menu.addItem(.separator())
+            add("Memory Settings…", #selector(openPreferences), ",")
+            add("Privacy Mode", #selector(togglePrivacy))
+            menu.items.last?.state = preferences.options.privacy ? .on : .off
+            menu.addItem(.separator())
+            add("Quit Hancho", #selector(quit), "q")
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY + 3), in: sender)
+        } else {
+            toggle()
+        }
+    }
+
+    func toggle() {
+        if panel == nil { show() } else { dismiss() }
+    }
+
+    @objc func openPreferences() { show(page: .general) }
+
+    func show(tab: MemoryOptions.Tab? = nil, page: MemorySettingsPage? = nil) {
+        if !preferences.options.enabled { preferences.options.enabled = true }
+        if item == nil, started {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.item != nil else { return }
+                self.show(tab: tab, page: page)
+            }
+            return
+        }
+        guard let button = item?.button else { return }
+        self.tab = tab ?? preferences.options.initialTab
+        settings = page
+        customizing = false
+        expanded.removeAll()
+        if panel == nil {
+            let panel = MemoryPanel(menu: self)
+            self.panel = panel
+            monitorClicks()
+        }
+        refresh()
+        resize(to: 500)
+        panel?.makeKeyAndOrderFront(nil)
+        panel?.level = .statusBar
+        button.highlight(true)
+    }
+
+    func resize(to height: CGFloat) {
+        guard let panel, let button = item?.button,
+              let screen = button.window?.screen ?? NSScreen.main else { return }
+        let frame = screen.visibleFrame.insetBy(dx: 6, dy: 6)
+        // AppKit can report an empty or offscreen button while attaching
+        // the status item. A shortcut can also open it while it is hidden.
+        let anchor = button.window?.convertToScreen(button.convert(button.bounds, to: nil)) ?? .zero
+        let attached = anchor.intersects(screen.frame) && anchor.maxY >= frame.maxY
+        let top = attached ? min(frame.maxY, anchor.minY - 5) : frame.maxY
+        panelLimit = min(580, top - frame.minY)
+        let size = CGSize(width: MemoryPanel.width, height: min(panelLimit, ceil(height)))
+        let center = attached ? anchor.midX : frame.maxX
+        let x = min(max(frame.minX, center - size.width / 2), frame.maxX - size.width)
+        panel.setFrame(CGRect(origin: CGPoint(x: x.rounded(), y: top - size.height), size: size), display: true)
+        panel.invalidateShadow()
+    }
+
+    private func monitorClicks() {
+        let events: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        outsideClick = NSEvent.addGlobalMonitorForEvents(matching: events) { [weak self] _ in
+            self?.dismiss()
+        }
+        localClick = NSEvent.addLocalMonitorForEvents(matching: events) { [weak self] event in
+            if let self, let window = event.window, window != self.panel, window != self.item?.button?.window,
+               window.parent != self.panel, window.level < .popUpMenu {
+                self.dismiss()
+            }
+            return event
+        }
+    }
+
+    func dismiss() {
+        if let outsideClick { NSEvent.removeMonitor(outsideClick) }
+        if let localClick { NSEvent.removeMonitor(localClick) }
+        outsideClick = nil
+        localClick = nil
+        toast?.cancel()
+        message = nil
+        recording = false
+        panel?.orderOut(nil)
+        panel?.contentViewController = nil
+        panel = nil
+        item?.button?.highlight(false)
+        schedule()
+    }
+
+    func announce(_ text: String) {
+        message = text
+        toast?.cancel()
+        toast = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            self?.message = nil
+        }
+    }
+
+    func back() {
+        if recording { recording = false }
+        else if settings != nil { settings = nil }
+        else if customizing { customizing = false }
+        else { dismiss() }
+    }
+
+    func keyDown(_ event: NSEvent) -> Bool {
+        if recording {
+            if event.keyCode == kVK_Escape { recording = false }
+            else if event.keyCode == kVK_Delete { clearShortcut() }
+            else if let combo = MenuShortcut(event: event) {
+                if shortcut.install(combo) {
+                    preferences.options.shortcut = combo
+                    shortcutError = nil
+                    recording = false
+                } else { shortcutError = "This shortcut is in use. Choose another." }
+            } else { shortcutError = "Use ⌘, ⌃ or ⌥ with a letter, number or Space." }
+            return true
+        }
+        let modifiers = event.modifierFlags.intersection([.shift, .command, .control, .option])
+        if modifiers == .command {
+            switch event.charactersIgnoringModifiers {
+            case ",": settings = settings == nil ? .general : nil
+            case "r": refresh(); announce("Updated now")
+            case "z": preferences.undo()
+            default: return false
+            }
+        } else if modifiers.isEmpty && event.keyCode == kVK_Escape {
+            back()
+        } else if modifiers.isEmpty && event.keyCode == kVK_Return {
+            if settings != nil || customizing { back() } else { openModels() }
+        } else { return false }
+        return true
+    }
+
+    func clearShortcut() {
+        shortcut.clear()
+        recording = false
+        preferences.options.shortcut = nil
+        shortcutError = nil
+    }
+
+    @objc func openHancho() { dismiss(); NSApp.activate(); openWindow?("main") }
+    @objc func openModels() { dismiss(); NSApp.activate(); openWindow?("local-models") }
+    @objc func togglePrivacy() { preferences.options.privacy.toggle() }
+    @objc func quit() { dismiss(); NSApp.terminate(nil) }
+
+    func checkUpdates() { dismiss(); NSApp.activate(); updater.checkForUpdates() }
+}
+
+final class MemoryPanel: NSPanel {
+    static let width: CGFloat = 356
+    private weak var menuController: MemoryMenuController?
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    init(menu: MemoryMenuController) {
+        menuController = menu
+        super.init(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 500),
+                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        isMovable = false
+        level = .statusBar
+        hidesOnDeactivate = false
+        animationBehavior = .none
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        let host = NSHostingController(rootView: MemoryMenuView(menu: menu))
+        host.sizingOptions = []
+        contentViewController = host
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, menuController?.keyDown(event) == true { return }
+        super.sendEvent(event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown, menuController?.keyDown(event) == true { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+}

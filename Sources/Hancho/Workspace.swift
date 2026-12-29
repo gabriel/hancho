@@ -15,6 +15,9 @@ final class Workspace {
 
     let db: ChatDatabase
     let runtime: NativeRuntime
+    var api: LocalAPI { runtime.api }
+    private(set) var waitingForAPI = false
+    var modelChange: ModelChange?
     private(set) var catalog: NativeRuntime.Catalog
     private(set) var checkingCatalog = false
     private(set) var modelStorage: ModelStorage
@@ -45,6 +48,9 @@ final class Workspace {
     private var shuttingDown = false
     private let readPressure: () -> DispatchSource.MemoryPressureEvent?
     @ObservationIgnored private var memoryMonitor: (any DispatchSourceMemoryPressure)?
+    @ObservationIgnored private var contextMonitor: Task<Void, Never>?
+    @ObservationIgnored private var idleContext = IdleContextPolicy()
+    @ObservationIgnored private(set) var resizingContext = false
     private(set) var interruptedForMemory = false
     static let memoryMessage = "There isn’t enough memory for local chat right now. Close other apps or try again later."
 
@@ -75,6 +81,7 @@ final class Workspace {
         contextFits = try db.contextFits()
         recentIDs = try db.recentModels()
         refreshModels()
+        api.signal.onChange = { [weak self] in self?.processAPIQueue() }
     }
 
     var busy: Bool { task != nil || lookupTask != nil || shuttingDown }
@@ -90,9 +97,11 @@ final class Workspace {
     }
 
     var canSend: Bool {
-        !busy && history.chat.model != nil && !history.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let canQueue = api.active != nil && status?.phase == .running && status?.id == history.chat.model
+        return !waitingForAPI && !shuttingDown && (!busy || canQueue) && history.chat.model != nil
+            && !history.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
-    var canReplaceChat: Bool { reply == nil && !shuttingDown }
+    var canReplaceChat: Bool { reply == nil && !waitingForAPI && !shuttingDown }
 
     @discardableResult
     func refreshCatalog(manual: Bool = false) async -> String? {
@@ -158,6 +167,7 @@ final class Workspace {
 
     func editDraft(_ draft: String, chat: Int64) {
         guard history.chat.id == chat, draft != history.draft else { return }
+        waitingForAPI = false
         do {
             try db.saveDraft(draft, chat: chat)
             history.draft = draft
@@ -167,7 +177,7 @@ final class Workspace {
     }
 
     func selectModel(_ model: String) {
-        guard reply == nil else { return }
+        guard canReplaceChat else { return }
         let chat = history.chat
         if model.hasPrefix("/") {
             guard URL(filePath: model).pathExtension.lowercased() == "gguf" else { return }
@@ -187,13 +197,19 @@ final class Workspace {
     }
 
     func setEffort(_ value: ChatReasoningEffort) {
-        guard reply == nil, selectedModel?.guidance.efforts.contains(value) == true else { return }
+        guard canReplaceChat, selectedModel?.guidance.efforts.contains(value) == true else { return }
         change { try db.saveEffort(value, chat: history.chat.id) }
     }
 
-    func send() {
+    func send(replacing generation: UInt64? = nil) {
         let chat = history.chat
         guard canSend, let model = chat.model else { return }
+        guard approveChange(to: model, replacing: generation, send: true) else { return }
+        if api.active != nil {
+            // Reserve the next turn for the UI. Leave the draft untouched until admission.
+            waitingForAPI = true
+            return
+        }
         if let reason = beginInference(model, operation: "Send") {
             currentError = reason
             return
@@ -267,11 +283,15 @@ final class Workspace {
         currentError = nil
     }
 
-    func stop() { task?.cancel() }
+    func stop() {
+        if waitingForAPI { waitingForAPI = false }
+        else if api.active == nil { task?.cancel() }
+    }
 
     // Keep the latest attempt separate from the live model. A rejected fit
     // has no resident model and the chat banner may already be dismissed.
     func beginInference(_ model: String, operation: String) -> String? {
+        if model == status?.id { idleContext.resetSamples() } else { idleContext = IdleContextPolicy() }
         let level = readPressure()
         memoryAttempt = ModelMemoryAttempt(modelName: modelName(model), operation: operation, pressure: level)
         guard level != .normal && level != .warning else { return nil }
@@ -291,7 +311,7 @@ final class Workspace {
             memoryAttempt?.failure = failure
             memoryAttempt?.outcome = failure?.reason == .pressure ? "Pressure blocked load" : "Failed"
         } else {
-            memoryAttempt?.outcome = reply == nil ? "Loaded" : "Completed"
+            memoryAttempt?.outcome = reply == nil && api.active == nil ? "Loaded" : "Completed"
         }
     }
 
@@ -314,7 +334,60 @@ final class Workspace {
         releaseForMemoryPressure()
     }
 
+    // The monitor is independent of the popover. Keep it off the foreground
+    // task so a user can send or unload while a check is queued. NativeRuntime
+    // serializes the work with all model operations.
+    func monitorContext() {
+        guard memoryMonitor != nil, contextMonitor == nil, !shuttingDown else { return }
+        contextMonitor = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(5), tolerance: .seconds(1)) }
+                catch { return }
+                guard let self else { return }
+                guard self.status != nil else {
+                    self.contextMonitor = nil
+                    return
+                }
+                await self.checkIdleContext(freeAndCached: LocalModelHardware.freeAndCachedBytes)
+            }
+        }
+    }
+
+    func checkIdleContext(freeAndCached: UInt64?, now: ContinuousClock.Instant = .now) async {
+        guard !busy, !resizingContext, !waitingForAPI, modelChange == nil, api.queued == 0,
+              let current = status, current.phase == .loaded, current.memory != nil else {
+            idleContext.resetSamples()
+            return
+        }
+        let pressure = readPressure()
+        if let pressure, pressure.contains(.critical) {
+            memoryPressureChanged(pressure)
+            return
+        }
+        guard let direction = idleContext.sample(pressure, freeAndCached: freeAndCached, now: now) else { return }
+        resizingContext = true
+        defer {
+            resizingContext = false
+            processAPIQueue()
+        }
+        do {
+            try await runtime.run(ModelRequest(operation: .resize, grow: direction == .grow)) { event in
+                guard !shuttingDown, status?.id == current.id, status?.phase == .loaded else { return }
+                // Leave the explicit load/send attempt, timing, usage and saved
+                // model preference alone. A skipped resize produces no event.
+                if event.type == .loaded { status?.memory = event.modelMemory }
+                if event.type == .unloaded { clearResidentModel() }
+            }
+        } catch {
+            if !Task.isCancelled {
+                Logger(subsystem: "dev.fritz.Hancho", category: "Inference")
+                    .error("Idle context check failed. \(error.localizedDescription, privacy: .private)")
+            }
+        }
+    }
+
     private func releaseForMemoryPressure() {
+        waitingForAPI = false
         guard !shuttingDown, status?.phase != .stopping else { return }
         let starting = task != nil && transferID == nil
         guard status != nil || starting else { return }
@@ -324,6 +397,7 @@ final class Workspace {
         interruptedForMemory = true
         unloadWhenIdle = true
         status?.phase = .stopping
+        api.interrupt()
         task?.cancel()
         lookupTask?.cancel()
     }
@@ -336,14 +410,22 @@ final class Workspace {
             if Task.isCancelled { unloadWhenIdle = true } else { status = nil }
         }
         if unloadWhenIdle && !shuttingDown {
+            waitingForAPI = false
             unloadWhenIdle = false
             unload()
+        } else if waitingForAPI {
+            waitingForAPI = false
+            send()
         }
+        processAPIQueue()
     }
 
     func shutdown() async {
         shuttingDown = true
+        waitingForAPI = false
+        api.stop(shutdown: true)
         memoryMonitor?.cancel()
+        contextMonitor?.cancel()
         lookupTask?.cancel()
         task?.cancel()
         await task?.value

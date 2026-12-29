@@ -8,22 +8,40 @@
 
 /* Begin PBXBuildFile section */
 		0C617D922BC31CEF2DF92561 /* ChatWindowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A89C3AD775209FB40C06CE77 /* ChatWindowTests.swift */; };
+		0D814C99EFAEBFC775FAE936 /* MemoryAlerts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CF87D370CA50A6C5A2228BD /* MemoryAlerts.swift */; };
+		0D8F961294CA5E8CCD7E1BA6 /* MemoryCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48D839A4CD3B0C97E77E6FF0 /* MemoryCommand.swift */; };
+		1C33DDE4B4ED587FDA1BF775 /* MemorySettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C306982766CEA5B1CED3E53 /* MemorySettingsView.swift */; };
+		1C3CAB2D86B97C7F49AB78ED /* WorkspaceInference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06C1BEB568760F36537776E2 /* WorkspaceInference.swift */; };
 		1D0783D399E0B79AE9707485 /* Accelerate.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 03BC5CD6F3090612BC9E9EFF /* Accelerate.framework */; };
 		1D8630E8F495C69E5F917870 /* ModelPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 327EAA519A0AB37AFCC8E620 /* ModelPicker.swift */; };
 		23DA94DB1BFFA031473FEC1B /* FritzState in Frameworks */ = {isa = PBXBuildFile; productRef = 03AB2D706BE87F014668A986 /* FritzState */; };
 		2538B4986F243552C8E68BD4 /* HanchoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17F5D1A7B7B0DC30D59794F6 /* HanchoApp.swift */; };
+		299E71314760091D3A15376C /* MemoryShortcut.swift in Sources */ = {isa = PBXBuildFile; fileRef = 153F520E0D6268DEE2BDF70D /* MemoryShortcut.swift */; };
 		2C00B56087136037471ECBD2 /* ChatWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D827F46AF716F85265FB59FC /* ChatWindow.swift */; };
+		2C477BDF94F38BF1A8B72151 /* MemorySample.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD99E60CA1B43BC3FB3293AC /* MemorySample.swift */; };
 		2FCC2B1068F7BD837D671631 /* WorkspaceModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63FCBF3E319E88FBA922B34F /* WorkspaceModels.swift */; };
 		3B765B0EFDF20B3223979CFF /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A5242696BA76ADC1376D7083 /* Security.framework */; };
 		3C6AEF0E3097EDC2419FDBA1 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0A828346C2E444C1BED3F9B9 /* SystemConfiguration.framework */; };
+		3DB2E1E371DD445ABE218971 /* LocalAPITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 897BC269972D9DADF07033BB /* LocalAPITests.swift */; };
 		4693F2BD227AE71C8C5CAB61 /* HanchoSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73A62CB0C023CFB1E48118AD /* HanchoSettings.swift */; };
+		581C28FC43F776F46973B706 /* MemoryPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF7501EF1CF6CE7EDA5767C4 /* MemoryPreferences.swift */; };
 		58352FB10794D911C9CB37F0 /* LocalModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A49806796CD41E85492740 /* LocalModels.swift */; };
 		60C996CDEEF7B8DBBDA5E3F7 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EAA1DD5D7628948C6E5BB3FD /* MetalKit.framework */; };
+		6133C02A7D475D942B6B96BB /* MemoryMenuController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B731570FD91775999E22582 /* MemoryMenuController.swift */; };
+		691C9FFF226921962E541D1D /* MemoryCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0D9EA1D1800AD5061E3823B /* MemoryCards.swift */; };
+		6AA48FC1C6740538B576B7FE /* MemoryMenuTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F01F9DC4AE1FA520E269B6E /* MemoryMenuTests.swift */; };
+		749CF8A629F8C27F54D77999 /* MemoryMenuView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C381FE69C4112CD2D35CCE8 /* MemoryMenuView.swift */; };
 		7DF19599FBC943D6B12CAB4C /* ChatHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34499EFC76F124421036F5B9 /* ChatHistory.swift */; };
 		8223196F003A1A029FC576EB /* FritzChatUI in Frameworks */ = {isa = PBXBuildFile; productRef = 87F75CC0623E8138B2BCCD24 /* FritzChatUI */; };
 		8DCD8C2E137143CAFACF7B06 /* UpdatePreferencesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BDD4F2DC025D51CBDED89D1 /* UpdatePreferencesTests.swift */; };
+		8EA5728E25830603DA6D37D2 /* LocalAPISettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C3A1EF71C279D8C7064225E /* LocalAPISettings.swift */; };
+		8F9822B6FFD6500E0B9224FB /* LocalAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 896291E59641C44156495A05 /* LocalAPI.swift */; };
 		9E344B8EEB9BA7E7A6B9A094 /* FritzUpdateUI in Frameworks */ = {isa = PBXBuildFile; productRef = A7C380C3F4DCC3749D8E752F /* FritzUpdateUI */; };
+		A505B829A140BAA4432A25E0 /* MemoryTrend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08840D38F58CFB24B23FD6E5 /* MemoryTrend.swift */; };
+		A92E796EB4EE214595802FB7 /* MemoryReadings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B741B989A30F2152E224CFA /* MemoryReadings.swift */; };
+		AA5E008907D4FC81692063DA /* MemoryEventLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74E3B320CC943D5C858E07B9 /* MemoryEventLog.swift */; };
 		B27AF871751DB76BC4A9D826 /* WorkspaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B29D10EA0D07E3215A4C3C2 /* WorkspaceTests.swift */; };
+		B78591193D45251BBC793D0E /* MemoryStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B636DBB5DD2DF2151B51A1E /* MemoryStrip.swift */; };
 		C8E2BA920E868F6A41FB34E3 /* ModelEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7F3E38BF20FBFE09F4CC669 /* ModelEvent.swift */; };
 		D55746A671B2C9E18773F4A2 /* FritzChatMarkdown in Frameworks */ = {isa = PBXBuildFile; productRef = B67C5AF54C07EF617B05992E /* FritzChatMarkdown */; };
 		D98C368AA756AC2ADA22E9AA /* NativeRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08C54BC6476260E32AF360A3 /* NativeRuntime.swift */; };
@@ -50,30 +68,48 @@
 
 /* Begin PBXFileReference section */
 		03BC5CD6F3090612BC9E9EFF /* Accelerate.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Accelerate.framework; path = System/Library/Frameworks/Accelerate.framework; sourceTree = SDKROOT; };
+		06C1BEB568760F36537776E2 /* WorkspaceInference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceInference.swift; sourceTree = "<group>"; };
+		08840D38F58CFB24B23FD6E5 /* MemoryTrend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryTrend.swift; sourceTree = "<group>"; };
 		08C54BC6476260E32AF360A3 /* NativeRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeRuntime.swift; sourceTree = "<group>"; };
 		0A828346C2E444C1BED3F9B9 /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
+		0CF87D370CA50A6C5A2228BD /* MemoryAlerts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryAlerts.swift; sourceTree = "<group>"; };
 		0E355C618374C31B228C7F5A /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		0F01F9DC4AE1FA520E269B6E /* MemoryMenuTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryMenuTests.swift; sourceTree = "<group>"; };
 		10878AE3A981A461497432C8 /* Workspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Workspace.swift; sourceTree = "<group>"; };
+		153F520E0D6268DEE2BDF70D /* MemoryShortcut.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryShortcut.swift; sourceTree = "<group>"; };
 		17F5D1A7B7B0DC30D59794F6 /* HanchoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HanchoApp.swift; sourceTree = "<group>"; };
+		2B636DBB5DD2DF2151B51A1E /* MemoryStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryStrip.swift; sourceTree = "<group>"; };
 		327EAA519A0AB37AFCC8E620 /* ModelPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelPicker.swift; sourceTree = "<group>"; };
 		34499EFC76F124421036F5B9 /* ChatHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatHistory.swift; sourceTree = "<group>"; };
 		3B57FB572A48BB750D55928B /* Hancho.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = Hancho.icns; sourceTree = "<group>"; };
 		3BDD4F2DC025D51CBDED89D1 /* UpdatePreferencesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdatePreferencesTests.swift; sourceTree = "<group>"; };
 		43BFBADF9E1ED6FF043C182B /* TinyModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TinyModel.swift; sourceTree = "<group>"; };
+		48D839A4CD3B0C97E77E6FF0 /* MemoryCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryCommand.swift; sourceTree = "<group>"; };
 		4B29D10EA0D07E3215A4C3C2 /* WorkspaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceTests.swift; sourceTree = "<group>"; };
+		4B741B989A30F2152E224CFA /* MemoryReadings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryReadings.swift; sourceTree = "<group>"; };
+		4C306982766CEA5B1CED3E53 /* MemorySettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemorySettingsView.swift; sourceTree = "<group>"; };
 		63FCBF3E319E88FBA922B34F /* WorkspaceModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceModels.swift; sourceTree = "<group>"; };
 		73A62CB0C023CFB1E48118AD /* HanchoSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HanchoSettings.swift; sourceTree = "<group>"; };
+		74E3B320CC943D5C858E07B9 /* MemoryEventLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryEventLog.swift; sourceTree = "<group>"; };
+		896291E59641C44156495A05 /* LocalAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalAPI.swift; sourceTree = "<group>"; };
+		897BC269972D9DADF07033BB /* LocalAPITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalAPITests.swift; sourceTree = "<group>"; };
 		899FA8A2EEE57A819E700A2F /* HanchoTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HanchoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		8E9F97CCC1A54220D75CD0F4 /* ConversationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationView.swift; sourceTree = "<group>"; };
+		9B731570FD91775999E22582 /* MemoryMenuController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryMenuController.swift; sourceTree = "<group>"; };
+		9C381FE69C4112CD2D35CCE8 /* MemoryMenuView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryMenuView.swift; sourceTree = "<group>"; };
+		9C3A1EF71C279D8C7064225E /* LocalAPISettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalAPISettings.swift; sourceTree = "<group>"; };
 		A5242696BA76ADC1376D7083 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
 		A8794D01125541AFE735C48C /* GenerationSpeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenerationSpeed.swift; sourceTree = "<group>"; };
 		A89C3AD775209FB40C06CE77 /* ChatWindowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatWindowTests.swift; sourceTree = "<group>"; };
 		B1A49806796CD41E85492740 /* LocalModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalModels.swift; sourceTree = "<group>"; };
 		C7F3E38BF20FBFE09F4CC669 /* ModelEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelEvent.swift; sourceTree = "<group>"; };
+		CD99E60CA1B43BC3FB3293AC /* MemorySample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemorySample.swift; sourceTree = "<group>"; };
+		D0D9EA1D1800AD5061E3823B /* MemoryCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryCards.swift; sourceTree = "<group>"; };
 		D827F46AF716F85265FB59FC /* ChatWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatWindow.swift; sourceTree = "<group>"; };
 		E21E0AAB5E550A61FFCAB5DF /* Hancho.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Hancho.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E62B4622075D5AA1642F0556 /* HanchoBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = HanchoBridge.h; sourceTree = "<group>"; };
 		EAA1DD5D7628948C6E5BB3FD /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+		EF7501EF1CF6CE7EDA5767C4 /* MemoryPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryPreferences.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -116,6 +152,26 @@
 			path = Resources;
 			sourceTree = "<group>";
 		};
+		21DDAC4349A671587CBABA33 /* MenuBar */ = {
+			isa = PBXGroup;
+			children = (
+				0CF87D370CA50A6C5A2228BD /* MemoryAlerts.swift */,
+				D0D9EA1D1800AD5061E3823B /* MemoryCards.swift */,
+				48D839A4CD3B0C97E77E6FF0 /* MemoryCommand.swift */,
+				74E3B320CC943D5C858E07B9 /* MemoryEventLog.swift */,
+				9B731570FD91775999E22582 /* MemoryMenuController.swift */,
+				9C381FE69C4112CD2D35CCE8 /* MemoryMenuView.swift */,
+				EF7501EF1CF6CE7EDA5767C4 /* MemoryPreferences.swift */,
+				4B741B989A30F2152E224CFA /* MemoryReadings.swift */,
+				CD99E60CA1B43BC3FB3293AC /* MemorySample.swift */,
+				4C306982766CEA5B1CED3E53 /* MemorySettingsView.swift */,
+				153F520E0D6268DEE2BDF70D /* MemoryShortcut.swift */,
+				2B636DBB5DD2DF2151B51A1E /* MemoryStrip.swift */,
+				08840D38F58CFB24B23FD6E5 /* MemoryTrend.swift */,
+			);
+			path = MenuBar;
+			sourceTree = "<group>";
+		};
 		6B1A608F0CE9DB86C5E60F2A /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
@@ -143,6 +199,8 @@
 			isa = PBXGroup;
 			children = (
 				A89C3AD775209FB40C06CE77 /* ChatWindowTests.swift */,
+				897BC269972D9DADF07033BB /* LocalAPITests.swift */,
+				0F01F9DC4AE1FA520E269B6E /* MemoryMenuTests.swift */,
 				43BFBADF9E1ED6FF043C182B /* TinyModel.swift */,
 				3BDD4F2DC025D51CBDED89D1 /* UpdatePreferencesTests.swift */,
 				4B29D10EA0D07E3215A4C3C2 /* WorkspaceTests.swift */,
@@ -161,12 +219,16 @@
 				17F5D1A7B7B0DC30D59794F6 /* HanchoApp.swift */,
 				E62B4622075D5AA1642F0556 /* HanchoBridge.h */,
 				73A62CB0C023CFB1E48118AD /* HanchoSettings.swift */,
+				896291E59641C44156495A05 /* LocalAPI.swift */,
+				9C3A1EF71C279D8C7064225E /* LocalAPISettings.swift */,
 				B1A49806796CD41E85492740 /* LocalModels.swift */,
 				C7F3E38BF20FBFE09F4CC669 /* ModelEvent.swift */,
 				327EAA519A0AB37AFCC8E620 /* ModelPicker.swift */,
 				08C54BC6476260E32AF360A3 /* NativeRuntime.swift */,
 				10878AE3A981A461497432C8 /* Workspace.swift */,
+				06C1BEB568760F36537776E2 /* WorkspaceInference.swift */,
 				63FCBF3E319E88FBA922B34F /* WorkspaceModels.swift */,
+				21DDAC4349A671587CBABA33 /* MenuBar */,
 			);
 			name = Hancho;
 			path = Sources/Hancho;
@@ -302,6 +364,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				0C617D922BC31CEF2DF92561 /* ChatWindowTests.swift in Sources */,
+				3DB2E1E371DD445ABE218971 /* LocalAPITests.swift in Sources */,
+				6AA48FC1C6740538B576B7FE /* MemoryMenuTests.swift in Sources */,
 				E162B33C8A3ED5195C4DE93F /* TinyModel.swift in Sources */,
 				8DCD8C2E137143CAFACF7B06 /* UpdatePreferencesTests.swift in Sources */,
 				B27AF871751DB76BC4A9D826 /* WorkspaceTests.swift in Sources */,
@@ -318,11 +382,27 @@
 				E9DD362D591D4569FCC45E0F /* GenerationSpeed.swift in Sources */,
 				2538B4986F243552C8E68BD4 /* HanchoApp.swift in Sources */,
 				4693F2BD227AE71C8C5CAB61 /* HanchoSettings.swift in Sources */,
+				8F9822B6FFD6500E0B9224FB /* LocalAPI.swift in Sources */,
+				8EA5728E25830603DA6D37D2 /* LocalAPISettings.swift in Sources */,
 				58352FB10794D911C9CB37F0 /* LocalModels.swift in Sources */,
+				0D814C99EFAEBFC775FAE936 /* MemoryAlerts.swift in Sources */,
+				691C9FFF226921962E541D1D /* MemoryCards.swift in Sources */,
+				0D8F961294CA5E8CCD7E1BA6 /* MemoryCommand.swift in Sources */,
+				AA5E008907D4FC81692063DA /* MemoryEventLog.swift in Sources */,
+				6133C02A7D475D942B6B96BB /* MemoryMenuController.swift in Sources */,
+				749CF8A629F8C27F54D77999 /* MemoryMenuView.swift in Sources */,
+				581C28FC43F776F46973B706 /* MemoryPreferences.swift in Sources */,
+				A92E796EB4EE214595802FB7 /* MemoryReadings.swift in Sources */,
+				2C477BDF94F38BF1A8B72151 /* MemorySample.swift in Sources */,
+				1C33DDE4B4ED587FDA1BF775 /* MemorySettingsView.swift in Sources */,
+				299E71314760091D3A15376C /* MemoryShortcut.swift in Sources */,
+				B78591193D45251BBC793D0E /* MemoryStrip.swift in Sources */,
+				A505B829A140BAA4432A25E0 /* MemoryTrend.swift in Sources */,
 				C8E2BA920E868F6A41FB34E3 /* ModelEvent.swift in Sources */,
 				1D8630E8F495C69E5F917870 /* ModelPicker.swift in Sources */,
 				D98C368AA756AC2ADA22E9AA /* NativeRuntime.swift in Sources */,
 				E577972C9FA28E126B781324 /* Workspace.swift in Sources */,
+				1C3CAB2D86B97C7F49AB78ED /* WorkspaceInference.swift in Sources */,
 				2FCC2B1068F7BD837D671631 /* WorkspaceModels.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -583,7 +663,7 @@
 			repositoryURL = "https://github.com/gabriel/fritz.git";
 			requirement = {
 				kind = revision;
-				revision = cf1d26d8260544433c944c0d579e95d9d63b9219;
+				revision = db868a65210624f3f5243e6ed0f0480b94ba0853;
 			};
 		};
 		A13FCFA186F5F0A30593F655 /* XCRemoteSwiftPackageReference "swift-settings-ui" */ = {
@@ -599,7 +679,7 @@
 			repositoryURL = "https://github.com/gabriel/swift-component-catalog.git";
 			requirement = {
 				kind = revision;
-				revision = 2c7d8634da324e6f4a2e1e21c9e8fe1069ad8559;
+				revision = 12178690570bd4672e06bfc06327b983a5d60055;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

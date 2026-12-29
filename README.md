@@ -2,7 +2,8 @@
 
 [Hancho](https://hancho.app) is a native macOS catalog and runner for GGUF
 models. Compare models, download one that fits your Mac and try it in a
-single chat. One model runs inside the app using llama.cpp and Metal. Hancho
+single chat. Other apps on this Mac can use the same loaded weights through
+the optional [Local API](docs/local-api.md). One model runs inside the app using llama.cpp and Metal. Hancho
 shares its composer, transcript and Local Models interface with
 [Fritz](https://github.com/gabriel/fritz).
 
@@ -110,11 +111,12 @@ Mac’s installed RAM. It accounts for other apps and Metal and uses at most
 alone would exhaust the Mac’s maximum model budget. The current estimate
 takes precedence over a past test.
 
-The **Model Status** percentage in the toolbar includes free and cached memory
-plus app memory that macOS can compress or move to disk. Open it to see the
-breakdown. The model budget above is more conservative because it excludes
-pageable app memory. If the selected model would otherwise fail to load,
-Hancho tries the smallest chat window once with some pageable memory.
+The **Model Status** percentage in the toolbar counts free and cached memory.
+Open it to see how much more macOS could reclaim by compressing app data
+or moving it to disk. For example, 4.16 GiB free or cached on a 32 GiB Mac
+shows as 13%. Including 3.50 GiB of pageable app memory gives 24%.
+If the selected model would otherwise fail to load, Hancho can use some
+of that pageable memory to fit the minimum window.
 This can slow other apps while macOS reclaims space. When pressure is normal
 and enough pages are free or cached, this retry can use up to 85% of Metal’s
 recommended working set for estimated GPU buffers. At warning pressure the
@@ -128,22 +130,34 @@ next attempt replaces that record. Hancho keeps it only for the current
 app session.
 
 For a loaded model, the popover shows the actual buffers, batch and
-microbatch, KV precision and usable context. Disk-backed weights appear
-separately. After a reply, compare input and output, remaining space and
+microbatch, KV precision and usable context. **Minimum / target** shows
+the bounds for this load. **RAM / Metal for context** shows the budgets
+for cache, state and compute after loading weights on a retry.
+Disk-backed weights appear separately. After a reply, compare input
+and output, remaining space and
 prompt reuse. **Extra usable space** is the part of a rounded allocation
 available to later turns. It is already included in the window.
 Select the model for time to first visible text and output tokens per second.
 Both timings include prompt processing and reasoning and exclude loading.
 
-Hancho measures available system and Metal memory before loading. It starts
-with up to 32,768 tokens and can fit a larger window for a long conversation,
-up to the model’s limit or 262,144 tokens, whichever is lower. When the
+Hancho aims for 32,768 tokens in a new chat. A foreground retry starts
+with a minimum of 4,096 tokens, capped at the model limit. After loading
+weights it measures free and cached memory and Metal again and fits the
+largest window it can within both budgets. For a long conversation it can
+grow to the model’s limit or 262,144 tokens, whichever is lower. When the
 earlier messages still match and there’s room, Hancho moves the previous
 tokens into the larger window. Otherwise it releases the old model and
 processes the full history again. Hancho automatically chooses the context
 window, working batch and KV cache precision, including 8-bit when needed.
 **Context** shows token counts in the catalog and the active cache mode
 when a model is loaded.
+
+Between replies, Hancho can shrink the window when memory runs low and
+grow it again when there’s room. It keeps the weights loaded. Shrinking
+clears the prompt cache, so the next reply processes the saved chat again.
+**Idle resize** in Model Status shows the old and new window sizes and
+the change in buffer space. [How idle resizing works](docs/unified-memory.md#when-the-window-changes-between-replies)
+explains when Hancho waits and how much space it leaves for macOS.
 
 If the minimum window exceeds the budget, Hancho reports the limiting resource
 and estimated shortfall. See [how to check memory on a Mac](docs/unified-memory.md)
@@ -154,8 +168,26 @@ for the memory budgets and Qwen4 results.
 
 Chat runs locally. Explicit model searches on Hugging Face, imports and downloads
 require a network connection. Replies cannot automatically load image attachments.
-A link you click can open in your browser. Hancho has no model server, account
-setup, agent, tools or orchestration.
+A link you click can open in your browser. Hancho has no account setup or
+built-in agent. The Local API can return function calls to a connected app.
+Only that app can decide whether to run them.
+
+## Use the running model from another app
+
+Open **Settings → Local API** and turn on **Enable on this Mac**. Load a
+model, create a key for each client and copy the model ID. OpenAI Chat
+Completions and stateless Responses clients use `http://127.0.0.1:11437/v1` by default. Ollama clients
+use `http://127.0.0.1:11437` and must support a bearer header. Both share one
+in-process model with chat. API messages stay out of chat history. Settings
+shows whether the loaded model supports [client-side tool calling](docs/local-api.md#call-functions-from-a-client).
+
+Use the [Codex CLI profile](docs/local-api.md#use-codex-cli) to discover a running
+tool-capable model. Codex executes commands in its sandbox and sends the results
+back to Hancho. The profile starts in read-only mode.
+
+The listener is off by default. Closing the window leaves it running until
+you turn it off or quit Hancho. See the [connection guide and compatibility
+table](docs/local-api.md) for examples, limits and troubleshooting.
 
 ## How Hancho runs a model
 
@@ -175,6 +207,22 @@ inference in the app process. [Cargo.toml](Cargo.toml) pins the version of
   with Qwen4 35B-A3B IQ3_XXS on a 32 GiB M2 Pro, reply reuse cut median time
   to first visible text from **448 ms to 327 ms** with standard precision
   and thinking off.
+
+## Memory in the menu bar
+
+Click the memory chip in the macOS menu bar to see **Priority** or **All Usage**.
+The default readings are free and cached memory, loaded model buffers and the
+current context window. The last two appear when a model is loaded.
+Open **All Usage → Customize** to choose readings and drag them into order.
+Use **⌘Z** to undo a layout change. Right-click a reading to hide it.
+
+Open **Memory Settings** from the gear or press **⌘,** in the panel. Choose
+how much fits in the menu bar, switch between used and remaining amounts,
+set a global shortcut and opt in to alerts. Thresholds affect the display
+and notifications only. macOS pressure and the model's memory limits stay
+independent. Turn the menu bar item off or on in **Hancho → Settings → Menu Bar**.
+See the [menu bar guide](docs/menu-bar.md) for shortcuts, privacy and how
+to interpret each reading.
 
 ## Build from source
 
@@ -238,17 +286,17 @@ This version starts with a fresh `-chat.sqlite` database. Older databases
 stay on disk. Downloaded model files stay in their existing folder.
 Reopen any separately imported GGUF you want to use.
 
-### Try Swift Depot
+### Try SwiftDepot
 
-Run `mise build-depot` to build Hancho with [Swift Depot](tools/swift-depot/README.md).
+Run `mise build-swiftdepot` to build Hancho with [SwiftDepot](tools/swiftdepot/README.md).
 It restores locked dependencies into private worktree directories. After the
 first Xcode build, Debug builds reuse compiled Swift packages and the Rust
 runtime, compile Swift edits directly and sign the app on every build.
 The advisory GitHub update column can be five minutes old. Use
-`HANCHO_DEPOT_REFRESH=1 mise build-depot` to force a fresh lookup.
+`HANCHO_SWIFTDEPOT_REFRESH=1 mise build-swiftdepot` to force a fresh lookup.
 
-Try `HANCHO_SWIFT_PM=depot mise setup` for restoration alone or
-`mise benchmark-depot -- --signed` for full builds and incremental edits.
+Try `HANCHO_SWIFT_PM=swiftdepot mise setup` for restoration alone or
+`mise benchmark-swiftdepot -- --signed` for full builds and incremental edits.
 Ordinary `mise build`, betas and distribution builds stay on the Xcode path.
 
 ## Development

@@ -2,6 +2,47 @@ import Foundation
 import FritzChatCore
 import FritzChatUI
 
+/// Two consecutive idle samples must agree. A wider recovery threshold and
+/// cooldown keep a resize from immediately triggering its own reversal.
+struct IdleContextPolicy {
+    enum Direction { case grow, shrink }
+    private var pending: Direction?
+    private var nextGrowth: ContinuousClock.Instant?
+    private var nextShrink: ContinuousClock.Instant?
+
+    mutating func resetSamples() { pending = nil }
+
+    mutating func sample(_ pressure: DispatchSource.MemoryPressureEvent?, freeAndCached bytes: UInt64?,
+                         now: ContinuousClock.Instant) -> Direction? {
+        let gib: UInt64 = 1 << 30
+        guard let bytes, pressure == .normal || pressure == .warning else {
+            resetSamples()
+            return nil
+        }
+        let direction: Direction
+        if bytes < 2 * gib || (pressure == .warning && bytes < 5 * gib / 2) {
+            direction = .shrink
+        } else if pressure == .normal && bytes >= 3 * gib {
+            direction = .grow
+        } else {
+            resetSamples()
+            return nil
+        }
+        guard direction == pending else { pending = direction; return nil }
+        switch direction {
+        case .shrink:
+            if let nextShrink, now < nextShrink { return nil }
+            nextShrink = now.advanced(by: .seconds(30))
+            nextGrowth = nextShrink
+        case .grow:
+            if let nextGrowth, now < nextGrowth { return nil }
+            nextGrowth = now.advanced(by: .seconds(60))
+        }
+        resetSamples()
+        return direction
+    }
+}
+
 struct ModelStorage {
     private static let key = "modelsDirectory"
     private let defaults: UserDefaults
@@ -46,7 +87,7 @@ extension Workspace {
     /// Preserve the intended selection while a separate model window is open.
     typealias ModelTarget = Int64
 
-    var modelTarget: ModelTarget? { reply == nil ? history.chat.id : nil }
+    var modelTarget: ModelTarget? { canReplaceChat ? history.chat.id : nil }
 
     func use(_ model: LocalModel, for target: ModelTarget?) {
         guard let target, target == modelTarget, installed.contains(model.id) else { return }
@@ -104,7 +145,7 @@ extension Workspace {
         lookupTask = search
         defer {
             lookupTask = nil
-            if unloadWhenIdle { endOperation() }
+            endOperation()
         }
         return try await withTaskCancellationHandler { try await search.value } onCancel: { search.cancel() }
     }
@@ -184,6 +225,9 @@ extension Workspace {
     }
 
     func observeLoad(_ event: ModelEvent, model: String) {
+        api.modelID = event.modelID
+        api.generation = event.generation
+        api.toolCalling = event.toolCalling == true
         if event.type == .loading {
             status = LocalModelStatus(id: model, name: modelName(model), phase: .starting, loadProgress: event.fraction)
             return
@@ -196,6 +240,7 @@ extension Workspace {
             loaded.lastTiming = status?.lastTiming
         }
         status = loaded
+        monitorContext()
         if let memory = event.modelMemory {
             var fits = contextFits[model] ?? ModelContextFits()
             let lastFit = memory.quantized ? fits.quantized : fits.standard
@@ -216,13 +261,15 @@ extension Workspace {
         return !busy && installed.contains(id)
     }
 
-    func toggle(_ id: String) {
+    func toggle(_ id: String, replacing generation: UInt64? = nil) {
         guard canToggle(id) else { return }
         if status?.id != id {
+            guard approveChange(to: id, replacing: generation, send: false) else { return }
             load(id)
         } else if let task {
             unloadWhenIdle = true
             status?.phase = .stopping
+            api.interrupt()
             task.cancel()
         } else {
             unload()
@@ -251,6 +298,13 @@ extension Workspace {
         }
     }
 
+    func clearResidentModel() {
+        status = nil
+        api.modelID = nil
+        api.generation = nil
+        api.toolCalling = false
+    }
+
     func unload() {
         guard !busy else { return }
         status?.phase = .stopping
@@ -258,7 +312,7 @@ extension Workspace {
             defer { endOperation() }
             do {
                 try await runtime.run(ModelRequest(operation: .unload)) { _ in
-                    status = nil
+                    clearResidentModel()
                 }
             } catch {
                 status?.phase = .loaded

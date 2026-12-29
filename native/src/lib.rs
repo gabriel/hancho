@@ -1,5 +1,7 @@
-//! One app-owned model, no agent, provider connections, tools or routing.
-//! Network operations are limited to user-requested GGUF discovery and downloads.
+//! One app-owned model. The host never executes client tools.
+//! An optional, key-protected loopback service shares the resident model.
+mod api;
+
 use anyhow::{Context, Result, ensure};
 use fritz_gguf::{
     catalog::{BUNDLED_VERSION, CHAT_MODELS, ChatCatalog, MAX_BYTES},
@@ -41,6 +43,12 @@ enum Request {
         model: String,
     },
     Unload {},
+    Resize {
+        grow: bool,
+    },
+    Serve {
+        ticket: u64,
+    },
     Chat {
         directory: PathBuf,
         model: String,
@@ -67,18 +75,51 @@ struct Loaded {
     path: PathBuf,
     model: Arc<Model>,
     model_limit: usize,
+    info: api::ModelInfo,
+    settings: Value,
+    used_tokens: usize,
+}
+
+const REPLY_TOKENS: usize = 2048;
+
+// Leave room for the last exchange, a follow-up and a full reply. Once a
+// chat approaches its normal window, prepare for the next turn in advance.
+fn idle_window(current: usize, used: usize, limit: usize, grow: bool) -> Option<ChatWindow> {
+    let initial = ChatWindow::initial(limit);
+    let ceiling = limit.min(ChatWindow::MAXIMUM);
+    let required = used + REPLY_TOKENS + 512;
+    if !grow {
+        let target = required.max(initial.minimum).next_power_of_two();
+        return (target < current && target <= ceiling).then_some(ChatWindow {
+            minimum: target,
+            target,
+        });
+    }
+    let desired = required.max(used + REPLY_TOKENS + used / 4);
+    let target = desired.next_power_of_two().max(initial.target).min(ceiling);
+    // Avoid rebuilding for a single cache block unless that reaches the target.
+    let minimum = (current + (current / 4).max(1024))
+        .next_multiple_of(256)
+        .min(target);
+    (target > current).then_some(ChatWindow { minimum, target })
 }
 
 impl Loaded {
+    fn emit_loaded(&self, emit: &impl Fn(Value)) {
+        emit(json!({"type":"loaded","modelMemory":self.model.memory,
+                    "modelID":self.info.id,"generation":self.info.generation,
+                    "toolCalling":self.info.tools}));
+    }
+
     async fn reply(
-        &self,
+        &mut self,
         settings: &Value,
         messages: &[Message],
         emit: &(impl Fn(Value) + Sync),
     ) -> Result<()> {
         let mut request = settings.clone();
         request["messages"] = json!(messages);
-        request["limit"] = json!((self.model.context_size / 2).clamp(1, 2048));
+        request["limit"] = json!(self.default_limit());
         request["reuse_prompt"] = json!(true);
         emit(json!({"type":"generating"}));
         let (result, timing) = self.model.timed_chat(request, emit).await?;
@@ -86,6 +127,12 @@ impl Loaded {
             .as_str()
             .filter(|s| !s.trim().is_empty())
             .context("The model returned no text. Try a shorter question or another model.")?;
+        self.used_tokens = (result["input_tokens"]
+            .as_u64()
+            .context("Missing input count")?
+            + result["output_tokens"]
+                .as_u64()
+                .context("Missing output count")?) as usize;
         emit(json!({
             "type":"complete", "text":content, "truncated":result["truncated"],
             "timing": timing,
@@ -106,6 +153,9 @@ const CONTEXT_ERROR: &str =
 pub struct Session {
     loaded: Option<Loaded>,
     catalog: ChatCatalog,
+    hub: Arc<api::Hub>,
+    namespace: [u8; 16],
+    generation: u64,
 }
 
 fn validate_file(path: &Path) -> Result<()> {
@@ -130,7 +180,7 @@ impl Session {
         id: &str,
         expansion: Option<ChatWindow>,
         emit: &impl Fn(Value),
-    ) -> Result<&Loaded> {
+    ) -> Result<&mut Loaded> {
         ensure!(
             directory.is_absolute(),
             "Choose an absolute model directory."
@@ -153,6 +203,7 @@ impl Session {
                 .as_ref()
                 .is_none_or(|loaded| loaded.path != path)
         {
+            self.hub.publish(None);
             emit(json!({"type":"loading","fraction":0}));
             // A matching live prefix may fit inside a larger context with the same
             // weights. Otherwise release the old model before a fresh fit.
@@ -160,11 +211,15 @@ impl Session {
                 (Some(_), Some(previous)) if previous.path == path => Some(previous.model),
                 _ => None,
             };
-            let (architecture, model_limit) = if let Some(pin) = pin {
-                (pin.architecture.clone(), pin.context)
+            let (architecture, model_limit, settings) = if let Some(pin) = pin {
+                (pin.architecture.clone(), pin.context, pin.thinking(None)?)
             } else {
                 let (architecture, context) = gguf_metadata(&path).await?;
-                (architecture, context as usize)
+                (
+                    architecture,
+                    context as usize,
+                    json!({"disable_thinking":true}),
+                )
             };
             let window = expansion.unwrap_or_else(|| ChatWindow::initial(model_limit));
             ensure!(window.target <= model_limit, CONTEXT_ERROR);
@@ -173,9 +228,9 @@ impl Session {
                 .load(&path, &architecture, false, previous, progress)
                 .await
             {
-                // A fit warning arrives before weights are allocated. Retry once
-                // with bounded paging. Pass the original ceiling so a follow-up
-                // can use the rest of the minimum window's allocated block.
+                // Admit the minimum with bounded paging, then let the runtime
+                // fit more context against the remaining RAM and Metal after
+                // loading weights. Keep the original ceiling for both checks.
                 Err(error) if error.is::<LocalMemoryWarning>() => {
                     Model::load_with_context_fit(
                         &path,
@@ -191,15 +246,53 @@ impl Session {
                 }
                 result => result?,
             };
+            self.generation += 1;
+            let info = api::ModelInfo::new(self, id, &path, architecture, model_limit, &model);
+            self.hub.publish(Some(info.clone()));
             self.loaded = Some(Loaded {
                 path,
                 model,
                 model_limit,
+                used_tokens: 0,
+                info,
+                settings,
             });
         }
-        let loaded = self.loaded.as_ref().unwrap();
-        emit(json!({"type":"loaded","modelMemory":loaded.model.memory}));
+        let loaded = self.loaded.as_mut().unwrap();
+        loaded.emit_loaded(emit);
         Ok(loaded)
+    }
+
+    async fn resize(&mut self, grow: bool, emit: &impl Fn(Value)) {
+        let Some(loaded) = self.loaded.as_ref() else {
+            return;
+        };
+        let previous = loaded.model.context_size;
+        let Some(window) = idle_window(previous, loaded.used_tokens, loaded.model_limit, grow)
+        else {
+            return;
+        };
+        let mut loaded = self.loaded.take().unwrap();
+        match loaded
+            .model
+            .resize_idle_chat(window.minimum, window.target)
+            .await
+        {
+            Ok(Some(model)) => {
+                loaded.model = model;
+                if loaded.model.context_size != previous {
+                    self.hub.resize(&mut loaded.info, loaded.model.context_size);
+                    loaded.emit_loaded(emit);
+                }
+                self.loaded = Some(loaded);
+            }
+            // A failed shrink can leave the weights without a usable context.
+            // A later send reloads from the saved history as usual.
+            Ok(None) | Err(_) => {
+                self.hub.publish(None);
+                emit(json!({"type":"unloaded"}));
+            }
+        }
     }
 
     async fn run(&mut self, request: Request, emit: &(impl Fn(Value) + Sync)) -> Result<()> {
@@ -250,9 +343,12 @@ impl Session {
                 self.load(&directory, &model, None, emit).await?;
             }
             Request::Unload {} => {
+                self.hub.publish(None);
                 self.loaded = None;
                 emit(json!({"type":"unloaded"}));
             }
+            Request::Resize { grow } => self.resize(grow, emit).await,
+            Request::Serve { ticket } => self.serve(ticket, emit).await?,
             Request::Chat {
                 directory,
                 model,
@@ -336,8 +432,12 @@ pub unsafe extern "C" fn hancho_apply_catalog(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn hancho_create() -> *mut Session {
-    Box::into_raw(Box::new(Session::default()))
+pub extern "C" fn hancho_create(api: &api::LocalApi) -> *mut Session {
+    Box::into_raw(Box::new(Session {
+        hub: api.hub.clone(),
+        namespace: api.namespace,
+        ..Session::default()
+    }))
 }
 
 /// # Safety
@@ -454,6 +554,25 @@ mod tests {
         assert_eq!(ChatWindow::expanded(35_001, 48_000).unwrap().target, 48_000);
         assert!(ChatWindow::expanded(1025, 1024).is_none());
         assert!(ChatWindow::expanded(ChatWindow::MAXIMUM + 1, 1_048_576).is_none());
+    }
+
+    #[test]
+    fn idle_changes_protect_the_last_turn_reply_and_model_limits() {
+        let resize = |current, used, grow| idle_window(current, used, 1_048_576, grow);
+        assert_eq!(resize(32768, 100, false).unwrap().target, 4096);
+        assert_eq!(resize(32768, 11000, false).unwrap().target, 16384);
+        assert!(resize(32768, 31000, false).is_none());
+        assert!(resize(4096, 0, false).is_none());
+        assert!(idle_window(1024, 10, 1024, true).is_none());
+        let growth = resize(4096, 100, true).unwrap();
+        assert_eq!((growth.minimum, growth.target), (5120, 32768));
+        assert_eq!(resize(32768, 25000, true).unwrap().target, 65536);
+        assert_eq!(
+            idle_window(32768, 25000, 48000, true).unwrap().target,
+            48000
+        );
+        assert!(resize(262144, 250000, true).is_none());
+        assert!(resize(32768, 100, true).is_none());
     }
 
     #[test]

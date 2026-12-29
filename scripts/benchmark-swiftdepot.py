@@ -1,4 +1,4 @@
-"""Paired Hancho warm-cache timings in fresh, disposable Xcode workspaces."""
+"""Compare SwiftDepot and Xcode for Hancho in disposable workspaces with warm caches."""
 
 import argparse
 from contextlib import contextmanager
@@ -49,12 +49,12 @@ def measure(manager, root, locked, build, warm):
             "-configuration", "Debug", "-destination", f"platform=macOS,arch={platform.machine()}",
             "-derivedDataPath", derived, "-onlyUsePackageVersionsFromResolvedFile", "-skipPackageUpdates",
         ]
-        if manager != "depot":
+        if manager != "swiftdepot":
             restore, _ = timed([*xcode, "-resolvePackageDependencies"])
             packages = derived / "SourcePackages"
         else:
             restore, path = timed([
-                "scripts/swift-depot.sh", "--scratch", derived / "Packages",
+                "scripts/swiftdepot.sh", "--scratch", derived / "Packages",
                 *(["--offline"] if warm else []), "xcode", "Hancho.xcodeproj", "--scheme", "Hancho",
             ])
             packages = Path(path.strip())
@@ -94,7 +94,7 @@ def signed_checkout():
 
 
 def profiled_build(checkout, manager, env):
-    task = "build" if manager == "xcode" else "build-depot"
+    task = "build" if manager == "xcode" else "build-swiftdepot"
     start = time.perf_counter()
     phases = [("startup", start)]
     log = []
@@ -120,10 +120,10 @@ def signed_samples(manager, checkout, storage, locked, warm):
     env = dict(os.environ, HANCHO_BUILD_ROOT=str(storage), HANCHO_BUILD_PROFILE="1",
                HANCHO_CODE_SIGN_IDENTITY="-")
     for var in ("HANCHO_BUILD_ACTIVE", "HANCHO_DERIVED_DATA", "HANCHO_SOURCE_PACKAGES", "CARGO_TARGET_DIR",
-                "HANCHO_SWIFT_PM", "HANCHO_BETA_LIBRARIES", "HANCHO_DEPOT_BUILD", "CONFIGURATION"):
+                "HANCHO_SWIFT_PM", "HANCHO_BETA_LIBRARIES", "HANCHO_SWIFTDEPOT_BUILD", "CONFIGURATION"):
         env.pop(var, None)
-    if manager == "depot+xcode":
-        env["HANCHO_DEPOT_BUILD"] = "xcode"
+    if manager == "swiftdepot+xcode":
+        env["HANCHO_SWIFTDEPOT_BUILD"] = "xcode"
 
     source = checkout / "Sources/Hancho/HanchoApp.swift"
     original = source.read_bytes()
@@ -137,15 +137,15 @@ def signed_samples(manager, checkout, storage, locked, warm):
     results = {}
     try:
         for phase in (["fresh", "repeat", "edit1", "edit2"] if warm else ["fresh"]):
-            marker = f"Hancho Depot benchmark {phase}".encode() if phase.startswith("edit") else None
+            marker = f"Hancho SwiftDepot benchmark {phase}".encode() if phase.startswith("edit") else None
             if marker:
                 source.write_bytes(original.replace(anchor, anchor.replace(b"Hancho", marker)))
             duration, times = profiled_build(checkout, manager, env)
-            if warm and manager == "depot":
+            if warm and manager == "swiftdepot":
                 required = "reuse" if phase == "repeat" else "swiftc"
                 if required not in times or "xcode" in times or (phase == "repeat" and "swiftc" in times):
-                    raise RuntimeError(f"Unexpected Depot build path for {phase}: {times}")
-            elif manager != "depot" and "xcode" not in times:
+                    raise RuntimeError(f"Unexpected SwiftDepot build path for {phase}: {times}")
+            elif manager != "swiftdepot" and "xcode" not in times:
                 raise RuntimeError("Expected Xcode build")
             if not os.access(binary, os.X_OK) or (marker and marker not in binary.read_bytes()):
                 raise RuntimeError(f"Missing or stale executable for {phase}")
@@ -157,7 +157,7 @@ def signed_samples(manager, checkout, storage, locked, warm):
             if manager == "xcode":
                 packages = root / "DerivedData/SourcePackages"
             else:
-                (state,) = (root / "DerivedData-depot/Packages").glob("*/workspace-state.json")
+                (state,) = (root / "DerivedData-swiftdepot/Packages").glob("*/workspace-state.json")
                 packages = state.parent
             verify(packages, locked, checkout / RESOLVED)
             report = (app / "Contents/Resources/Libraries.txt").read_text()
@@ -175,7 +175,7 @@ def signed_samples(manager, checkout, storage, locked, warm):
 def benchmark_signed(parent, runs, locked):
     print("Signed Debug builds at HEAD. Fresh build directories, repeat and two real Swift edits.", flush=True)
     subprocess.run(["git", "log", "-1", "--oneline"], check=True)
-    order = ["xcode", "depot+xcode", "depot"]
+    order = ["xcode", "swiftdepot+xcode", "swiftdepot"]
     samples = {manager: [] for manager in order}
     for index in range(runs + 1):
         with signed_checkout() as checkout:
@@ -205,7 +205,7 @@ def main():
     parent = Path(os.environ["HANCHO_DERIVED_DATA"]).parent
     if args.signed:
         return benchmark_signed(parent, args.runs, locked)
-    order = ["xcode", "xcode+cache", "depot"] if args.build else ["xcode", "depot"]
+    order = ["xcode", "xcode+cache", "swiftdepot"] if args.build else ["xcode", "swiftdepot"]
     samples = {manager: [] for manager in order}
     subprocess.run(["xcodebuild", "-version"], check=True)
     print("Priming caches. Each sample gets new package and DerivedData directories.", flush=True)

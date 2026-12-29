@@ -348,6 +348,11 @@ import XCTest
     private func assertTinyFit(_ memory: LocalModelMemory, target: UInt32 = 1024,
                                minimum: UInt32 = 1024, transferFrom previous: LocalModelFit? = nil) throws -> LocalModelFit {
         let fit = try XCTUnwrap(memory.fit)
+        XCTAssertEqual(fit.minimumContextTokens, minimum)
+        XCTAssertEqual(fit.targetContextTokens, target)
+        XCTAssertGreaterThanOrEqual(fit.contextTokens, minimum)
+        XCTAssertLessThanOrEqual(fit.contextTokens, target)
+        XCTAssertTrue(fit.contextTokens == minimum || fit.contextTokens.isMultiple(of: 256))
         let allocated = (fit.contextTokens + 255) / 256 * 256
         XCTAssertEqual(memory.allocatedTokens, allocated)
         XCTAssertEqual(memory.contextTokens, fit.pageable ? min(allocated, target) : fit.contextTokens)
@@ -358,23 +363,21 @@ import XCTest
         XCTAssertGreaterThan(fit.systemBytes, 0)
         XCTAssertLessThanOrEqual(fit.systemBytes, fit.systemLimitBytes)
         XCTAssertLessThanOrEqual(fit.metalBytes, fit.metalLimitBytes)
+        if !fit.pageable || minimum == target { XCTAssertEqual(fit.checkedAfterLoad, false) }
         if let previous {
-            XCTAssertFalse(previous.pageable || fit.pageable)
+            XCTAssertFalse(fit.pageable)
             XCTAssertLessThanOrEqual(fit.transferBytes, 768 << 20)
             XCTAssertEqual(fit.contextTokens, target)
             XCTAssertEqual(fit.microbatchTokens, 128)
             XCTAssertEqual(fit.quantized, previous.quantized)
         } else if fit.pageable {
-            XCTAssertEqual(fit.contextTokens, minimum)
+            if fit.contextTokens > minimum { XCTAssertEqual(fit.checkedAfterLoad, true) }
             XCTAssertEqual(fit.microbatchTokens, 128)
             XCTAssertTrue(fit.quantized)
         } else {
             // Adaptive fitting tries 512 then 128, with Q8 and shorter
             // whole blocks available when the full allocation cannot fit.
             XCTAssertTrue([128, 512].contains(fit.microbatchTokens))
-            XCTAssertGreaterThanOrEqual(fit.contextTokens, minimum)
-            XCTAssertLessThanOrEqual(fit.contextTokens, target)
-            XCTAssertTrue(fit.contextTokens == minimum || fit.contextTokens.isMultiple(of: 256))
             // Conservatively scale this one-layer fixture's measured buffers
             // to the full window, F16 cache and preferred physical batch.
             let blocks = UInt64((target + allocated - 1) / max(allocated, 1))
@@ -495,6 +498,146 @@ import XCTest
         await reopened.shutdown()
     }
 
+    func testIdleChecksRequireSustainedRoomAndDoNotReverseAShrinkImmediately() {
+        let gib: UInt64 = 1 << 30
+        let start = ContinuousClock.now
+        var policy = IdleContextPolicy()
+        func sample(_ seconds: Int, _ level: DispatchSource.MemoryPressureEvent?, _ bytes: UInt64?) -> IdleContextPolicy.Direction? {
+            policy.sample(level, freeAndCached: bytes, now: start.advanced(by: .seconds(seconds)))
+        }
+        XCTAssertNil(sample(0, .warning, 2 * gib))
+        XCTAssertNil(sample(5, .normal, 2 * gib))
+        XCTAssertNil(sample(10, .warning, 2 * gib))
+        XCTAssertEqual(sample(15, .warning, 2 * gib), .shrink)
+        XCTAssertNil(sample(20, .normal, 4 * gib))
+        XCTAssertNil(sample(25, .normal, 4 * gib))
+        XCTAssertNil(sample(40, .warning, 4 * gib))
+        XCTAssertNil(sample(45, .normal, 4 * gib))
+        XCTAssertEqual(sample(50, .normal, 4 * gib), .grow)
+        XCTAssertNil(sample(55, .normal, 4 * gib))
+        XCTAssertNil(sample(60, .normal, 4 * gib))
+        XCTAssertNil(sample(65, .normal, gib))
+        XCTAssertEqual(sample(70, .normal, gib), .shrink)
+        XCTAssertNil(sample(130, .normal, 4 * gib))
+        XCTAssertNil(sample(135, nil, 4 * gib))
+        XCTAssertNil(sample(140, .normal, 4 * gib))
+        XCTAssertNil(sample(145, .normal, nil))
+        XCTAssertNil(sample(150, .critical, 4 * gib))
+    }
+
+    func testIdleShrinkReturnsBuffersAndReplaysHistoryWithoutLosingTheDraftOrLastAttempt() async throws {
+        let root = try directory()
+        let model = root.appending(path: "idle.gguf")
+        try TinyModel.write(to: model, contextLength: 65_536)
+        let workspace = try open(root)
+        let chat = workspace.history.chat
+        workspace.openFile(model, for: workspace.modelTarget)
+        try await waitForOperation(workspace)
+        workspace.editDraft("Hello", chat: chat.id)
+        workspace.send()
+        await workspace.checkIdleContext(freeAndCached: 1 << 30)
+        try await waitForOperation(workspace)
+        let before = try XCTUnwrap(workspace.status?.memory)
+        let usage = try XCTUnwrap(workspace.status?.lastUsage)
+        let attempt = try XCTUnwrap(workspace.memoryAttempt)
+        try assertTinyFit(before, target: 32_768, minimum: 4096)
+        workspace.editDraft("What else?", chat: chat.id)
+        await workspace.checkIdleContext(freeAndCached: 1 << 30)
+        XCTAssertEqual(workspace.status?.memory, before)
+        await workspace.checkIdleContext(freeAndCached: 1 << 30)
+        let after = try XCTUnwrap(workspace.status?.memory)
+        XCTAssertEqual(after.contextTokens, 4096)
+        if before.contextTokens == 4096 {
+            // A fit already at the floor keeps its context and live prompt.
+            XCTAssertEqual(after, before)
+        } else {
+            XCTAssertEqual(after.previousContextTokens, before.contextTokens)
+            XCTAssertEqual(after.previousBufferBytes, before.bufferBytes)
+            XCTAssertEqual(after.weightBytes, before.weightBytes)
+            XCTAssertEqual(after.quantized, before.quantized)
+            XCTAssertLessThan(after.bufferBytes, before.bufferBytes)
+        }
+        XCTAssertEqual(workspace.status?.lastUsage, usage)
+        XCTAssertEqual(workspace.memoryAttempt?.started, attempt.started)
+        XCTAssertEqual(workspace.memoryAttempt?.outcome, "Completed")
+        XCTAssertEqual(workspace.history.draft, "What else?")
+        XCTAssertTrue(workspace.canSend)
+        workspace.send()
+        try await waitForOperation(workspace)
+        let expectedReuse = before.contextTokens == 4096 ? usage.inputTokens + usage.outputTokens : 0
+        XCTAssertEqual(workspace.status?.lastUsage?.cachedInputTokens, expectedReuse)
+        workspace.editDraft("More?", chat: chat.id)
+        workspace.send()
+        try await waitForOperation(workspace)
+        XCTAssertGreaterThan(try XCTUnwrap(workspace.status?.lastUsage?.cachedInputTokens), 0)
+        XCTAssertEqual(workspace.history.turns.map(\.response), ["OK", "Again", "Again"])
+        XCTAssertEqual(workspace.status?.memory?.contextTokens, 4096)
+        await workspace.shutdown()
+    }
+
+    func testIdleGrowthReusesTheShorterCheckpointOnlyWhenTheChatStillMatches() async throws {
+        for edited in [false, true] {
+            let root = try directory()
+            let model = root.appending(path: "checkpoint.gguf")
+            try TinyModel.write(to: model, contextLength: 65_536)
+            let runtime = try NativeRuntime()
+            var loaded: UInt32?
+            try await runtime.run(ModelRequest(operation: .load, directory: root.path, model: model.path)) { event in
+                if event.type == .loaded { loaded = event.modelMemory?.contextTokens }
+            }
+            // Under pressure the initial fit can already be at the minimum.
+            // A no-op shrink emits nothing, so retain the actual loaded window.
+            var window = try XCTUnwrap(loaded)
+            try await runtime.run(ModelRequest(operation: .resize, grow: false)) { event in
+                XCTAssertEqual(event.type, .loaded)
+                let shrunk = try XCTUnwrap(event.modelMemory)
+                XCTAssertEqual(shrunk.previousContextTokens, window)
+                XCTAssertLessThan(shrunk.contextTokens, window)
+                window = shrunk.contextTokens
+            }
+            XCTAssertEqual(window, 4096)
+
+            // TinyModel writes a different assistant cue on replay. The live
+            // sequence won't match, but the prompt up to the cue still can.
+            var request = ModelRequest(operation: .chat, directory: root.path, model: model.path, messages: [
+                Message(role: .user, content: "Hello"), Message(role: .assistant, content: "OK"),
+                Message(role: .user, content: "What else?")
+            ])
+            var input: UInt64 = 0
+            try await runtime.run(request) { event in
+                XCTAssertNotEqual(event.type, .loading)
+                if event.type == .complete {
+                    XCTAssertEqual(event.text, "Again")
+                    input = try XCTUnwrap(event.usage?.inputTokens)
+                }
+            }
+            XCTAssertGreaterThan(input, 0)
+            // Native pressure and Metal limits remain live in the test host.
+            // If optional growth declines, the same prefix must still work.
+            try await runtime.run(ModelRequest(operation: .resize, grow: true)) { event in
+                XCTAssertEqual(event.type, .loaded)
+                let grown = try XCTUnwrap(event.modelMemory)
+                XCTAssertEqual(grown.previousContextTokens, window)
+                XCTAssertGreaterThan(grown.contextTokens, 4096)
+                XCTAssertGreaterThan(try XCTUnwrap(grown.fit?.transferBytes), 0)
+                window = grown.contextTokens
+            }
+            if edited { request.messages?[0] = Message(role: .user, content: "Changed") }
+            request.messages?.append(Message(role: .assistant, content: "Again"))
+            request.messages?.append(Message(role: .user, content: "More?"))
+            var cached: UInt64?
+            try await runtime.run(request) { event in
+                XCTAssertNotEqual(event.type, .loading)
+                if event.type == .loaded { XCTAssertEqual(event.modelMemory?.contextTokens, window) }
+                if event.type == .complete { cached = event.usage?.cachedInputTokens }
+            }
+            let reused = try XCTUnwrap(cached)
+            XCTAssertEqual(reused > 0, !edited)
+            XCTAssertLessThan(reused, input)
+            await runtime.shutdown()
+        }
+    }
+
     private func assertTinyRefit(_ windows: [LocalModelMemory], usage: LocalModelUsage?,
                                  reusable: UInt64 = 0) throws {
         XCTAssertEqual(windows.count, 2)
@@ -507,9 +650,9 @@ import XCTest
         let expanded = try XCTUnwrap(windows.last)
         let fit = try XCTUnwrap(expanded.fit)
         let transferred = fit.transferBytes > 0
-        if reusable == 0 || first.pageable || fit.pageable {
+        if reusable == 0 || fit.pageable {
             XCTAssertFalse(transferred)
-        } else if !transferred {
+        } else if !transferred && !first.pageable {
             // A cold refit can succeed when copying the exact prefix cannot.
             // The transfer keeps the old allocation, reserves one extra GiB
             // and allows up to 768 MiB for temporary sequence state.

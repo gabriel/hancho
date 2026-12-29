@@ -42,6 +42,7 @@ import XCTest
             {"type":"error","message":"Insufficient unified memory","memoryFailure":{"reason":"system","fit":{
               "systemBytes":13366328320,"systemLimitBytes":11932139520,"metalBytes":12594124800,
               "metalLimitBytes":14301773824,"transferBytes":0,"contextTokens":4096,
+              "minimumContextTokens":4096,"targetContextTokens":32768,
               "microbatchTokens":128,"quantized":true,"pageable":true,"expandedMetal":false}}}
             """.utf8))
         XCTAssertNil(workspace.beginInference(model, operation: "Send"))
@@ -60,6 +61,7 @@ import XCTest
         let failure = try XCTUnwrap(workspace.memoryAttempt?.failure)
         XCTAssertEqual(failure.reason, .system)
         XCTAssertEqual(failure.fit?.contextTokens, 4096)
+        XCTAssertEqual(failure.fit?.targetContextTokens, 32_768)
         XCTAssertEqual(failure.fit?.microbatchTokens, 128)
         XCTAssertEqual(failure.fit?.quantized, true)
 
@@ -101,6 +103,51 @@ import XCTest
         XCTAssertEqual(workspace.memoryAttempt?.outcome, "Loaded")
         XCTAssertEqual(workspace.status?.memory?.extraContextTokens, 200)
         XCTAssertEqual(workspace.status?.lastUsage?.cachedInputTokens, 2614)
+
+        // Replay Muse's 32K fit with the reported free and cached memory.
+        // A deliberate expansion and block padding must stay distinct.
+        let expanded = try JSONDecoder().decode(ModelEvent.self, from: Data("""
+            {"type":"loaded","modelMemory":{"weightBytes":13111281664,"contextBytes":931201024,
+              "computeBytes":164279296,"mappedBytes":0,"contextTokens":32768,"allocatedTokens":32768,
+              "batchTokens":512,"microbatchTokens":128,"quantized":true,"fit":{
+              "systemBytes":14206761984,"systemLimitBytes":18253611008,"metalBytes":13419878400,
+              "metalLimitBytes":19327352832,"transferBytes":0,"contextTokens":32768,
+              "microbatchTokens":128,"quantized":true,"pageable":true,"expandedMetal":false,
+              "minimumContextTokens":4096,"targetContextTokens":32768,"checkedAfterLoad":true,
+              "contextSystemLimitBytes":2319282339,"contextMetalLimitBytes":6972538880}}}
+            """.utf8))
+        XCTAssertNil(workspace.beginInference(model, operation: "Load"))
+        workspace.observeLoad(ModelEvent(type: .loading, fraction: 1), model: model)
+        workspace.observeLoad(expanded, model: model)
+        workspace.finishInference()
+        try await capture(popover, name: "memory-expanded", afterDisclosure: true)
+        XCTAssertEqual(workspace.status?.memory?.contextTokens, 32_768)
+        XCTAssertEqual(workspace.status?.memory?.fit?.minimumContextTokens, 4096)
+        XCTAssertEqual(workspace.status?.memory?.extraContextTokens, 0)
+        XCTAssertNil(workspace.status?.lastUsage)
+        XCTAssertEqual(workspace.contextFits[model]?.quantized, 32_768)
+
+        let smaller = try JSONDecoder().decode(ModelEvent.self, from: Data("""
+            {"type":"loaded","modelMemory":{"weightBytes":13111281664,"contextBytes":120127488,
+              "computeBytes":134919168,"mappedBytes":0,"contextTokens":4096,"allocatedTokens":4096,
+              "batchTokens":512,"microbatchTokens":128,"quantized":true,
+              "previousContextTokens":32768,"previousBufferBytes":14206761984}}
+            """.utf8))
+        workspace.status?.memory = smaller.modelMemory
+        try await capture(popover, name: "memory-idle-shrink", afterDisclosure: true)
+        let grown = try JSONDecoder().decode(ModelEvent.self, from: Data("""
+            {"type":"loaded","modelMemory":{"weightBytes":13111281664,"contextBytes":931201024,
+              "computeBytes":164279296,"mappedBytes":0,"contextTokens":32768,"allocatedTokens":32768,
+              "batchTokens":512,"microbatchTokens":128,"quantized":true,
+              "previousContextTokens":4096,"previousBufferBytes":13366328320,"fit":{
+              "systemBytes":1095480320,"systemLimitBytes":1178431651,"metalBytes":1065064448,
+              "metalLimitBytes":6733228032,"transferBytes":67108864,"contextTokens":32768,
+              "microbatchTokens":128,"quantized":true,"pageable":false,"expandedMetal":false,
+              "minimumContextTokens":5120,"targetContextTokens":32768}}}
+            """.utf8))
+        workspace.status?.memory = grown.modelMemory
+        try await capture(popover, name: "memory-idle-growth", afterDisclosure: true)
+        workspace.status?.memory = expanded.modelMemory
 
         // The same popover must grow beyond its viewport and let the user
         // reach the system readings beneath the newly loaded model.
@@ -160,7 +207,12 @@ import XCTest
 
         workspace.editDraft("Help me plan a weekend in the mountains", chat: workspace.history.chat.id)
         workspace.newChat()
-        let settings = NSHostingController(rootView: HanchoSettings(updater: AppUpdater(), workspace: workspace))
+        let updater = AppUpdater()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: root.lastPathComponent))
+        defer { defaults.removePersistentDomain(forName: root.lastPathComponent) }
+        let menu = MemoryMenuController(workspace: workspace, updater: updater,
+                                        preferences: MemoryPreferences(defaults: defaults))
+        let settings = NSHostingController(rootView: HanchoSettings(updater: updater, workspace: workspace, menu: menu))
         let panel = NSWindow(contentViewController: settings)
         panel.isReleasedWhenClosed = false
         panel.setContentSize(NSSize(width: 720, height: 500))
@@ -169,10 +221,13 @@ import XCTest
         try await capture(panel, name: "settings-models")
         let split = try XCTUnwrap(find(NSSplitView.self, in: settings.view))
         let sidebar = try XCTUnwrap(find(NSTableView.self, in: try XCTUnwrap(split.arrangedSubviews.first)))
-        XCTAssertEqual(sidebar.numberOfRows, 3)
+        XCTAssertEqual(sidebar.numberOfRows, 5)
         sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
-        try await capture(panel, name: "settings-archive")
+        try await capture(panel, name: "settings-api-off")
         XCTAssertEqual(sidebar.selectedRow, 1)
+        sidebar.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+        try await capture(panel, name: "settings-archive")
+        XCTAssertEqual(sidebar.selectedRow, 2)
         XCTAssertEqual(settings.view.bounds.width, 720, accuracy: 1)
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.setContentSize(NSSize(width: 640, height: 400))
@@ -182,9 +237,51 @@ import XCTest
         XCTAssertEqual(workspace.history.draft, "What should I take on a short hike?")
         workspace.deleteArchivedChat(try XCTUnwrap(workspace.history.archived.first?.id))
         try await capture(panel, name: "settings-archive-empty")
-        sidebar.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+        sidebar.selectRowIndexes(IndexSet(integer: 3), byExtendingSelection: false)
+        try await capture(panel, name: "settings-menu-bar")
+        XCTAssertEqual(sidebar.selectedRow, 3)
+        try assertMinimumSettingsLayout(settings.view)
+        sidebar.selectRowIndexes(IndexSet(integer: 4), byExtendingSelection: false)
         try await capture(panel, name: "settings-updates")
-        XCTAssertEqual(sidebar.selectedRow, 2)
+        XCTAssertEqual(sidebar.selectedRow, 4)
+        await workspace.shutdown()
+    }
+
+    func testLocalAPISettingsShowTheResidentModelAndClientsAtBothWidths() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let api = LocalAPI(port: 0)
+        let workspace = try Workspace(database: root.appending(path: "api.sqlite"),
+                                      modelStorage: .init(override: root), runtime: NativeRuntime(api: api),
+                                      readPressure: { .normal })
+        removeFixture(root, afterClosing: workspace)
+        let file = root.appending(path: "Test model.gguf")
+        try TinyModel.write(to: file)
+        workspace.openFile(file, for: workspace.modelTarget)
+        await workspace.task?.value
+        workspace.toggle(file.path)
+        await workspace.task?.value
+        _ = try await api.createKey(label: "Local editor")
+        await api.enable()
+        XCTAssertTrue(api.running)
+        XCTAssertNotNil(api.modelID)
+        let settings = NSHostingController(rootView: HanchoSettings(updater: AppUpdater(), workspace: workspace))
+        let panel = NSWindow(contentViewController: settings)
+        panel.isReleasedWhenClosed = false
+        panel.appearance = NSAppearance(named: .aqua)
+        panel.setContentSize(NSSize(width: 720, height: 560))
+        panel.makeKeyAndOrderFront(nil)
+        defer { close(panel) }
+        try await Task.sleep(for: .milliseconds(180))
+        let split = try XCTUnwrap(find(NSSplitView.self, in: settings.view))
+        let sidebar = try XCTUnwrap(find(NSTableView.self, in: try XCTUnwrap(split.arrangedSubviews.first)))
+        sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        try await capture(panel, name: "settings-api")
+        XCTAssertEqual(sidebar.selectedRow, 1)
+        panel.appearance = NSAppearance(named: .darkAqua)
+        panel.setContentSize(NSSize(width: 640, height: 400))
+        try await capture(panel, name: "settings-api-dark")
+        try assertMinimumSettingsLayout(settings.view)
         await workspace.shutdown()
     }
 
@@ -265,6 +362,7 @@ import XCTest
         let models = NSHostingController(rootView: LocalModelsView(workspace: workspace))
         let modelsWindow = NSWindow(contentViewController: models)
         modelsWindow.isReleasedWhenClosed = false
+        modelsWindow.animationBehavior = .none
         modelsWindow.title = "Local Models"
         modelsWindow.appearance = window.appearance
         modelsWindow.toolbarStyle = .unified
@@ -823,6 +921,7 @@ import XCTest
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.toolbarStyle = .unified
+        window.animationBehavior = .none
         window.titleVisibility = .visible
         window.contentViewController = controller
         window.setContentSize(NSSize(width: 940, height: 700))
@@ -897,7 +996,7 @@ import XCTest
         return (workspace, window, defaults)
     }
 
-    private func removeFixture(_ root: URL, afterClosing workspace: Workspace) {
+    func removeFixture(_ root: URL, afterClosing workspace: Workspace) {
         addTeardownBlock { @MainActor [weak workspace] in
             // SwiftUI can retain a closing row for the end of its animation.
             // Wait for the workspace to release SQLite before removing the file.
@@ -934,7 +1033,7 @@ import XCTest
         })
     }
 
-    private func click(_ point: NSPoint, in window: NSWindow) throws {
+    func click(_ point: NSPoint, in window: NSWindow) throws {
         func event(_ type: NSEvent.EventType) throws -> NSEvent {
             try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -955,7 +1054,7 @@ import XCTest
 
     /// View-only bitmaps omit native glass and selection layers. Capture only
     /// this synthetic window in our process, excluding the desktop and other windows.
-    private func capture(_ window: NSWindow, name: String, afterDisclosure: Bool = false) async throws {
+    func capture(_ window: NSWindow, name: String, afterDisclosure: Bool = false) async throws {
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(160))
         window.layoutIfNeeded()

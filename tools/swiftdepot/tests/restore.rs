@@ -26,7 +26,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let root = tempfile::Builder::new()
-            .prefix("swift depot ")
+            .prefix("swiftdepot checkout ")
             .tempdir()
             .unwrap();
         let dir = root.path();
@@ -107,14 +107,14 @@ let package = Package(name: "Kit", products: [.library(name:"Kit",targets:["Kit"
         command
     }
 
-    fn depot(&self, scratch: &str) -> Command {
-        let mut cmd = self.command(env!("CARGO_BIN_EXE_swift-depot"));
+    fn swiftdepot(&self, scratch: &str) -> Command {
+        let mut cmd = self.command(env!("CARGO_BIN_EXE_swiftdepot"));
         cmd.args(["--cache", "cache", "--scratch", scratch]);
         cmd
     }
 
     fn xcode(&self, scratch: &str, offline: bool) -> Command {
-        let mut cmd = self.depot(scratch);
+        let mut cmd = self.swiftdepot(scratch);
         if offline {
             cmd.arg("--offline");
         }
@@ -272,7 +272,7 @@ let package = Package(name: "Client", dependencies: [.package(url: "https://exam
     let original = fs::read(dir.join("Package.resolved")).unwrap();
     checked(
         fixture
-            .depot("cold")
+            .swiftdepot("cold")
             .args(["package", "Client"])
             .output()
             .unwrap(),
@@ -280,7 +280,7 @@ let package = Package(name: "Client", dependencies: [.package(url: "https://exam
     fs::remove_dir_all(fixture.root.path().join("Kit")).unwrap();
     let warm = checked(
         fixture
-            .depot("warm")
+            .swiftdepot("warm")
             .args(["--offline", "package", "Client"])
             .output()
             .unwrap(),

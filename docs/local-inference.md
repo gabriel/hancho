@@ -155,10 +155,20 @@ counter did not increase. Existing swap was already in use.
   See [unified memory measurements](unified-memory.md) for the limits,
   failed loads and larger-model trials. The catalog and first pass
   continue to exclude pageable app memory.
+- After admitting the minimum on a retry, load the weights once. Before
+  creating a context, check how much free and cached memory remains above
+  the 2 GiB reserve. Check remaining Metal separately. Search for the
+  largest fitting window up to the original target with the same cache
+  precision and microbatch. Charge just the cache, state and compute
+  buffers against those new limits. Keep the full estimate within both
+  original budgets. Sample memory after each probe. If the budget drops
+  below a previously accepted candidate during the search, look below
+  that candidate once more. If the larger allocation fails, release it
+  and try the admitted minimum once.
 - For a long conversation, use the template’s actual token count plus the
   output allowance. Try one larger window, up to 262,144 tokens and the
   model’s own limit. Refuse a fit that would omit part of the prompt.
-  On a minimum-window retry, use the capacity llama.cpp reports up to
+  On a foreground retry, use the capacity llama.cpp reports up to
   that target. The backend [rounds up to 256-token blocks](https://github.com/ggml-org/llama.cpp/blob/6a72ead8115d17ffe8d37bd32d49cd1135548f96/src/llama-context.cpp#L446-L461).
   For example, a Muse inventory prompt needed 4,664 tokens including
   reply space. Its follow-up needed 4,704. Both fit in the same
@@ -172,6 +182,24 @@ counter did not increase. Existing swap was already in use.
   its replacement. Unmap the temporary pages immediately after restoration.
   If transfer is unavailable, release the model and fit a fresh window
   for the full history. No partial reply is replayed.
+- [Between replies](unified-memory.md#when-the-window-changes-between-replies),
+  use the last completed input and output counts, plus 512 tokens for a
+  follow-up and 2,048 for a reply. To shrink, round that need up to a
+  power of two, with a 4,096-token floor. Skip the change if it would
+  discard live tokens or fail to reduce buffer use. Release the old
+  context before creating a smaller one. Retain the weights, discard
+  cached prompt state and replay the saved conversation on the next send.
+  If allocation fails after release, unload and allow a fresh load on send.
+- For optional growth, aim for 32,768 tokens or the next power of two
+  that covers the recent exchange, a reply and the larger of 512 tokens
+  or a quarter of recent usage. Respect both the model and 262,144-token
+  limits. Look for at least 25% growth or 1,024 extra tokens, whichever
+  is larger, unless the target is closer. Use a 128-token microbatch
+  and keep cache precision. Budget the whole new context and up to
+  768 MiB of sequence data **alongside** the current window, leaving
+  3 GiB of free and cached memory. Require normal pressure and ordinary
+  Metal headroom. Verify restored positions before switching. A failed
+  optional growth leaves the original window available.
 - Check pressure before starting. An unreadable or unknown level blocks
   the request. A warning allows loading and generation to continue.
   On a macOS [critical event](https://developer.apple.com/documentation/dispatch/dispatchsource/memorypressureevent),
@@ -188,10 +216,111 @@ batch of 128. This comes from llama.cpp’s allocation estimator using the
 GGUF metadata and tensor sizes. It includes compute buffers and excludes
 the 2 GiB host reserve.
 
-For example, a 32 GiB Mac can show 61% available with 11 GiB free or cached
+For example, a 32 GiB Mac can have 61% available with 11 GiB free or cached
 and 8.5 GiB of pageable app memory. The first pass leaves 9 GiB for the
 model. The retry counts up to 8 GiB more, allowing this build to load if
 Metal also has room and pressure stays below critical.
+
+### Why a new chat can use more than 4,096 tokens
+
+This file declares a training context of 1,048,576 tokens. Hancho aims for
+32,768 in a new conversation. The previous retry always stopped at the
+minimum. Here are the estimates from this GGUF with Q8 and a 128-token
+microbatch. The 12.21 GiB of weights are constant across rows.
+
+| Tokens | Cache and state (MiB) | Compute (MiB) | Total (GiB) | Metal portion (GiB) |
+| ---: | ---: | ---: | ---: | ---: |
+| 4,096 | 114.56 | 128.67 | 12.45 | 11.73 |
+| 8,192 | 225.06 | 132.67 | 12.56 | 11.84 |
+| 16,384 | 446.06 | 140.67 | 12.78 | 12.06 |
+| 32,768 | 888.06 | 156.67 | 13.23 | 12.50 |
+
+The difference from 4K to 32K is **801.5 MiB**. In a replay with 4.16 GiB
+free or cached after loading weights, 2.16 GiB remains above the reserve.
+The 32K cache, state and scratch buffers need about 1.02 GiB. With enough
+Metal and room in the original budgets, the retry selects 32,768. The
+additional 3.50 GiB of pageable app memory in the reported 7.66 GiB
+total does not fund this expansion. These are budget checks using a
+reported snapshot. Live memory changes between loading and generation.
+
+With the wider total held at 7.66 GiB and the initial budgets above,
+the same search measured the following windows directly from the GGUF.
+The replay assumes a 24 GiB Metal recommendation, no other allocations
+in the app and warning pressure. At normal pressure the 4.16 GiB example
+also reached 32,768 tokens.
+
+| Free and cached after weights (GiB) | Selected tokens |
+| ---: | ---: |
+| 2.00 | 4,096 |
+| 2.50 | 13,568 |
+| 2.75 | 22,784 |
+| 3.00 | 32,000 |
+| 4.16 | 32,768 |
+
+### Growing a loaded 4K chat while idle
+
+The old 4K window stays allocated until the new window works. A separate
+replay used the same GGUF estimates, normal pressure, enough Metal space
+and a 64 MiB state copy. The idle fit leaves 3 GiB for the host.
+
+| Free and cached with 4K loaded (GiB) | Selected tokens |
+| ---: | ---: |
+| 3.25 | 4,096 |
+| 3.50 | 11,264 |
+| 3.75 | 20,480 |
+| 4.00 | 29,696 |
+| 4.16 | 32,768 |
+
+The state copy depends on the chat. At 4.16 GiB with a 256 MiB copy,
+the result drops to 28,672. At warning pressure optional growth waits.
+The production search matched an exhaustive comparison of the measured
+costs in 2,809 checks, including exact and one-byte-short budgets.
+
+With a one-layer Metal fixture, two low-memory samples supplied to the
+app reduced a 32,768-token window to 4,096 for a short chat and 16,384
+for an 11,027-token input. The next send reprocessed the saved messages.
+After the longer chat grew back to 32,768, it reused 11,109 of 11,221
+input tokens. A separate run with the first message edited reused zero.
+
+### Checking cache transfer on real models
+
+On a 24 GiB M4 Pro, a CPU diagnostic memory-mapped Muse Glimmer with
+weight repacking off, a Q8 cache and a 128-token microbatch. At 32,768
+tokens it predicted “Paris” for “The capital of France is”. The diagnostic
+asked the native runtime to shrink to 4,096, then replayed the first five
+tokens. When pressure returned to normal, the runtime copied 142,864 bytes
+of state and restored 32,768 tokens. It reused all five prefix tokens and
+predicted the identical next token (13796). The weights stayed loaded.
+This checks Muse’s cache on CPU. The app’s Metal load was 4,147 MiB short
+in a separate attempt on the same Mac.
+
+For the Metal path, a headless Hancho chat with Qwen 3.5 0.8B Q4_K_M
+answered “42” for 17 + 25. After two simulated low readings it shrank
+from 32,768 to 4,096, released 739.77 MiB of buffers and answered “84”
+when asked to double the answer. The live timer restored 32,768 within
+43 seconds of starting the test. The model reused 44 of 75 input tokens
+and answered “85” when asked to add one. The return to 32,768 added
+343 MiB because both resizes used a 128-token microbatch, down from 512
+at load. A second timed run reproduced all three answers and the resize.
+With sustained warning pressure a separate run stayed at 4,096.
+
+### Checking generation at 32K
+
+On the 24 GiB M4 Pro during this test, Hancho's Metal path reported a
+9.07 GiB unified budget, below the 12.45 GiB minimum. A separate CPU
+diagnostic memory-mapped the same GGUF with weight repacking off and
+allocated a 32,768-token Q8 window. It returned “42” for 17 plus 25
+after 651 seconds including load, using 166 input tokens and generating
+31 tokens. Pressure stayed at warning. The CPU run confirms the model
+can generate at this window size. Hancho uses Metal for chat.
+
+To exercise the foreground retry on Metal under controlled conditions,
+a one-layer fixture used Hancho’s session with the retry selected
+explicitly. The first 4,577-token prompt previously overflowed the 4,096
+window. The updated runtime started at 32,768 and answered it. A second
+prompt with 31,202 input tokens plus a 2,048-token reply allowance
+grew to 65,536. The runtime transferred 677,600 bytes of state and reused
+all 4,578 tokens from the first exchange.
 
 ### Two live turns on a 24 GiB M4 Pro
 

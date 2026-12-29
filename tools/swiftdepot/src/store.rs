@@ -47,7 +47,7 @@ fn field(hash: &mut Sha256, data: &[u8]) {
 
 pub fn key(parts: &[&[u8]]) -> String {
     let mut hash = Sha256::new();
-    field(&mut hash, b"swift-depot-cache-v1");
+    field(&mut hash, b"swiftdepot-cache-v1");
     for part in parts {
         field(&mut hash, part);
     }

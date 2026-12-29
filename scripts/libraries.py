@@ -134,7 +134,7 @@ def development_updates(pins, cache):
     # revisions, even on a hit. Beta signing has its own live, fail-closed path.
     key = hashlib.sha256(json.dumps(pins, sort_keys=True).encode()).hexdigest()
     path = cache / f"{key}.json"
-    if not os.getenv("HANCHO_DEPOT_REFRESH") and path.is_file():
+    if not os.getenv("HANCHO_SWIFTDEPOT_REFRESH") and path.is_file():
         try:
             if 0 <= time.time() - path.stat().st_mtime < 300:
                 data = json.loads(path.read_bytes())
@@ -204,4 +204,4 @@ def report(update_cache=None):
 
 
 if __name__ == "__main__":
-    report(Path(os.environ["HANCHO_DEPOT_CACHE"]) / "updates" if sys.argv[1:] == ["--depot-debug"] else None)
+    report(Path(os.environ["HANCHO_SWIFTDEPOT_CACHE"]) / "updates" if sys.argv[1:] == ["--swiftdepot-debug"] else None)

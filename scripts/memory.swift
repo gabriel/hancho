@@ -29,8 +29,16 @@ func pages(_ host: host_t) -> vm_statistics64_data_t {
     return vm
 }
 
-guard CommandLine.arguments.count <= 2, let samples = Int(CommandLine.arguments.dropFirst().first ?? "1"),
-      samples > 0 else { fail("Usage: xcrun swift scripts/memory.swift [positive sample count]") }
+let usage = "Usage: hancho-memory [--json] [positive sample count]"
+var arguments = CommandLine.arguments.dropFirst()
+if arguments.first == "--help" {
+    print(usage)
+    print("Read system memory once per second. The table uses GiB. JSON lines use bytes.")
+    exit(0)
+}
+let json = arguments.first == "--json"
+if json { arguments = arguments.dropFirst() }
+guard arguments.count <= 1, let samples = Int(arguments.first ?? "1"), samples > 0 else { fail(usage) }
 guard let device = MTLCreateSystemDefaultDevice(), device.hasUnifiedMemory else {
     fail("This diagnostic requires a unified memory Metal device.")
 }
@@ -44,9 +52,11 @@ let page = Double(pageSize) / gib
 let ram = Double(ProcessInfo.processInfo.physicalMemory) / gib
 let usable = kernelValue("hw.memsize_usable", UInt64(0)).map { String(format: "%.2f", Double($0) / gib) }
 let recommendation = Double(device.recommendedMaxWorkingSetSize) / gib
-print(String(format: "GiB   RAM %.2f   VM usable %@   Metal recommendation %.2f   Single buffer limit %.2f",
-             ram, usable ?? "unknown", recommendation, Double(device.maxBufferLength) / gib))
-print("Pressure   Unused  Free+cache  Host est.  Available   Wired  Compressed    Swap  Swap-in  Swap-out")
+if !json {
+    print(String(format: "GiB   RAM %.2f   VM usable %@   Metal recommendation %.2f   Single buffer limit %.2f",
+                 ram, usable ?? "unknown", recommendation, Double(device.maxBufferLength) / gib))
+    print("Pressure   Unused  Free+cache  Host est.  Available   Wired  Compressed    Swap  Swap-in  Swap-out")
+}
 var previous: vm_statistics64_data_t?
 for index in 0..<samples {
     if index > 0 { Thread.sleep(forTimeInterval: 1) }
@@ -65,7 +75,25 @@ for index in 0..<samples {
     let compressed = Double(vm.compressor_page_count)
     let occupied = Double(vm.internal_page_count) + wired + compressed - Double(vm.purgeable_count)
     let immediate = max(0, ram - max(0, occupied) * page)
-    let cached = min(immediate, reclaimable * page)
+    let cached = min(available, immediate, reclaimable * page)
+    if json {
+        var row: [String: Any] = [
+            "pressure": pressure.trimmingCharacters(in: .whitespaces),
+            "total": ProcessInfo.processInfo.physicalMemory, "available": UInt64(available * gib),
+            "freeAndCached": UInt64(cached * gib), "pageable": UInt64((available - cached) * gib),
+            "unused": UInt64(unused * page * gib), "hostEstimate": UInt64(immediate * gib),
+            "wired": UInt64(wired * page * gib), "compressed": UInt64(compressed * page * gib),
+            "swap": swap.xsu_used, "metalRecommendation": device.recommendedMaxWorkingSetSize
+        ]
+        if let previous, vm.swapins >= previous.swapins, vm.swapouts >= previous.swapouts {
+            row["swapIn"] = (vm.swapins - previous.swapins) * UInt64(pageSize)
+            row["swapOut"] = (vm.swapouts - previous.swapouts) * UInt64(pageSize)
+        }
+        let line = try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys])
+        FileHandle.standardOutput.write(line + Data([0x0a]))
+        previous = vm
+        continue
+    }
     let traffic = previous.map {
         String(format: "%8.3f %9.3f", Double(vm.swapins - $0.swapins) * page, Double(vm.swapouts - $0.swapouts) * page)
     } ?? "       -         -"
