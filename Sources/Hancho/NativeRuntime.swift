@@ -84,9 +84,7 @@ final class NativeRuntime: @unchecked Sendable {
         func receive(_ data: Data) {
             do {
                 let event = try JSONDecoder().decode(ModelEvent.self, from: data)
-                if event.type == .error {
-                    throw ChatFailure(event.message ?? "Local inference failed.")
-                }
+                if let error = event.error { throw error }
                 continuation.yield(event)
             } catch {
                 continuation.finish(throwing: error)

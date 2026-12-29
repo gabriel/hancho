@@ -21,6 +21,7 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
     let memoryGB: Int
     let contextTokens: UInt32
     let repository: String?
+    private var catalogDisplayName: String?
     private var description: String?
     private var capabilities: [String]?
     private var tests: [String: Bool]?
@@ -39,6 +40,7 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, file, size, family, repository, description, capabilities, abliterated, archived
+        case catalogDisplayName = "display_name"
         case memoryGB = "memory_gb"
         case contextTokens = "context"
         case tests = "capability_tests"
@@ -63,6 +65,15 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
         size = file.size
         memoryGB = Int(ceil(Double(file.size) / 1_073_741_824)) + 4
         contextTokens = file.context
+    }
+
+    var displayName: String {
+        if let label = catalogDisplayName?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty {
+            return label
+        }
+        // Strip the download suffix from older catalog labels. Leave imported filenames alone.
+        guard !isFile else { return name }
+        return name.replacing(#/ \(\d+(?:\.\d+)?B-[\w-]+\)$/#, with: "")
     }
 
     var modelFilename: String? { file }
@@ -113,5 +124,10 @@ struct ModelRequest: Encodable, Sendable {
 
 struct ChatFailure: LocalizedError {
     let errorDescription: String?
-    init(_ message: String) { errorDescription = message }
+    let memoryFailure: LocalMemoryFailure?
+
+    init(_ message: String, memoryFailure: LocalMemoryFailure? = nil) {
+        errorDescription = message
+        self.memoryFailure = memoryFailure
+    }
 }

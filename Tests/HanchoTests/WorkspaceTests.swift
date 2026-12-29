@@ -54,6 +54,22 @@ import XCTest
         XCTAssertThrowsError(try decode([row, small]))
     }
 
+    func testComposerPrefersCatalogDisplayNameAndSupportsOlderFeeds() throws {
+        let data = Data("""
+            {"models":[
+              {"id":"new","name":"Example Full (8B-Q4_K-M)","display_name":"Example",
+               "file":"new.gguf","family":"Example","size":1,"memory_gb":4,"context":4096},
+              {"id":"old","name":"Example Mini 8B (1.5B-UD-IQ3-XXS)",
+               "file":"old.gguf","family":"Example","size":2,"memory_gb":4,"context":4096},
+              {"id":"other","name":"Example (Preview)","display_name":"  ",
+               "file":"other.gguf","family":"Example","size":3,"memory_gb":4,"context":4096}
+            ]}
+            """.utf8)
+        let models = try NativeRuntime.Catalog.models(from: data)
+        XCTAssertEqual(models.map(\.displayName), ["Example", "Example Mini 8B", "Example (Preview)"])
+        XCTAssertEqual(models.first?.name, "Example Full (8B-Q4_K-M)")
+    }
+
     func testEveryBundledDownloadHasComparableSpecificationsAndAScore() throws {
         let models = try NativeRuntime().initialCatalog.models
         XCTAssertTrue(models.contains(where: \.isArchived))
@@ -127,6 +143,7 @@ import XCTest
         let file = LocalFile(path: root.appending(path: model.file).path, name: model.name,
                              size: model.size, context: model.contextTokens, repository: nil)
         let imported = LocalModel(file: file)
+        XCTAssertEqual(imported.displayName, file.name)
         XCTAssertNil(imported.hardwareVerifications)
         XCTAssertNil(imported.localEvaluation)
         XCTAssertEqual(imported.family, model.family)
@@ -304,6 +321,15 @@ import XCTest
 
         let standard = try XCTUnwrap(workspace.status?.memory)
         XCTAssertEqual(standard.contextTokens, 1024)
+        XCTAssertEqual(standard.allocatedTokens, 1024)
+        XCTAssertEqual(standard.batchTokens, 512)
+        XCTAssertEqual(standard.microbatchTokens, 512)
+        let fit = try XCTUnwrap(standard.fit)
+        XCTAssertFalse(fit.pageable)
+        XCTAssertEqual(fit.contextTokens, 1024)
+        XCTAssertGreaterThan(fit.systemBytes, 0)
+        XCTAssertLessThanOrEqual(fit.systemBytes, fit.systemLimitBytes)
+        XCTAssertLessThanOrEqual(fit.metalBytes, fit.metalLimitBytes)
         XCTAssertFalse(standard.quantized)
         XCTAssertGreaterThan(standard.weightBytes, 0)
         XCTAssertGreaterThan(standard.contextBytes, 0)
@@ -342,7 +368,11 @@ import XCTest
         XCTAssertNil(workspace.lastTiming)
         workspace.toggle(model.path)
         try await waitForOperation(workspace)
-        XCTAssertEqual(workspace.status?.memory, standard)
+        // The live budgets are measured again on a fresh load.
+        let reloaded = try XCTUnwrap(workspace.status?.memory)
+        XCTAssertEqual(reloaded.bufferBytes, standard.bufferBytes)
+        XCTAssertEqual(reloaded.contextTokens, standard.contextTokens)
+        XCTAssertEqual(reloaded.quantized, standard.quantized)
         XCTAssertNil(workspace.status?.lastUsage)
         await workspace.shutdown()
     }
@@ -426,6 +456,11 @@ import XCTest
                     let memory = try XCTUnwrap(event.modelMemory)
                     windows.append(memory.contextTokens)
                     XCTAssertFalse(memory.quantized)
+                    if memory.contextTokens == 65_536 {
+                        let fit = try XCTUnwrap(memory.fit)
+                        XCTAssertEqual(fit.transferBytes > 0, scenario == .unchanged)
+                        XCTAssertEqual(memory.microbatchTokens, scenario == .unchanged ? 128 : 512)
+                    }
                 }
                 if event.type == .delta { output += try XCTUnwrap(event.text) }
                 if event.type == .complete { cached = event.usage?.cachedInputTokens }
@@ -453,12 +488,17 @@ import XCTest
             workspace.toggle(model.path)
             XCTAssertFalse(workspace.busy)
             XCTAssertEqual(workspace.storageError, reason)
+            XCTAssertEqual(workspace.memoryAttempt?.operation, "Load")
+            XCTAssertEqual(workspace.memoryAttempt?.peakPressure, level)
             workspace.storageError = nil
             workspace.editDraft("Hold this question", chat: chat.id)
             workspace.send()
             XCTAssertFalse(workspace.busy)
             XCTAssertNil(workspace.status)
             XCTAssertEqual(workspace.currentError, reason)
+            XCTAssertEqual(workspace.memoryAttempt?.operation, "Send")
+            XCTAssertEqual(workspace.memoryAttempt?.peakPressure, level)
+            XCTAssertNil(workspace.memoryAttempt?.failure?.shortfallBytes)
             XCTAssertEqual(workspace.history.draft, "Hold this question")
             XCTAssertTrue(workspace.history.turns.isEmpty)
             await workspace.shutdown()
@@ -481,6 +521,8 @@ import XCTest
         workspace.send()
         try await waitForOperation(workspace)
         XCTAssertEqual(workspace.history.turns.map(\.response), ["OK"])
+        XCTAssertEqual(workspace.memoryAttempt?.peakPressure, .warning)
+        XCTAssertEqual(workspace.memoryAttempt?.outcome, "Completed")
         XCTAssertNil(workspace.currentError)
         await workspace.shutdown()
     }
@@ -498,7 +540,7 @@ import XCTest
         try await waitForOperation(workspace)
         XCTAssertNotNil(workspace.status?.memory)
 
-        workspace.releaseForMemoryPressure()
+        workspace.memoryPressureChanged(.critical)
         try await waitForOperation(workspace)
         XCTAssertNil(workspace.status)
         XCTAssertNil(workspace.currentError)
@@ -506,16 +548,22 @@ import XCTest
         workspace.editDraft(draft, chat: chat.id)
         workspace.send()
         XCTAssertNotNil(workspace.reply)
-        workspace.releaseForMemoryPressure()
+        workspace.memoryPressureChanged(.critical)
         try await waitForOperation(workspace)
         XCTAssertNil(workspace.status)
         XCTAssertEqual(workspace.currentError, Workspace.memoryMessage)
+        XCTAssertEqual(workspace.memoryAttempt?.peakPressure, .critical)
+        XCTAssertEqual(workspace.memoryAttempt?.outcome, "Interrupted")
         XCTAssertEqual(workspace.history.draft, draft)
         XCTAssertTrue(workspace.history.turns.isEmpty)
 
         workspace.send()
+        workspace.memoryPressureChanged(.warning)
+        workspace.memoryPressureChanged(.normal)
         try await waitForOperation(workspace)
         XCTAssertNil(workspace.currentError)
+        XCTAssertEqual(workspace.memoryAttempt?.peakPressure, .warning)
+        XCTAssertEqual(workspace.memoryAttempt?.outcome, "Completed")
         XCTAssertEqual(workspace.history.turns.map(\.response), ["OK"])
         XCTAssertNotNil(workspace.status?.memory)
         await workspace.shutdown()
