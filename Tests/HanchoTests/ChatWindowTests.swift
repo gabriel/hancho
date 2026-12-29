@@ -21,12 +21,16 @@ import XCTest
         XCTAssertTrue(items.contains { $0.label == "Models" })
         let popover = try await openMemoryPopover(window)
         try await capture(popover, name: "memory-status", afterDisclosure: true)
-        func hasButton(_ view: NSAccessibilityProtocol) -> Bool {
-            if view.accessibilityRole() == .button { return true }
-            let children = (view.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }
-            return children.contains { hasButton($0) }
-        }
-        XCTAssertFalse(hasButton(try XCTUnwrap(popover.contentView)))
+        let summaryHeight = popover.frame.height
+        XCTAssertLessThan(summaryHeight, 180)
+        let buttons = try memoryButtons(in: popover)
+        XCTAssertEqual(buttons.map { $0.accessibilityIdentifier() }, ["memory-details"])
+        try toggleMemoryDetails(in: popover)
+        try await capture(popover, name: "memory-details", afterDisclosure: true)
+        XCTAssertGreaterThan(popover.frame.height, summaryHeight)
+        try toggleMemoryDetails(in: popover)
+        try await capture(popover, name: "memory-collapsed", afterDisclosure: true)
+        XCTAssertEqual(popover.frame.height, summaryHeight, accuracy: 1)
         await workspace.shutdown()
     }
 
@@ -58,6 +62,11 @@ import XCTest
         try await Task.sleep(for: .milliseconds(160))
         let popover = try await openMemoryPopover(window)
         try await capture(popover, name: "memory-shortfall", afterDisclosure: true)
+        let shortfallHeight = popover.frame.height
+        try toggleMemoryDetails(in: popover)
+        try await capture(popover, name: "memory-shortfall-details", afterDisclosure: true)
+        XCTAssertGreaterThan(popover.frame.height, shortfallHeight)
+        try toggleMemoryDetails(in: popover)
         let failure = try XCTUnwrap(workspace.memoryAttempt?.failure)
         XCTAssertEqual(failure.reason, .system)
         XCTAssertEqual(failure.fit?.contextTokens, 4096)
@@ -98,7 +107,11 @@ import XCTest
         workspace.observeLoad(loaded, model: model)
         workspace.status?.lastUsage = LocalModelUsage(inputTokens: 2656, cachedInputTokens: 2614, outputTokens: 152)
         workspace.finishInference()
-        try await capture(popover, name: "memory-context")
+        try await capture(popover, name: "memory-context-summary", afterDisclosure: true)
+        let contextHeight = popover.frame.height
+        try toggleMemoryDetails(in: popover)
+        try await capture(popover, name: "memory-context", afterDisclosure: true)
+        XCTAssertGreaterThan(popover.frame.height, contextHeight)
         XCTAssertEqual(workspace.memoryAttempt?.peakPressure, .warning)
         XCTAssertEqual(workspace.memoryAttempt?.outcome, "Loaded")
         XCTAssertEqual(workspace.status?.memory?.extraContextTokens, 200)
@@ -170,6 +183,20 @@ import XCTest
         XCTAssertNil(workspace.memoryAttempt?.failure)
         try await capture(popover, name: "memory-released", afterDisclosure: true)
         await workspace.shutdown()
+    }
+
+    private func memoryButtons(in popover: NSWindow) throws -> [NSAccessibilityProtocol] {
+        func buttons(_ view: NSAccessibilityProtocol) -> [NSAccessibilityProtocol] {
+            if view.accessibilityRole() == .button { return [view] }
+            let children = (view.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }
+            return children.flatMap { buttons($0) }
+        }
+        return buttons(try XCTUnwrap(popover.contentView))
+    }
+
+    private func toggleMemoryDetails(in popover: NSWindow) throws {
+        let button = try XCTUnwrap(memoryButtons(in: popover).first { $0.accessibilityIdentifier() == "memory-details" })
+        XCTAssertTrue(button.accessibilityPerformPress())
     }
 
     private func openMemoryPopover(_ window: NSWindow) async throws -> NSWindow {

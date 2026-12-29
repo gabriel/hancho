@@ -8,8 +8,15 @@ or cached memory. File cache, other apps and swap changed between runs.
 
 ## Read Model Status
 
-Click the memory percentage in the toolbar. The popover works with or
-without a loaded model. Scroll for the system readings on a shorter screen.
+Click the memory percentage in the toolbar to see memory pressure, how
+much RAM is free or cached, and whether a local model is running. A loaded
+model also shows its buffers and context. If a load fails, any measured
+shortfall stays visible here.
+
+Choose **Show details** for peak pressure, load estimates, the model’s
+memory breakdown, and system readings such as swap and Metal. Scroll to
+reach the system readings when a model is loaded. **Hide details** returns
+to the summary, which is also what you see each time you open the popover.
 
 - The toolbar shows **free + cached** as a share of installed RAM.
   **Including pageable** adds private app pages that may need to be
