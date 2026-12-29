@@ -1,3 +1,4 @@
+import FritzChatUI
 import SwiftUI
 
 extension MemoryReading {
@@ -78,7 +79,7 @@ struct MemoryPriorityView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    .padding(10).memoryCard()
+                    .padding(10).memoryUsageCard()
                 }
             }
             section("Used Up", empty)
@@ -194,31 +195,6 @@ struct MemoryPriorityView: View {
     }
 }
 
-private struct MemoryBar: View {
-    let reading: MemoryReading
-
-    var body: some View {
-        GeometryReader { geo in
-            let fraction = max(0, min(1, reading.fraction ?? 0))
-            Capsule()
-                .fill(.primary.opacity(0.08))
-                .overlay(alignment: .leading) {
-                    Capsule().fill(reading.tint)
-                        .frame(width: geo.size.width * fraction)
-                }
-                .overlay(alignment: .leading) {
-                    if let peak = reading.peak {
-                        Rectangle().fill(.primary.opacity(0.75))
-                            .frame(width: 1.5, height: 10)
-                            .offset(x: min(1, peak) * (geo.size.width - 1.5))
-                    }
-                }
-        }
-        .frame(height: 8)
-        .accessibilityHidden(true)
-    }
-}
-
 struct MemoryCardView: View {
     let card: MemoryCard
     let board: MemoryBoard
@@ -287,7 +263,7 @@ struct MemoryCardView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .memoryCard()
+            .memoryUsageCard()
         }
         .onHover { hovered = $0 }
     }
@@ -365,7 +341,7 @@ struct MemoryCardView: View {
             Text(row.label)
                 .frame(width: row.percent == nil ? nil : 96, alignment: .leading)
             if let percent = row.percent {
-                MemoryBar(reading: row)
+                MemoryUsageBar(fraction: row.fraction ?? 0, tint: row.tint, peak: row.peak)
                 Text(percent).foregroundStyle(row.textColor).frame(minWidth: 38, alignment: .trailing)
             } else { Spacer(minLength: 0) }
             Text(row.value)

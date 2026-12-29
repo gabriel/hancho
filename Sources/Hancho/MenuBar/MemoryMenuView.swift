@@ -1,3 +1,4 @@
+import FritzChatUI
 import FritzUpdates
 import SwiftUI
 
@@ -54,31 +55,10 @@ struct MemoryMenuView: View {
 
     private var dashboard: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                ForEach(MemoryOptions.Tab.allCases, id: \.self) { tab in
-                    let selected = menu.tab == tab
-                    Button {
-                        menu.customizing = false
-                        menu.tab = tab
-                    } label: {
-                        Text(tab.rawValue)
-                            .fontWeight(selected ? .semibold : .regular)
-                            .foregroundStyle(selected ? .primary : .secondary)
-                            .frame(maxWidth: .infinity, minHeight: 25)
-                            .background {
-                                if selected {
-                                    Capsule()
-                                        .fill(theme == .dark ? Color(white: 0.35) : .white)
-                                        .shadow(color: .black.opacity(0.16), radius: 2, y: 1)
-                                }
-                            }
-                            .contentShape(Capsule())
-                    }
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
+            MemoryUsageTabs(MemoryOptions.Tab.allCases, selected: menu.tab, title: \.rawValue) { tab in
+                menu.customizing = false
+                menu.tab = tab
             }
-            .padding(2)
-            .background(.primary.opacity(0.07), in: Capsule())
             .padding(.horizontal, 12)
             .padding(.top, 12)
             .padding(.bottom, 4)
@@ -98,7 +78,7 @@ struct MemoryMenuView: View {
                             Button("Install Update", action: menu.checkUpdates).foregroundStyle(.blue)
                             Button { menu.dismissedUpdate = version } label: { Image(systemName: "xmark") }
                                 .accessibilityLabel("Dismiss update")
-                        }.padding(10).memoryCard()
+                        }.padding(10).memoryUsageCard()
                     }
                     if menu.tab == .priority {
                         MemoryPriorityView(board: menu.board, menu: menu)
@@ -206,16 +186,6 @@ struct MemoryCircle: View {
             .frame(width: 28, height: 28)
             .background(.primary.opacity(0.07), in: Circle())
             .contentShape(Circle())
-    }
-}
-
-extension View {
-    func memoryCard() -> some View {
-        background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(.primary.opacity(0.065), lineWidth: 0.7).allowsHitTesting(false)
-            }
     }
 }
 

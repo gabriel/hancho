@@ -8,48 +8,42 @@ or cached memory. File cache, other apps and swap changed between runs.
 
 ## Read Model Status
 
-Click the memory percentage in the toolbar. The popover works with or
-without a loaded model. Scroll for the system readings on a shorter screen.
+Click the memory percentage in the toolbar. **Overview** shows pressure, how
+much RAM is free or cached, and whether a local model is running. A loaded
+model also shows its buffers and context. If a load fails, any measured
+shortfall stays visible here.
 
-- The toolbar shows **free + cached** as a share of installed RAM.
-  **Including pageable** adds private app pages that may need to be
-  compressed or moved to disk. On a 32 GiB Mac, 4.16 GiB free or cached
-  gives 13%. With 3.50 GiB of pageable app memory, the wider total is
-  7.66 GiB, or 24%.
-- **Memory pressure** is the current macOS level. **Peak pressure** is the
-  highest level observed during the latest load or send, including when
-  a warning has since cleared. Critical pressure can also release an idle
-  model. An unavailable reading cannot establish a byte shortfall.
-- If a load fails, compare the estimated unified memory and Metal requirements
-  with their respective budgets at that moment. The figures stay visible
-  after dismissal until the next attempt or app exit. Each shortfall rounds
-  up to MiB. On a busy Mac, one Qwen4 35B attempt exceeded its unified
-  budget by 3,996 MiB and its Metal budget by 1,260 MiB. These figures
-  overlap because Metal uses unified memory. A live reading taken after
-  unload can be quite different.
-- **Model buffers** includes resident weights, KV cache and state, and compute
-  buffers. On-demand weights appear separately. **Batch / microbatch** shows
-  the logical and physical batch sizes reported by the loaded context.
-  The cache row distinguishes 16-bit F16 from 8-bit Q8_0.
-- **Context used** includes the last input and output. Cached tokens are
-  part of the input. Remaining space includes room the next reply will need.
-  If the runtime fits 4,664 tokens into a usable 4,864-token block, the extra
-  200 tokens are already included. A follow-up requiring 4,704 can use
-  the same allocation. A model limit may leave some allocated space unusable.
-- Load estimates describe the selected window before allocation. **Minimum /
-  target** distinguishes the smallest required context from the requested
-  window. **Expanded after load** means a retry found room for a larger
-  window with the weights resident. **RAM / Metal for context** gives the
-  remaining budgets for cache, state and computation at that check.
-  The two budgets overlap. For a successful resize with state transfer,
-  the estimates cover new buffers.
-  The existing weights remain resident and the budgets reserve space for
-  copying the previous state.
-- The system readings update about once per second while open. **Host
-  estimate** is the starting point for ordinary fitting, before reserves.
-  Recent swap traffic covers the whole Mac since the last reading. Metal
-  allocations belong to the Hancho process. They overlap with the model
-  buffers in unified memory.
+Choose **Details** for a breakdown of memory use.
+The readings refresh about once per second while the popover is open.
+
+- **Hancho GPU memory (Metal)** shows how much memory Hancho has allocated
+  for GPU work. The interface can use some even when no model is loaded.
+  On Apple silicon the CPU and GPU share RAM, so adding this figure to
+  the model buffers would count some memory twice.
+- **Pageable apps** estimates how much memory macOS could compress
+  or move to disk. Apps may still need that memory, so counting all of
+  it as free can overstate how much room you have for a model.
+- **Swap on disk** is disk space macOS uses to free up RAM. A nonzero
+  amount can remain after pressure returns to normal.
+- **Model memory** breaks the allocated buffers into model weights,
+  conversation cache and working space. Weights read from disk on demand
+  are excluded. Select the model for batch sizes and cache precision.
+
+**Context used** counts the input and output of the last call. Reused
+tokens count as input. The next reply also needs room in the window.
+For prompt reuse, swap activity, Metal allocations and other diagnostics,
+open **All Usage** in the [menu bar](menu-bar.md).
+
+To decide which apps to quit, sort Activity Monitor’s Memory tab by memory use.
+An app’s footprint can include [compressed or swapped data](https://developer.apple.com/documentation/xcode/analyzing-the-memory-usage-of-your-metal-app),
+so quitting it may free less RAM than the displayed amount.
+
+**Peak pressure** appears if the latest load or send reached warning or
+critical pressure, or the reading was unavailable. A failed load can
+show a shortfall for unified memory, Metal or both. Each rounds up to
+MiB and compares the model with the budget at the time of the attempt.
+The shortfalls can overlap because Metal uses unified memory. An unknown
+pressure level alone cannot establish a shortfall.
 
 ## Check a Mac during chat
 
@@ -70,7 +64,7 @@ are in GiB. The columns overlap, so adding them would count pages twice.
 | Unused | Mach free pages less speculative pages. macOS often puts otherwise unused RAM to work caching files. |
 | Free+cache | Unused pages plus file-backed and purgeable pages, capped by both the host estimate and Available. Reclaiming these can still cost I/O. |
 | Host est. | Physical RAM less wired, internal and physically compressed pages, adding back purgeable pages. This is the starting point for ordinary fitting. |
-| Available | Free + active + inactive pages, the Model Status total. This includes private app pages that macOS may need to compress or swap out. |
+| Available | Free + active + inactive pages. This includes private app pages that macOS may need to compress or swap out. |
 | Wired / Compressed | Pages that must stay resident and physical space occupied by the compressor, respectively. |
 | Swap / Swap-in / Swap-out | Space currently used on disk, followed by page traffic since the preceding sample. These counters cover all processes. |
 
@@ -193,12 +187,12 @@ is ready. Metal must have room under its ordinary budget. A warning or
 another app taking that space can delay growth, even with 3.50 GiB of
 additional pageable app memory.
 
-**Idle resize** shows the most recent change to this allocation. **Buffers
-released** or **Buffers added** compares the two sets of model buffers.
+**Details** reports whether the window grew or shrank while idle.
+The menu bar’s **All Usage** view shows the change in buffer space.
 Other apps and macOS can use released space immediately, so the change
 in free memory may differ. A shrink frees the old cache first. Hancho
 retains the chat and draft and rebuilds the prompt on the next send.
-The last load or send and its peak pressure remain available separately.
+The summary retains any pressure warning from the last load or send.
 
 ## What ran on the 24 GiB Mac
 
