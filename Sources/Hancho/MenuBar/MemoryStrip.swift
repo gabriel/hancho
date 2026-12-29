@@ -1,0 +1,116 @@
+import AppKit
+import SwiftUI
+
+/// The saved layout is never trimmed to fit a display. Only the trailing
+/// columns in this drawing are omitted, keeping pairs within their source.
+struct MemoryStrip: Equatable {
+    struct Group: Equatable {
+        var symbol: String
+        var name: String?
+        var columns: [[String]] = []
+    }
+    var groups: [Group] = []
+    var update = false
+    var spoken = "Hancho"
+    var warning = false
+
+    @MainActor
+    init(_ board: MemoryBoard, width: CGFloat, update: Bool = false) {
+        self.update = update
+        var remaining = width - (update ? 25 : 0)
+        var descriptions: [String] = []
+        warning = !board.options.privacy && board.rows.contains { $0.id == .pressure && $0.level != .regular }
+        if warning { remaining -= 16 }
+        groupsLoop: for card in board.strip {
+            var group = Group(symbol: card.id.symbol)
+            remaining -= groups.isEmpty ? 22 : 32
+            if card.id == .model, board.options.showName {
+                let name = String(card.title.prefix(18))
+                let size = Self.width(name, small: false) + 4
+                if size + 52 < remaining {
+                    group.name = name
+                    remaining -= size
+                }
+            }
+            for start in stride(from: 0, to: card.readings.count, by: 2) {
+                let pair = card.readings[start..<min(start + 2, card.readings.count)]
+                let column = pair.map(\.compact)
+                let size = column.map { Self.width($0, small: column.count == 2) }.max() ?? 0
+                remaining -= size + (start == 0 ? 0 : 5)
+                if remaining < 0 {
+                    if !group.columns.isEmpty { groups.append(group) }
+                    break groupsLoop
+                }
+                group.columns.append(column)
+                descriptions.append(card.title + " · " + pair.map(\.spoken).joined(separator: ", "))
+            }
+            groups.append(group)
+        }
+        if !board.options.privacy {
+            if let model = board.sample.model {
+                descriptions.insert("\(model.toolbarName) · \(model.title)", at: 0)
+            }
+            if !board.layout.hidden.contains(.pressure) {
+                descriptions.append("macOS pressure · \(MemoryReading.pressure(board.sample.system.pressure))")
+            }
+        }
+        if update { descriptions.append("Update available") }
+        if !descriptions.isEmpty { spoken += "\n" + descriptions.joined(separator: "\n") }
+    }
+
+    private static func width(_ value: String, small: Bool) -> CGFloat {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: small ? 9 : 12, weight: .semibold)
+        return ceil((value as NSString).size(withAttributes: [.font: font]).width)
+    }
+
+    @MainActor func image() -> NSImage? {
+        let renderer = ImageRenderer(content: MemoryStripView(strip: self).foregroundStyle(.black))
+        renderer.scale = 2
+        guard let image = renderer.nsImage else { return nil }
+        image.isTemplate = true
+        return image
+    }
+}
+
+struct MemoryStripView: View {
+    let strip: MemoryStrip
+
+    var body: some View {
+        HStack(spacing: 9) {
+            if strip.groups.isEmpty || strip.update {
+                Image(systemName: "memorychip")
+                    .font(.system(size: 14, weight: .medium))
+                    .overlay(alignment: .topTrailing) {
+                        if strip.update { Circle().frame(width: 4, height: 4).offset(x: 3, y: -2) }
+                    }
+            }
+            ForEach(strip.groups.indices, id: \.self) { index in
+                let group = strip.groups[index]
+                HStack(spacing: 4) {
+                    Image(systemName: group.symbol)
+                        .font(.system(size: 13, weight: .medium))
+                    if let name = group.name { Text(name) }
+                    ForEach(group.columns.indices, id: \.self) { i in
+                        let column = group.columns[i]
+                        if column.count == 2 {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(column[0]).frame(height: 10)
+                                Text(column[1]).frame(height: 10)
+                            }
+                            .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                        } else {
+                            Text(column[0])
+                        }
+                    }
+                }
+            }
+            if strip.warning { Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)) }
+        }
+        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+        .lineLimit(1)
+        .frame(height: 20)
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(strip.spoken)
+    }
+}

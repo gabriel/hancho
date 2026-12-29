@@ -156,6 +156,20 @@ require a network connection. Replies cannot automatically load image attachment
 A link you click can open in your browser. Hancho has no model server, account
 setup, agent, tools or orchestration.
 
+## Memory in the menu bar
+
+Click the memory chip in the macOS menu bar to see **Priority** or **All Usage**.
+The default readings are free and cached memory, loaded model buffers and the
+current context window. The last two appear when a model is loaded.
+Open **All Usage → Customize** to choose readings and drag them into order.
+Use **⌘Z** to undo a layout change. Right-click a reading to hide it.
+
+Open **Memory Settings** from the gear or press **⌘,** in the panel. Choose
+how much fits in the menu bar, switch between used and remaining amounts,
+set a global shortcut and opt in to alerts. Thresholds affect the display
+and notifications only. macOS pressure and the model's memory limits stay
+independent. Turn the menu bar item off or on in **Hancho → Settings**.
+
 ## Build from source
 
 Use a Mac with macOS 15 or later, Metal, full Xcode with Swift 6.3 or later,

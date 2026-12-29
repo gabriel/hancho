@@ -1021,7 +1021,7 @@ import XCTest
         })
     }
 
-    private func click(_ point: NSPoint, in window: NSWindow) throws {
+    func click(_ point: NSPoint, in window: NSWindow) throws {
         func event(_ type: NSEvent.EventType) throws -> NSEvent {
             try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -1042,7 +1042,7 @@ import XCTest
 
     /// View-only bitmaps omit native glass and selection layers. Capture only
     /// this synthetic window in our process, excluding the desktop and other windows.
-    private func capture(_ window: NSWindow, name: String, afterDisclosure: Bool = false) async throws {
+    func capture(_ window: NSWindow, name: String, afterDisclosure: Bool = false) async throws {
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(160))
         window.layoutIfNeeded()

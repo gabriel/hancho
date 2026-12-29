@@ -7,12 +7,14 @@ import SwiftUI
 struct HanchoApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some Scene {
         Window("Hancho", id: "main") {
             switch delegate.workspace {
             case .success(let workspace):
                 ChatWindow(workspace: workspace)
+                    .onAppear(perform: connectMenu)
                     .task {
                         while !Task.isCancelled {
                             await workspace.refreshCatalog()
@@ -25,6 +27,7 @@ struct HanchoApp: App {
                                        description: Text(error.localizedDescription))
                     .frame(minWidth: 440, minHeight: 320)
                     .fritzWindowBackground()
+                    .onAppear(perform: connectMenu)
             }
         }
         .defaultSize(width: 960, height: 760)
@@ -32,6 +35,9 @@ struct HanchoApp: App {
         .commands {
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesCommand(updater: delegate.updater)
+                if delegate.memoryMenu.preferences.options.enabled {
+                    Button("Show Memory in Menu Bar") { delegate.memoryMenu.toggle() }
+                }
             }
             if case .success(let workspace) = delegate.workspace {
                 ChatWorkspaceCommands(
@@ -63,9 +69,10 @@ struct HanchoApp: App {
             }
         }
         Settings {
-            HanchoSettings(updater: delegate.updater, workspace: try? delegate.workspace.get())
+            HanchoSettings(updater: delegate.updater, workspace: try? delegate.workspace.get(), menu: delegate.memoryMenu)
+                .onAppear(perform: connectMenu)
         }
-        .defaultSize(width: 500, height: 380)
+        .defaultSize(width: 500, height: 470)
         .windowResizability(.contentMinSize)
         .fritzWindowStyle()
 
@@ -78,11 +85,17 @@ struct HanchoApp: App {
             }
         }
     }
+
+    private func connectMenu() {
+        delegate.memoryMenu.openWindow = { [openWindow] id in openWindow(id: id) }
+        delegate.memoryMenu.openAppSettings = { [openSettings] in openSettings() }
+    }
 }
 
 @MainActor private final class AppDelegate: NSObject, NSApplicationDelegate {
     let updater = AppUpdater(updateChannel: UpdatePreferences.initialChannel())
     let workspace: Result<Workspace, Error>
+    lazy var memoryMenu = MemoryMenuController(workspace: try? workspace.get(), updater: updater)
     private var shuttingDown = false
 
     override init() {
@@ -105,9 +118,14 @@ struct HanchoApp: App {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         FritzSheetTermination.install()
+        let environment = ProcessInfo.processInfo.environment
+        if environment["XCTestConfigurationFilePath"] == nil && environment["HANCHO_SNAPSHOTS"] == nil {
+            memoryMenu.start()
+        }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        memoryMenu.stop()
         guard case .success(let workspace) = workspace else { return .terminateNow }
         guard !shuttingDown else { return .terminateCancel }
         shuttingDown = true

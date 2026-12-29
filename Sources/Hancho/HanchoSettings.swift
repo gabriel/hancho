@@ -30,6 +30,7 @@ enum UpdatePreferences {
 struct HanchoSettings: View {
     @ObservedObject var updater: AppUpdater
     let workspace: Workspace?
+    var menu: MemoryMenuController?
     @AppStorage(UpdatePreferences.key) private var channel = AppUpdateChannel.release.rawValue
 
     private var version: String {
@@ -53,6 +54,17 @@ struct HanchoSettings: View {
                         Text("Wait for the current model operation to finish before changing folders.")
                     } else {
                         Text("Hancho uses this folder for catalog models and Hugging Face imports. Existing files stay in place.")
+                    }
+                }
+            }
+            if let menu {
+                @Bindable var preferences = menu.preferences
+                Section("Menu Bar") {
+                    SettingsRow("Show memory in the menu bar") {
+                        Button("Customize…") { menu.openPreferences() }
+                            .disabled(!preferences.options.enabled)
+                        Toggle("Show memory in the menu bar", isOn: $preferences.options.enabled)
+                            .labelsHidden().toggleStyle(.switch)
                     }
                 }
             }

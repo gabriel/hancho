@@ -1,0 +1,355 @@
+import FritzChatCore
+import FritzChatUI
+import FritzUpdates
+import SwiftUI
+import XCTest
+@testable import Hancho
+
+@MainActor private enum Fixture {
+    static let gib: UInt64 = 1 << 30
+    static let system = SystemMemorySample(
+        total: 32 * gib, freeAndCached: 4 * gib, pressure: .normal, pageable: 7 * gib / 2,
+        unused: gib / 4, wired: 3 * gib, compressed: 2 * gib, hostEstimate: 5 * gib,
+        metal: 13 * gib, recommended: 24 * gib, swap: 2 * gib, swapIn: gib, swapOut: 3 * gib
+    )
+
+    static func glimmer() throws -> LocalModelStatus {
+        var model = LocalModelStatus(id: "muse", name: "Muse Glimmer 1.5 30B (30B-UD-IQ3-XXS)", phase: .loaded)
+        model.memory = try JSONDecoder().decode(LocalModelMemory.self, from: Data("""
+            {"weightBytes":13111281664,"contextBytes":931201024,
+             "computeBytes":164279296,"mappedBytes":0,"contextTokens":32768,"allocatedTokens":32768,
+             "batchTokens":512,"microbatchTokens":128,"quantized":true,
+             "previousContextTokens":4096,"previousBufferBytes":13366328320,"fit":{
+             "systemBytes":1095480320,"systemLimitBytes":1178431651,"metalBytes":1065064448,
+             "metalLimitBytes":6733228032,"transferBytes":67108864,"contextTokens":32768,
+             "microbatchTokens":128,"quantized":true,"pageable":false,"expandedMetal":false,
+             "minimumContextTokens":5120,"targetContextTokens":32768}}
+            """.utf8))
+        model.lastUsage = LocalModelUsage(inputTokens: 2_656, cachedInputTokens: 2_614, outputTokens: 152)
+        return model
+    }
+
+    static func rejection() throws -> ModelEvent {
+        try JSONDecoder().decode(ModelEvent.self, from: Data("""
+            {"type":"error","message":"Insufficient unified memory","memoryFailure":{"reason":"system","fit":{
+             "systemBytes":13366328320,"systemLimitBytes":11932139520,"metalBytes":12594124800,
+             "metalLimitBytes":11301773824,"transferBytes":0,"contextTokens":4096,
+             "minimumContextTokens":4096,"targetContextTokens":32768,
+             "microbatchTokens":128,"quantized":true,"pageable":true,"expandedMetal":false}}}
+            """.utf8))
+    }
+}
+
+@MainActor final class MemoryMenuTests: XCTestCase {
+    func testMemoryAccountingUsesFreeAndCachedAndRealContext() throws {
+        let sample = MemorySample(system: Fixture.system, model: try Fixture.glimmer())
+        var options = MemoryOptions()
+        let left = MemoryBoard(sample: sample, options: options, layout: .init())
+        let rows = Dictionary(uniqueKeysWithValues: left.rows.map { ($0.id, $0) })
+        XCTAssertEqual(rows[.ram]?.value, "4 GiB")
+        XCTAssertEqual(rows[.available]?.value, MemoryReading.bytes(Fixture.gib * 15 / 2))
+        XCTAssertEqual(rows[.ram]?.fraction, 0.125)
+        XCTAssertEqual(rows[.pressure]?.value, "Normal")
+        XCTAssertEqual(rows[.ram]?.level, .warning)
+        XCTAssertEqual(rows[.metal]?.value, "11 GiB")
+        XCTAssertEqual(rows[.buffers]?.value, MemoryReading.bytes(14_206_761_984))
+        XCTAssertEqual(rows[.window]?.compact, "32K")
+        XCTAssertEqual(rows[.usage]?.fraction, Double(32_768 - 2_808) / 32_768)
+        XCTAssertEqual(rows[.reused]?.fraction, Double(2_614) / 2_656)
+        XCTAssertEqual(rows[.microbatch]?.compact, "128")
+        XCTAssertEqual(rows[.precision]?.compact, "Q8")
+        XCTAssertEqual(rows[.transfer]?.value, "64 MiB")
+        XCTAssertEqual(left.priority.map(\.id), [.ram])
+        XCTAssertEqual(left.pinned.map(\.id), [.buffers, .window])
+        options.amount = .used
+        let used = MemoryBoard(sample: sample, options: options, layout: .init())
+        XCTAssertEqual(used.priority.first?.value, "28 GiB")
+        XCTAssertEqual(used.priority.first?.level, .warning)
+        XCTAssertEqual(used.rows.first { $0.id == .usage }?.fraction, Double(2_808) / 32_768)
+        XCTAssertEqual(used.rows.first { $0.id == .metal }?.value, "13 GiB")
+    }
+
+    func testPersistentLayoutGroupingRestoreUndoAndUnavailableMetrics() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = MemoryPreferences(defaults: defaults)
+        XCTAssertEqual(Set(MemorySource.allCases.flatMap(\.metrics)), Set(MemoryMetric.allCases))
+        preferences.options.maxSources = 1
+        preferences.options.combineModel = true
+        preferences.edit {
+            $0.move(.model, to: .system)
+            $0.move(.cache, to: .buffers)
+            $0.pins.insert(.cache)
+        }
+        let sample = MemorySample(system: Fixture.system, model: try Fixture.glimmer())
+        func board() -> MemoryBoard {
+            let restored = MemoryPreferences(defaults: defaults)
+            return MemoryBoard(sample: sample, options: restored.options, layout: restored.layout)
+        }
+        XCTAssertEqual(board().strip.first?.readings.map(\.id), [.cache, .buffers, .window])
+        preferences.edit { $0.hidden.insert(.cache) }
+        XCTAssertEqual(board().strip.first?.readings.map(\.id), [.buffers, .window])
+        XCTAssertTrue(board().layout.pins.contains(.cache))
+        preferences.undo()
+        XCTAssertEqual(board().strip.first?.readings.map(\.id), [.cache, .buffers, .window])
+        preferences.options.combineModel = false
+        XCTAssertEqual(board().strip.first?.readings.map(\.id), [.cache, .buffers])
+        preferences.options.priorityOnly = true
+        XCTAssertEqual(board().strip.first?.id, .system)
+        preferences.undo()
+        XCTAssertFalse(preferences.canUndo)
+        XCTAssertTrue(board().options.priorityOnly)
+        let unavailable = MemoryBoard(sample: .init(system: .init(total: 100)), options: .init(), layout: .init())
+        XCTAssertEqual(unavailable.strip.first?.readings.first?.value, "—")
+        XCTAssertTrue(unavailable.priority.isEmpty)
+        XCTAssertFalse(unavailable.cards.contains { $0.id == .context })
+    }
+
+    func testStripPairsWithinSourcesAndKeepsFirstFittingReadings() throws {
+        var options = MemoryOptions()
+        var layout = MemoryLayoutChoice()
+        layout.pins.formUnion([.pressure, .compressed, .swap])
+        let sample = MemorySample(system: Fixture.system, model: try Fixture.glimmer())
+        func strip(_ width: CGFloat) -> MemoryStrip {
+            MemoryStrip(MemoryBoard(sample: sample, options: options, layout: layout), width: width)
+        }
+        let full = strip(500)
+        XCTAssertEqual(full.groups.count, 3)
+        XCTAssertEqual(full.groups.first?.columns.map(\.count), [2, 1])
+        XCTAssertEqual(full.groups.last?.columns, [["32K"]])
+        XCTAssertTrue(full.spoken.contains("Muse Glimmer"))
+        XCTAssertTrue(full.image()?.isTemplate == true)
+        XCTAssertLessThan(strip(100).groups.count, full.groups.count)
+        XCTAssertEqual(strip(100).groups.first?.columns.first, full.groups.first?.columns.first)
+        XCTAssertTrue(strip(20).groups.isEmpty)
+        options.privacy = true
+        XCTAssertTrue(strip(500).groups.isEmpty)
+        XCTAssertEqual(strip(500).spoken, "Hancho")
+        options.privacy = false
+        XCTAssertEqual(strip(500), full)
+        layout.pins.removeAll()
+        XCTAssertTrue(strip(500).groups.isEmpty)
+    }
+
+    func testPressureShortfallsAndPrivacyRemainSeparateFromCurrentModel() throws {
+        let model = try Fixture.glimmer()
+        var attempt = ModelMemoryAttempt(modelName: "Private GGUF", operation: "Send", pressure: .warning)
+        attempt.failure = try XCTUnwrap(try Fixture.rejection().memoryFailure)
+        attempt.outcome = "Failed"
+        var options = MemoryOptions()
+        options.privacy = true
+        let board = MemoryBoard(sample: .init(system: Fixture.system, model: model, attempt: attempt),
+                                options: options, layout: .init())
+        let rows = Dictionary(uniqueKeysWithValues: board.rows.map { ($0.id, $0) })
+        XCTAssertEqual(rows[.peakPressure]?.value, "Warning")
+        XCTAssertEqual(rows[.pressure]?.value, "Normal")
+        XCTAssertEqual(rows[.systemShortfall]?.value, MemoryReading.bytes(1_434_188_800))
+        XCTAssertEqual(rows[.metalShortfall]?.value, MemoryReading.bytes(1_292_350_976))
+        XCTAssertEqual(board.priority.first?.id, .outcome)
+        XCTAssertFalse(board.cards.map(\.title).joined().contains("Glimmer"))
+        XCTAssertFalse(board.cards.flatMap(\.details).map(\.value).joined().contains("Private"))
+    }
+
+    func testAlertsFireOnceWithRecoveryAndIndependentPriority() {
+        var tracker = MemoryAlertTracker()
+        var options = MemoryOptions()
+        options.setCritical(25)
+        options.setWarning(20)
+        XCTAssertEqual(options.critical, 15)
+        options.setCritical(25)
+        XCTAssertEqual(options.warning, 30)
+        options.setCritical(10)
+        options.notify = [.warning, .critical, .pressure]
+        options.priority.remove(.pressure)
+        var system = SystemMemorySample(total: 100, freeAndCached: 50, pressure: .normal)
+        var layout = MemoryLayoutChoice()
+        func board() -> MemoryBoard { MemoryBoard(sample: .init(system: system), options: options, layout: layout) }
+        func notices(_ free: UInt64) -> [MemoryAlert] {
+            system.freeAndCached = free
+            return tracker.changes(board()).map(\.alert)
+        }
+        XCTAssertTrue(notices(50).isEmpty)
+        XCTAssertEqual(notices(30), [.warning])
+        XCTAssertTrue(notices(29).isEmpty)
+        XCTAssertEqual(notices(10), [.critical])
+        XCTAssertTrue(notices(11).isEmpty)
+        XCTAssertTrue(notices(9).isEmpty)
+        XCTAssertTrue(notices(30).isEmpty)
+        XCTAssertTrue(notices(50).isEmpty)
+        system.pressure = .warning
+        XCTAssertEqual(notices(50), [.pressure])
+        XCTAssertTrue(board().priority.isEmpty)
+        system.pressure = .critical
+        XCTAssertEqual(notices(50), [.pressure])
+        XCTAssertTrue(notices(50).isEmpty)
+        layout.hidden.insert(.ram)
+        XCTAssertTrue(notices(5).isEmpty)
+        layout.hidden.remove(.ram)
+        XCTAssertEqual(notices(5), [.critical])
+    }
+
+    func testHistoryTracksDropsAndCounterResetsWithoutStoringChats() {
+        var history = MemoryHistory()
+        let origin = Date()
+        func at(_ seconds: Double, free: UInt64, swapped: UInt64) -> MemorySample {
+            let system = SystemMemorySample(total: 100, freeAndCached: free, pressure: .normal, swapOut: swapped)
+            var sample = MemorySample(date: origin.addingTimeInterval(seconds), system: system)
+            history.update(&sample)
+            return sample
+        }
+        XCTAssertNil(at(0, free: 80, swapped: 4).swapOutDelta)
+        XCTAssertFalse(at(5, free: 68, swapped: 10).falling)
+        let sample = at(16, free: 64, swapped: 25)
+        XCTAssertTrue(sample.falling)
+        XCTAssertEqual(sample.swapOutDelta, 15)
+        XCTAssertEqual(sample.peaks[.ram], 0.36)
+        let recovered = at(24, free: 77, swapped: 2)
+        XCTAssertFalse(recovered.falling)
+        XCTAssertNil(recovered.swapOutDelta)
+        XCTAssertEqual(recovered.peaks[.ram], 0.36)
+        XCTAssertFalse(at(1000, free: 25, swapped: 55).falling)
+    }
+}
+
+extension ChatWindowTests {
+    func testMemoryStatusItemPanelAndPreferences() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: root.lastPathComponent))
+        defer {
+            defaults.removePersistentDomain(forName: root.lastPathComponent)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let workspace = try Workspace(database: root.appending(path: "menu.sqlite"),
+                                      modelStorage: .init(override: root), runtime: NativeRuntime(),
+                                      readPressure: { .normal })
+        let preferences = MemoryPreferences(defaults: defaults)
+        preferences.options.theme = .dark
+        var vm = Fixture.system
+        let menu = MemoryMenuController(workspace: workspace, updater: AppUpdater(),
+                                        preferences: preferences, readSystem: { vm })
+        menu.start()
+        defer { menu.stop() }
+        let button = try XCTUnwrap(menu.item?.button)
+        XCTAssertTrue(button.image?.isTemplate == true)
+        XCTAssertFalse(button.toolTip?.contains("Muse") == true)
+
+        func waitFor(_ note: String, _ ready: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while !ready() && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            XCTAssertTrue(ready(), note)
+        }
+        func press(_ key: String, code: UInt16, flags: NSEvent.ModifierFlags = []) throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: menu.panel?.windowNumber ?? 0,
+                context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+            menu.panel?.sendEvent(event)
+        }
+
+        button.performClick(nil)
+        let panel = try XCTUnwrap(menu.panel)
+        XCTAssertTrue(panel.isVisible)
+        XCTAssertEqual(menu.tab, .priority)
+        try await capture(panel, name: "menu-idle")
+        let model = try Fixture.glimmer()
+        XCTAssertNil(workspace.beginInference(model.id, operation: "Load"))
+        workspace.status = model
+        workspace.finishInference()
+        try await waitFor("Model load updates the status item") { button.toolTip?.contains("Muse Glimmer") == true }
+        try await capture(panel, name: "menu-priority")
+        XCTAssertLessThanOrEqual(panel.frame.height, menu.panelLimit)
+        let picture = try XCTUnwrap(menu.shareImage(card: nil, theme: .dark))
+        XCTAssertEqual(picture.width, Int(MemoryPanel.width * 2))
+
+        // Click All Usage and Customize in the actual borderless panel.
+        try click(NSPoint(x: 260, y: panel.frame.height - 26), in: panel)
+        try await waitFor("All Usage opens") { menu.tab == .all }
+        try await capture(panel, name: "menu-all")
+        try click(NSPoint(x: 230, y: 24), in: panel)
+        try await waitFor("Customize starts") { menu.customizing }
+        try await capture(panel, name: "menu-customize")
+        preferences.togglePin(.ram)
+        try press("z", code: 6, flags: .command)
+        XCTAssertTrue(preferences.layout.pins.contains(.ram))
+        try press(",", code: 43, flags: .command)
+        XCTAssertEqual(menu.settings, .general)
+        try await capture(panel, name: "menu-general")
+        preferences.options.theme = .light
+        try click(NSPoint(x: 136, y: panel.frame.height - 70), in: panel)
+        try await waitFor("Display tab opens") { menu.settings == .display }
+        try await capture(panel, name: "menu-display")
+        menu.settings = .alerts
+        try await capture(panel, name: "menu-alerts")
+        menu.settings = .advanced
+        try await capture(panel, name: "menu-advanced")
+        try press("\u{1b}", code: 53)
+        XCTAssertNil(menu.settings)
+        XCTAssertTrue(menu.customizing)
+        try press("\r", code: 36)
+        XCTAssertFalse(menu.customizing)
+        try await capture(panel, name: "menu-all-light")
+        XCTAssertNotNil(menu.shareImage(card: menu.board.cards.first { $0.id == .model }, theme: .light))
+
+        // Changing the pressure and fit sample does not touch the native
+        // runtime. Deliberately fail the next attempt after releasing Muse.
+        workspace.status = nil
+        vm.pressure = .warning
+        XCTAssertNil(workspace.beginInference("Muse Glimmer", operation: "Load"))
+        workspace.finishInference(try XCTUnwrap(try Fixture.rejection().error))
+        menu.tab = .priority
+        try await waitFor("Both deficits are displayed") {
+            menu.board.rows.contains { $0.id == .metalShortfall } && menu.board.sample.model == nil
+        }
+        try await capture(panel, name: "menu-failed")
+        preferences.options.privacy = true
+        try await waitFor("Privacy masks the strip") { button.toolTip == "Hancho" }
+        XCTAssertFalse(menu.board.cards.flatMap(\.details).contains { $0.value.contains("Muse") })
+        try press("\u{1b}", code: 53)
+        XCTAssertNil(menu.panel)
+        XCTAssertFalse(panel.isVisible)
+        preferences.options.initialTab = .all
+        button.performClick(nil)
+        XCTAssertEqual(menu.tab, .all)
+        XCTAssertFalse(menu.customizing)
+        preferences.options.enabled = false
+        try await waitFor("Turning off the menu removes the status item") { menu.item == nil && menu.panel == nil }
+        preferences.options.enabled = true
+        try await waitFor("The menu can be restored in Hancho Settings") { menu.item?.button != nil }
+        menu.stop()
+        XCTAssertNil(menu.item)
+        await workspace.shutdown()
+    }
+
+    func testMemoryMenuCompactStripVariants() async throws {
+        var layout = MemoryLayoutChoice()
+        let sample = MemorySample(system: Fixture.system, model: try Fixture.glimmer())
+        func strip(_ options: MemoryOptions) -> MemoryStrip {
+            MemoryStrip(MemoryBoard(sample: sample, options: options, layout: layout), width: 340)
+        }
+        let normal = strip(MemoryOptions())
+        layout.pins.formUnion([.pressure, .cache, .usage])
+        let pairs = strip(MemoryOptions())
+        var options = MemoryOptions()
+        options.priorityOnly = true
+        let small = strip(options)
+        let view = VStack(spacing: 0) {
+            ForEach([normal, pairs, small].indices, id: \.self) { index in
+                MemoryStripView(strip: [normal, pairs, small][index])
+                    .frame(width: 356, height: 30)
+                    .foregroundStyle(index == 1 ? Color.white : .black)
+                    .background(index == 1 ? Color(white: 0.18) : .white)
+            }
+        }
+        let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 356, height: 90),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: view)
+        window.isReleasedWhenClosed = false
+        window.center()
+        window.orderFront(nil)
+        defer { window.close() }
+        try await capture(window, name: "menu-strips")
+    }
+}
