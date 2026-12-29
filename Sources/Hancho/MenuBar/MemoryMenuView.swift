@@ -228,6 +228,9 @@ private struct MemoryModelActions: View {
             Spacer()
             if let workspace = menu.workspace, workspace.reply != nil {
                 Button("Stop", action: workspace.stop).help("Stop generating the current reply")
+            } else if let workspace = menu.workspace, let ticket = workspace.api.activeTicket {
+                Button("Stop API") { workspace.stopAPIRequest(ticket) }
+                    .help("Stop the current Local API request")
             } else if let workspace = menu.workspace, let model = workspace.status, model.phase == .loaded {
                 Button("Unload") { workspace.toggle(model.id) }
                     .disabled(!workspace.canToggle(model.id))

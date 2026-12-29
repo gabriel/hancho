@@ -17,6 +17,34 @@ import libraries
 
 
 class LibraryTests(unittest.TestCase):
+    def test_swiftdepot_advisory_cache_tracks_pins_expires_and_can_be_refreshed(self):
+        pin = {"state": {"revision": "a" * 40}}
+        with tempfile.TemporaryDirectory() as tmp, patch("libraries.out_of_date") as query, patch.dict(os.environ):
+            os.environ.pop("HANCHO_SWIFTDEPOT_REFRESH", None)
+            cache = Path(tmp)
+            query.return_value = libraries.Update("newer", "2026-12-28", "Update")
+            pins = {"kit": pin}
+            first = libraries.development_updates(pins, cache)
+            self.assertEqual(libraries.development_updates(pins, cache), first)
+            self.assertEqual(query.call_count, 1)
+            path, = cache.glob("*.json")
+            os.utime(path, (0, 0))
+            libraries.development_updates(pins, cache)
+            path.write_text("incomplete")
+            libraries.development_updates(pins, cache)
+            pin["state"]["revision"] = "b" * 40
+            libraries.development_updates(pins, cache)
+            os.environ["HANCHO_SWIFTDEPOT_REFRESH"] = "1"
+            libraries.development_updates(pins, cache)
+            self.assertEqual(query.call_count, 5)
+
+    def test_failed_swiftdepot_update_lookup_is_retried(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("libraries.out_of_date") as query:
+            query.side_effect = [libraries.Update("unknown"), libraries.Update("")]
+            for label in ("unknown", ""):
+                updates = libraries.development_updates({"kit": {}}, Path(tmp))
+                self.assertEqual(updates["kit"].label, label)
+
     def test_latest_stable_version_uses_numeric_order_and_peeled_commit(self):
         refs = """aaa refs/tags/1.9.0
 bbb refs/tags/v1.10.0

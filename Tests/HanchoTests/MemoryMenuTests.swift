@@ -365,8 +365,7 @@ extension ChatWindowTests {
                                       modelStorage: .init(override: root), runtime: NativeRuntime(),
                                       readPressure: { .normal })
         removeFixture(root, afterClosing: workspace)
-        workspace.saveProject(try XCTUnwrap(workspace.editor), model: nil)
-        let chat = try XCTUnwrap(workspace.history.chat)
+        let chat = workspace.history.chat
         let menu = MemoryMenuController(workspace: workspace, updater: AppUpdater(),
                                         preferences: MemoryPreferences(defaults: defaults),
                                         readSystem: { Fixture.system })

@@ -2,7 +2,7 @@
 
 Click the memory chip to check memory while another app is in front. The
 panel stays available when you close the chat window. Quitting Hancho stops
-monitoring. You can hide or restore the item in **Hancho → Settings**.
+monitoring. You can hide or restore the item in **Hancho → Settings → Menu Bar**.
 
 ## Reading the strip
 

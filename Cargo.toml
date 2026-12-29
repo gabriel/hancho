@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.97.1"
 license = "AGPL-3.0-only"
-description = "Local-only in-process chat for Hancho"
+description = "In-process chat and loopback inference for Hancho"
 publish = false
 
 [lib]
@@ -13,10 +13,22 @@ crate-type = ["staticlib"]
 
 [dependencies]
 anyhow = "1"
-fritz-gguf = { git = "https://github.com/gabriel/fritz.git", rev = "3915105830c7ad83ccda5f29f49b9fd1caf602e7", features = ["chat-catalog"] }
+fritz-gguf = { git = "https://github.com/gabriel/fritz.git", rev = "0b7bda08b9ccfa1b5c468281d0ac7db4d35bb6dd", features = ["chat-catalog"] }
+futures-util = { version = "0.3", default-features = false }
+getrandom = "0.4"
+hex = "0.4"
+http-body-util = "0.1"
+hyper = { version = "1.13", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+# Tool schemas are client data. Never enable file or HTTP reference resolution.
+jsonschema = { version = "0.46", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt", "time", "net"] }
+sha2 = "0.11"
+subtle = "2"
+time = { version = "0.3", features = ["formatting"] }
+tokio = { version = "1", features = ["macros", "rt", "time", "net", "sync"] }
+tokio-util = { version = "0.7", features = ["rt"] }
 
 [dev-dependencies]
 tempfile = "3"
