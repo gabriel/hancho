@@ -46,6 +46,7 @@ pub(super) struct Generation {
     pub model: String,
     pub messages: Vec<Value>,
     pub tools: Tools,
+    pub output_schema: Option<super::responses::OutputSchema>,
     pub limit: Option<usize>,
     pub stream: bool,
     pub usage: bool,
@@ -131,6 +132,7 @@ impl Generation {
             model: input.model,
             messages,
             tools,
+            output_schema: None,
             limit: limit.map(|n| n as usize),
             stream,
             usage: input

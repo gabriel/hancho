@@ -51,7 +51,12 @@ test -f "$app/Contents/Resources/Licenses/Bonsplit.txt"
 test -f "$app/Contents/Resources/Licenses/Epoch-AI.txt"
 test -f "$app/Contents/Resources/Licenses/Kingy-AI.txt"
 test -f "$app/Contents/Resources/Licenses/model-catalog.txt"
-test -z "$(find "$app" -name ModelCatalog.json -print -quit)"
+# The offline chat selection comes from Rust. Live SQLite updates also need
+# the shared projection queries and field allowlist in the Swift bundle.
+for resource in v1.sql native.sql chat-fields.json catalog-key.bin; do
+  test -n "$(find "$app" -name "$resource" -print -quit)"
+done
+test -z "$(find "$app" \( -name ModelCatalog.json -o -name catalog-v2.sqlite \) -print -quit)"
 test -x "$app/Contents/Frameworks/Sparkle.framework/Sparkle"
 if plutil -extract SUFeedURL raw "$app/Contents/Info.plist"; then
   echo "Development builds must not check the production update feed." >&2

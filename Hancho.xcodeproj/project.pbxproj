@@ -19,6 +19,7 @@
 		299E71314760091D3A15376C /* MemoryShortcut.swift in Sources */ = {isa = PBXBuildFile; fileRef = 153F520E0D6268DEE2BDF70D /* MemoryShortcut.swift */; };
 		2C00B56087136037471ECBD2 /* ChatWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D827F46AF716F85265FB59FC /* ChatWindow.swift */; };
 		2C477BDF94F38BF1A8B72151 /* MemorySample.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD99E60CA1B43BC3FB3293AC /* MemorySample.swift */; };
+		2DF4DD90B010ED30AB2DCA27 /* CodexConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72F83234A5B2274003B5E4F4 /* CodexConnection.swift */; };
 		2FCC2B1068F7BD837D671631 /* WorkspaceModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63FCBF3E319E88FBA922B34F /* WorkspaceModels.swift */; };
 		3B765B0EFDF20B3223979CFF /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A5242696BA76ADC1376D7083 /* Security.framework */; };
 		3C6AEF0E3097EDC2419FDBA1 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0A828346C2E444C1BED3F9B9 /* SystemConfiguration.framework */; };
@@ -89,6 +90,7 @@
 		4B741B989A30F2152E224CFA /* MemoryReadings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryReadings.swift; sourceTree = "<group>"; };
 		4C306982766CEA5B1CED3E53 /* MemorySettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemorySettingsView.swift; sourceTree = "<group>"; };
 		63FCBF3E319E88FBA922B34F /* WorkspaceModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceModels.swift; sourceTree = "<group>"; };
+		72F83234A5B2274003B5E4F4 /* CodexConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexConnection.swift; sourceTree = "<group>"; };
 		73A62CB0C023CFB1E48118AD /* HanchoSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HanchoSettings.swift; sourceTree = "<group>"; };
 		74E3B320CC943D5C858E07B9 /* MemoryEventLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryEventLog.swift; sourceTree = "<group>"; };
 		896291E59641C44156495A05 /* LocalAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalAPI.swift; sourceTree = "<group>"; };
@@ -214,6 +216,7 @@
 			children = (
 				34499EFC76F124421036F5B9 /* ChatHistory.swift */,
 				D827F46AF716F85265FB59FC /* ChatWindow.swift */,
+				72F83234A5B2274003B5E4F4 /* CodexConnection.swift */,
 				8E9F97CCC1A54220D75CD0F4 /* ConversationView.swift */,
 				A8794D01125541AFE735C48C /* GenerationSpeed.swift */,
 				17F5D1A7B7B0DC30D59794F6 /* HanchoApp.swift */,
@@ -378,6 +381,7 @@
 			files = (
 				7DF19599FBC943D6B12CAB4C /* ChatHistory.swift in Sources */,
 				2C00B56087136037471ECBD2 /* ChatWindow.swift in Sources */,
+				2DF4DD90B010ED30AB2DCA27 /* CodexConnection.swift in Sources */,
 				FCE4E5C7825DA26036B041DA /* ConversationView.swift in Sources */,
 				E9DD362D591D4569FCC45E0F /* GenerationSpeed.swift in Sources */,
 				2538B4986F243552C8E68BD4 /* HanchoApp.swift in Sources */,
@@ -663,7 +667,7 @@
 			repositoryURL = "https://github.com/gabriel/fritz.git";
 			requirement = {
 				kind = revision;
-				revision = db868a65210624f3f5243e6ed0f0480b94ba0853;
+				revision = 95d5ea6385aa0b7fa57a4a861215da0dea974dc8;
 			};
 		};
 		A13FCFA186F5F0A30593F655 /* XCRemoteSwiftPackageReference "swift-settings-ui" */ = {
@@ -679,7 +683,7 @@
 			repositoryURL = "https://github.com/gabriel/swift-component-catalog.git";
 			requirement = {
 				kind = revision;
-				revision = 12178690570bd4672e06bfc06327b983a5d60055;
+				revision = 40691ad48f88e56238d1db17dbaef79e7dbfb7da;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

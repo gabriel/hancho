@@ -1,0 +1,14 @@
+#!/bin/bash
+# Run from the repo root with mise exec -- scripts/evals/run.sh /path/to/model.gguf
+set -euo pipefail
+if [[ "${HANCHO_BUILD_ACTIVE:-}" != "$PWD" ]]; then
+  exec scripts/with-build.sh scripts/evals/run.sh "$@"
+fi
+cargo build --locked --release
+mkdir -p dist
+xcrun swiftc -O -import-objc-header Sources/Hancho/HanchoBridge.h \
+  scripts/evals/host.swift "$CARGO_TARGET_DIR/release/libhancho.a" \
+  -lc++ -framework Accelerate -framework MetalKit -framework Metal \
+  -framework Security -framework SystemConfiguration -o dist/eval-host
+xcrun swiftc -O scripts/memory.swift -o dist/eval-memory
+exec python3 -B scripts/evals/compare.py "$@"

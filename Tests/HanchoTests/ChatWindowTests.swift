@@ -250,13 +250,14 @@ import XCTest
     func testLocalAPISettingsShowTheResidentModelAndClientsAtBothWidths() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let api = LocalAPI(port: 0)
+        let codex = CodexSettings(directory: root.appending(path: "codex"), command: root.appending(path: "Hancho"))
+        let api = LocalAPI(port: 0, codex: codex)
         let workspace = try Workspace(database: root.appending(path: "api.sqlite"),
                                       modelStorage: .init(override: root), runtime: NativeRuntime(api: api),
                                       readPressure: { .normal })
         removeFixture(root, afterClosing: workspace)
         let file = root.appending(path: "Test model.gguf")
-        try TinyModel.write(to: file)
+        try TinyModel.write(to: file, contextLength: 4096, toolCalling: true)
         workspace.openFile(file, for: workspace.modelTarget)
         await workspace.task?.value
         workspace.toggle(file.path)
@@ -278,10 +279,30 @@ import XCTest
         sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
         try await capture(panel, name: "settings-api")
         XCTAssertEqual(sidebar.selectedRow, 1)
+        XCTAssertNil(api.codexClient)
+        // The 720 × 560 fixture places Connect to Codex in the first
+        // trailing button of the detail pane. Window coordinates include the title bar.
+        let connect = NSPoint(x: panel.frame.width - 96, y: panel.frame.height - 254)
+        try click(connect, in: panel)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !api.codexConfigured, api.error == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(api.codexConfigured, api.error ?? "")
+        try await capture(panel, name: "settings-api-codex")
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.setContentSize(NSSize(width: 640, height: 400))
         try await capture(panel, name: "settings-api-dark")
         try assertMinimumSettingsLayout(settings.view)
+        let profile = codex.directory.appending(path: "hancho.config.toml")
+        try FileManager.default.removeItem(at: profile)
+        await api.refreshKeys()
+        XCTAssertFalse(api.codexConfigured)
+        try await capture(panel, name: "settings-api-repair")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: profile.path))
+        await api.repairCodex()
+        await api.testCodex()
+        XCTAssertEqual(api.codexCheck, "Connection verified.", api.error ?? "")
         await workspace.shutdown()
     }
 

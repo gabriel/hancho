@@ -181,9 +181,12 @@ use `http://127.0.0.1:11437` and must support a bearer header. Both share one
 in-process model with chat. API messages stay out of chat history. Settings
 shows whether the loaded model supports [client-side tool calling](docs/local-api.md#call-functions-from-a-client).
 
-Use the [Codex CLI profile](docs/local-api.md#use-codex-cli) to discover a running
-tool-capable model. Codex executes commands in its sandbox and sends the results
-back to Hancho. The profile starts in read-only mode.
+For [Codex desktop and CLI](docs/local-api.md#connect-to-codex), choose
+**Settings → Local API → Connect to Codex**. Select Hancho in Codex desktop
+or copy the CLI command shown in Settings, usually `codex --profile hancho --no-daemon`.
+Codex controls your defaults and preferences after setup. **Disconnect** revokes
+access and leaves those settings in place. Codex runs approved tools and sends
+the results back to the loaded model.
 
 The listener is off by default. Closing the window leaves it running until
 you turn it off or quit Hancho. See the [connection guide and compatibility
@@ -371,15 +374,22 @@ The [model catalog](https://hancho.app/catalog), [JSON list](https://hancho.app/
 and catalog assets publish automatically from [gabriel/model-catalog](https://github.com/gabriel/model-catalog).
 One tested release serves both Hancho and Fritz. Hancho's page uses the same
 chat selector as `fritz_gguf::catalog::CHAT_MODELS`. The shared client checks
-[the native feed](https://hancho.app/catalog/native-v1.json) with conditional
-requests. Swift and Rust verify the Ed25519 signature, audience, schema and
-increasing version. The runtime switches pins on its serial queue after current
+[the shared SQLite database](https://hancho.app/catalog/v2.sqlite) with conditional
+requests. Swift and Rust independently verify the Ed25519 signature before opening
+the database read-only. Both check the schema and version and select Hancho’s
+in-process GGUF models. The runtime switches pins on its serial queue after current
 work finishes. It retains the loaded model and never changes user-opened GGUFs.
 
 The app saves accepted releases beside the chat database. Offline it uses the
 last verified release or its bundled chat catalog. Changes that need a newer
 engine or a different feed schema still require an app update. See
 [publishing and recovery](https://github.com/gabriel/model-catalog/blob/main/docs/publishing.md).
+
+The [inference benchmarks](https://hancho.app/evals) list load time, time to first
+token, output speed and system memory for Hancho and Ollama on a single M4 Pro
+Mac mini. The tables and CSV use the [recorded trials](website/public/evals).
+See the [benchmark instructions](scripts/evals/README.md) to repeat them locally.
+CI checks the data and tables without downloading models or running inference.
 
 The homepage reads the size from a HEAD request to the beta download. With
 Node 24 in `website/`, run `npm ci --ignore-scripts`, `npm test` and `npm run build`.

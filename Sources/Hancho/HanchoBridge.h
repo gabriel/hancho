@@ -16,6 +16,10 @@ uint64_t hancho_api_reserve(HanchoAPI * _Nonnull api, uint64_t * _Nonnull client
 void hancho_api_interrupt(HanchoAPI * _Nonnull api);
 void hancho_api_finish(HanchoAPI * _Nonnull api, uint64_t ticket);
 
+void hancho_codex_config(const uint8_t * _Nonnull input, size_t len,
+                         void * _Nonnull context,
+                         void (* _Nonnull emit)(void * _Nonnull, const uint8_t * _Nonnull, size_t));
+
 const char * _Nonnull hancho_catalog(void);
 uint64_t hancho_bundled_catalog_version(void);
 uint64_t hancho_apply_catalog(HanchoSession * _Nonnull session, const uint8_t * _Nullable input, size_t len);

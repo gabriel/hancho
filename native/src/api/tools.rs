@@ -10,7 +10,7 @@ use std::collections::HashSet;
 
 pub(super) const MAX_CALLS: usize = 128;
 const DEFINITION: &str = "Send up to 128 distinct function tools with names of 1–64 letters, digits, underscores or hyphens.";
-const SCHEMA: &str = "Use a bounded object JSON Schema for function parameters. Only local references are supported.";
+const SCHEMA: &str = "Use a bounded object JSON Schema. Only local references are supported.";
 const CHOICE: &str = "Choose auto, none, required or a function from the supplied tools.";
 
 #[derive(Deserialize)]
@@ -123,27 +123,31 @@ fn bounded(root: &Value, value: &Value, depth: usize, budget: &mut usize) -> boo
     }
 }
 
+pub(super) fn object_validator(schema: &Value, budget: &mut usize) -> Result<Validator, Error> {
+    if !schema.is_object()
+        || schema.get("type").is_some_and(|t| t != "object")
+        || !bounded(schema, schema, 0, budget)
+    {
+        return Err(Error::bad(SCHEMA));
+    }
+    jsonschema::options()
+        .with_draft(Draft::Draft202012)
+        .with_pattern_options(
+            PatternOptions::regex()
+                .size_limit(262_144)
+                .dfa_size_limit(262_144),
+        )
+        .build(schema)
+        .map_err(|_| Error::bad(SCHEMA))
+}
+
 impl Function {
     fn compile(self, budget: &mut usize) -> Result<Signature, Error> {
         let mut schema = self.parameters.unwrap_or_else(|| json!({}));
         if schema == json!({}) {
             schema = json!({"type":"object","properties":{},"additionalProperties":false});
         }
-        if !schema.is_object()
-            || schema.get("type").is_some_and(|t| t != "object")
-            || !bounded(&schema, &schema, 0, budget)
-        {
-            return Err(Error::bad(SCHEMA));
-        }
-        let validator = jsonschema::options()
-            .with_draft(Draft::Draft202012)
-            .with_pattern_options(
-                PatternOptions::regex()
-                    .size_limit(262_144)
-                    .dfa_size_limit(262_144),
-            )
-            .build(&schema)
-            .map_err(|_| Error::bad(SCHEMA))?;
+        let validator = object_validator(&schema, budget)?;
         // Check all published argument objects, including strict requests. The
         // native template consumes only these three function fields.
         let mut function = json!({
