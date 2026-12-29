@@ -117,7 +117,8 @@ struct LocalModelsView: View {
             let fits = workspace.contextFits[model.id]
             let speed = estimateSpeed(model)
             return LocalModelRow(
-                id: model.id, name: model.name, help: [model.id, model.pickerDetails(speed: speed)].joined(separator: "\n"),
+                id: model.id, name: model.name, variantGroup: model.isFile ? nil : model.displayName,
+                help: [model.id, model.pickerDetails(speed: speed)].joined(separator: "\n"),
                 searchTerms: model.searchTerms, descriptor: model,
                 status: status?.title,
                 isRunning: status?.phase == .running || status?.phase == .loaded, installed: state == .installed,
