@@ -31,8 +31,11 @@ Hancho uses the [shared macos-release workflow and setup guide](https://github.c
 The [caller](../.github/workflows/ci.yml) supplies the repository, app name
 and screenshot directory. `mise ci-build` selects Xcode, verifies dependencies,
 builds the app and test bundle and checks the native runtime. The shared
-workflow runs `mise ci-test` under the session lock. Keep the workflow commit
-in sync with the [mise CLI pin](../mise.toml) when upgrading.
+workflow runs `mise ci-test` under the session lock. Both commands use
+SwiftDepot for Debug packages by default. To use native resolution, set
+`HANCHO_SWIFT_PM=xcode` for both steps so they share the same test host.
+Keep the workflow commit in sync with the [mise CLI pin](../mise.toml)
+when upgrading.
 
 Register `runner-mac-mini-hancho` only for `gabriel/hancho` with the default
 labels plus `runner-ci` and `hancho-isolated-account`. Use the shared installer

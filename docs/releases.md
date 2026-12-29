@@ -9,8 +9,9 @@ same commit. Update these together, then run `mise install`, `mise check` and
 signing identity, Sparkle account and publication destinations.
 
 Use the Apple silicon release Mac and a clean checkout of the reviewed commit
-at the tip of `origin/main`. Run `mise setup` to resolve the pinned Sparkle tools
-for manual commands. The one-command beta runs setup itself.
+at the tip of `origin/main`. Run `HANCHO_SWIFT_PM=xcode mise setup` to put the
+pinned Sparkle tools in Xcode's `SourcePackages` for manual commands. The
+one-command beta runs this setup itself.
 Ordinary debug and optimized builds omit the update feed. Only distribution
 builds add the trusted public key and `https://hancho.app/appcast.xml`.
 
@@ -33,10 +34,11 @@ builds add the trusted public key and `https://hancho.app/appcast.xml`.
 
 The release account uses Fritz’s dedicated keychain. It holds the team’s
 Developer ID identity and Apple notarization profile alongside **separate**
-Sparkle accounts for Hancho and Fritz. Run `mise check-release-credentials`
-after `mise setup` to check Apple’s service, verify a test signature against
-Hancho’s shipped public key and sign a disposable executable. This works over
-SSH without unlocking the login Keychain. It does not create or publish a release.
+Sparkle accounts for Hancho and Fritz. After `HANCHO_SWIFT_PM=xcode mise setup`,
+run `mise check-release-credentials` to check Apple’s service, verify a test
+signature against Hancho’s shipped public key and sign a disposable executable.
+This works over SSH without unlocking the login Keychain. It does not create
+or publish a release.
 
 For a new release Mac, provision the Apple identity and profile following
 [Fritz’s unattended setup](https://github.com/gabriel/fritz/blob/954d85d3fa5b7445616eef3125752776774e2973/docs/agents/releases.md#unattended-releases-on-macos).

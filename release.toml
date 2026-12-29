@@ -12,5 +12,6 @@ credentials_dir = "~/Library/Application Support/Fritz Release"
 marker = "hancho-enabled"
 channel_key = "HanchoUpdateChannel"
 background_svg = "Resources/Installer.svg"
-setup = ["scripts/build-app.sh", "--setup"]
+# macos-release looks for Sparkle's signing tools under Xcode's SourcePackages.
+setup = ["env", "HANCHO_SWIFT_PM=xcode", "scripts/build-app.sh", "--setup"]
 build = ["python3", "-B", "scripts/beta.py", "--distribution"]
