@@ -482,6 +482,26 @@ fn managed_codex_keeps_client_functions_and_omits_hosted_search() {
 }
 
 #[test]
+fn codex_ignores_structured_metadata_without_relaxing_generation_checks() {
+    let mut data = json!({
+        "model":"hancho-current","input":"Hello","stream":true,
+        "client_metadata":{"future":{"session":"private-id","index":5}},
+        "metadata":{"origin":"private-client"}
+    });
+    let bytes = serde_json::to_vec(&data).unwrap();
+    let (job, _) = responses::Responses::codex(&bytes).unwrap();
+    assert!(!json!(job.messages).to_string().contains("private-"));
+    let reply = exchange("/v1/codex/responses", &data, json!({"content":"OK"}));
+    assert!(reply.contains("response.completed") && !reply.contains("private-"));
+    assert!(responses::Responses::parse(&bytes).is_err());
+    for key in ["store", "background", "unsupported_generation_option"] {
+        data[key] = json!(true);
+        assert!(responses::Responses::codex(&serde_json::to_vec(&data).unwrap()).is_err());
+        data.as_object_mut().unwrap().remove(key);
+    }
+}
+
+#[test]
 fn codex_responses_preserve_text_turns_and_keep_provider_hints_out_of_inference() {
     let mut data = json!({
         "model":"tiny","instructions":"Base","stream":true,"store":false,

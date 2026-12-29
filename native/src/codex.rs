@@ -16,29 +16,26 @@ use tempfile::NamedTempFile;
 use toml_edit::{DocumentMut, Item, Table};
 
 pub(crate) const CURRENT: &str = "hancho-current";
-const MODIFIED: &str =
-    "The Codex connection was edited outside Hancho. Disconnect and reconnect to keep those edits.";
+const MODIFIED: &str = "This Codex provider or profile has been repurposed. Disconnect and connect again to add a separate entry.";
 const WRITE: &str = "Couldn’t update Codex settings. Check that your Codex folder is writable.";
 const INVALID: &str = "Couldn’t read config.toml. Check your Codex configuration and try again.";
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Connection {
     directory: PathBuf,
     command: PathBuf,
     port: u16,
     provider: String,
-    previous_provider: Option<String>,
-    previous_model: Option<String>,
-    created_config: bool,
 }
 
 #[derive(Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 enum Action {
+    Plan,
     Connect,
     Check,
-    Disconnect,
+    Repair,
 }
 
 #[derive(Deserialize)]
@@ -60,32 +57,91 @@ fn title(provider: &str) -> String {
 
 impl Connection {
     fn settings(&self, client: u64) -> Value {
-        let base = format!("http://127.0.0.1:{}/v1/codex", self.port);
+        let base = self.base();
         json!({
             "name": title(&self.provider), "base_url": base,
             "model_catalog_url": format!("{base}/catalog"),
-            "wire_api": "responses", "supports_websockets": false,
-            "request_max_retries": 0, "stream_max_retries": 0,
+            "wire_api": "responses",
             "auth": {
                 "command": self.command,
-                "args": ["--codex-key", client.to_string()],
-                "timeout_ms": 10000, "refresh_interval_ms": 300000
+                "args": ["--codex-key", client.to_string()]
             }
         })
     }
 
-    fn matches(&self, item: &Item, client: u64) -> bool {
-        let Ok(table) = item.clone().into_table() else {
+    fn base(&self) -> String {
+        format!("http://127.0.0.1:{}/v1/codex", self.port)
+    }
+
+    // Only the two destinations and the credential source bind a key to a
+    // provider. Codex owns names, timeouts, retries and other preferences.
+    fn accepts_key(&self, entry: &Item, client: u64) -> bool {
+        let Some(auth) = entry.get("auth") else {
             return false;
         };
-        toml_edit::de::from_document::<Value>(DocumentMut::from(table))
-            .is_ok_and(|settings| settings == self.settings(client))
+        let Some(args) = auth.get("args").and_then(Item::as_array) else {
+            return false;
+        };
+        let base = self.base();
+        entry.get("base_url").and_then(Item::as_str) == Some(&base)
+            && entry.get("model_catalog_url").and_then(Item::as_str)
+                == Some(&format!("{base}/catalog"))
+            && auth.get("command").and_then(Item::as_str) == self.command.to_str()
+            && args
+                .iter()
+                .map(|v| v.as_str())
+                .eq([Some("--codex-key"), Some(client.to_string().as_str())])
+            && entry.get("env_key").is_none()
+            && entry.get("experimental_bearer_token").is_none()
+            && entry
+                .get("requires_openai_auth")
+                .is_none_or(|v| v.as_bool() == Some(false))
+    }
+
+    fn table(&self, client: u64) -> Result<Table> {
+        Ok(toml_edit::ser::to_document(&self.settings(client))
+            .context(WRITE)?
+            .into_table())
+    }
+
+    // Only fill gaps in a recognizable registration. Validate the result
+    // against the old receipt before changing the port or helper location.
+    fn repair_provider(&self, entry: &mut Item, client: u64, new: &Self) -> Result<bool> {
+        if self == new && self.accepts_key(entry, client) && entry.get("name").is_some() {
+            return Ok(false);
+        }
+        ensure!(
+            entry.get("auth").and_then(|a| a.get("args")).is_some()
+                || (entry.get("base_url").is_some() && entry.get("model_catalog_url").is_some()),
+            "{MODIFIED}"
+        );
+        let expected = self.table(client)?;
+        let provider = entry.as_table_like_mut().context(MODIFIED)?;
+        for key in ["name", "base_url", "model_catalog_url", "auth"] {
+            if !provider.contains_key(key) {
+                provider.insert(key, expected[key].clone());
+            }
+        }
+        let auth = entry["auth"].as_table_like_mut().context(MODIFIED)?;
+        for key in ["command", "args"] {
+            if !auth.contains_key(key) {
+                auth.insert(key, expected["auth"][key].clone());
+            }
+        }
+        ensure!(self.accepts_key(entry, client), "{MODIFIED}");
+        update(&mut entry["base_url"], &new.base())?;
+        update(
+            &mut entry["model_catalog_url"],
+            &format!("{}/catalog", new.base()),
+        )?;
+        update(
+            &mut entry["auth"]["command"],
+            new.command.to_str().context(INVALID)?,
+        )?;
+        Ok(true)
     }
 
     fn insert(&self, doc: &mut DocumentMut, client: u64) -> Result<()> {
-        let table = toml_edit::ser::to_document(&self.settings(client))
-            .context(WRITE)?
-            .into_table();
         let providers = doc.entry("model_providers").or_insert_with(|| {
             let mut t = Table::new();
             t.set_implicit(true);
@@ -94,7 +150,7 @@ impl Connection {
         providers
             .as_table_like_mut()
             .context(INVALID)?
-            .insert(&self.provider, Item::Table(table));
+            .insert(&self.provider, Item::Table(self.table(client)?));
         Ok(())
     }
 
@@ -108,41 +164,9 @@ impl Connection {
 
     fn profile(&self) -> String {
         format!(
-            "model_provider = \"{}\"\nmodel = \"{CURRENT}\"\n\
-             model_reasoning_effort = \"none\"\nmodel_reasoning_summary = \"none\"\n\
-             web_search = \"disabled\"\n",
+            "model_provider = \"{}\"\nmodel = \"{CURRENT}\"\n",
             self.provider
         )
-    }
-
-    // Interactive Codex writes TUI and workspace preferences to the active
-    // profile. Match just our settings, but never accept a provider override.
-    // Return the unrelated contents to keep on disconnect.
-    fn profile_remainder(&self, text: &str) -> Option<String> {
-        let mut doc = text.parse::<DocumentMut>().ok()?;
-        if doc
-            .get("model_providers")
-            .and_then(|m| m.get(&self.provider))
-            .is_some()
-        {
-            return None;
-        }
-        let profile = self.profile();
-        let expected = profile.parse::<DocumentMut>().ok()?;
-        for (key, value) in expected.iter() {
-            if doc.get(key)?.as_str() != value.as_str() {
-                return None;
-            }
-            doc.remove(key);
-        }
-        let rest = text
-            .strip_prefix(&profile)
-            .map_or_else(|| doc.to_string(), str::to_owned);
-        // Codex creates this exact marker on first launch with no user edits.
-        if rest.trim() == "[tui]\nscreen_reader_detection_done = true" {
-            return Some(String::new());
-        }
-        Some(rest)
     }
 }
 
@@ -194,10 +218,6 @@ fn profile_path(directory: &Path, name: &str) -> PathBuf {
     directory.join(format!("{name}.config.toml"))
 }
 
-fn selected(doc: &DocumentMut, key: &str) -> Option<String> {
-    doc.get(key)?.as_str().map(str::to_owned)
-}
-
 fn available(directory: &Path, doc: &DocumentMut) -> Result<String> {
     let providers = doc.get("model_providers").and_then(Item::as_table_like);
     for n in 1..=100 {
@@ -218,7 +238,7 @@ fn available(directory: &Path, doc: &DocumentMut) -> Result<String> {
         });
         if !taken
             && doc.get("profiles").and_then(|m| m.get(&name)).is_none()
-            && selected(doc, "model_provider").as_deref() != Some(&name)
+            && doc.get("model_provider").and_then(Item::as_str) != Some(&name)
             && profile_path(directory, &name)
                 .symlink_metadata()
                 .is_err_and(|e| e.kind() == ErrorKind::NotFound)
@@ -229,20 +249,15 @@ fn available(directory: &Path, doc: &DocumentMut) -> Result<String> {
     anyhow::bail!("Couldn’t find an unused Codex provider and profile name.")
 }
 
-fn restore(doc: &mut DocumentMut, key: &str, ours: &str, previous: Option<&str>) {
-    let Some(value) = doc.get_mut(key).and_then(Item::as_value_mut) else {
-        return;
-    };
-    if value.as_str() != Some(ours) {
-        return;
-    }
-    if let Some(previous) = previous {
+// Change one known routing field, keeping comments and surrounding preferences.
+fn update(field: &mut Item, new: &str) -> Result<()> {
+    let value = field.as_value_mut().context(INVALID)?;
+    if value.as_str() != Some(new) {
         let decor = value.decor().clone();
-        *value = previous.into();
+        *value = new.into();
         *value.decor_mut() = decor;
-    } else {
-        doc.remove(key);
     }
+    Ok(())
 }
 
 fn apply(request: Request) -> Result<Value> {
@@ -254,28 +269,22 @@ fn apply(request: Request) -> Result<Value> {
         port,
         connection,
     } = request;
-    let home = connection
-        .as_ref()
-        .map_or(directory.as_path(), |c| c.directory.as_path());
-    ensure!(home.is_absolute() && command.is_absolute(), "{INVALID}");
-    if action == Action::Connect {
+    ensure!(
+        directory.is_absolute() && command.is_absolute() && port != 0,
+        "{INVALID}"
+    );
+    if let Some(link) = &connection {
         ensure!(
-            port != 0 && directory == home,
+            link.directory == directory,
             "Codex home changed. Disconnect before connecting to a different home."
         );
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(home)
-            .context(WRITE)?;
     }
-    let path = home.join("config.toml");
+    let path = directory.join("config.toml");
     let old = read(&path)?;
     let mut doc: DocumentMut = old.as_deref().unwrap_or("").parse().context(INVALID)?;
-    let name = match &connection {
-        Some(c) => c.provider.clone(),
-        None if action == Action::Connect => available(home, &doc)?,
-        None => anyhow::bail!("{INVALID}"),
+    let name = match action {
+        Action::Plan | Action::Connect => available(&directory, &doc)?,
+        _ => connection.as_ref().context(INVALID)?.provider.clone(),
     };
     ensure!(
         name == "hancho"
@@ -284,112 +293,97 @@ fn apply(request: Request) -> Result<Value> {
                 .is_some_and(|n| n.parse::<u8>().is_ok()),
         "{INVALID}"
     );
-    let profile = profile_path(home, &name);
-    let old_profile = read(&profile)?;
-    let entry = doc.get("model_providers").and_then(|m| m.get(&name));
-    let owned = connection
-        .as_ref()
-        .zip(entry)
-        .is_some_and(|(link, item)| link.matches(item, client));
-    let remainder = connection
-        .as_ref()
-        .zip(old_profile.as_deref())
-        .and_then(|(link, text)| link.profile_remainder(text));
-    let our_profile = remainder.is_some();
-    if action == Action::Check {
-        let current = connection
-            .is_some_and(|c| c.port == port && c.directory == directory && c.command == command);
-        return Ok(json!({"connected": owned && our_profile && current}));
-    }
-    let mut link = connection.unwrap_or_else(|| Connection {
+    let profile = profile_path(&directory, &name);
+    let link = Connection {
         provider: name.clone(),
         directory,
+        command,
         port,
-        command: command.clone(),
-        previous_provider: selected(&doc, "model_provider"),
-        previous_model: selected(&doc, "model"),
-        created_config: old.is_none(),
-    });
-    let prefix = if owned {
-        old.as_deref()
-            .unwrap_or_default()
-            .strip_suffix(&link.section(client)?)
-    } else {
-        None
     };
-    let (updated, new_profile, response) = if action == Action::Disconnect {
-        let kept_profile = remainder
-            .or_else(|| old_profile.clone())
-            .filter(|s| !our_profile || !s.trim().is_empty());
-        let retained = (entry.is_some() && !owned) || kept_profile.is_some();
-        let selected_provider = selected(&doc, "model_provider").as_ref() == Some(&name);
-        let restore_defaults = (owned || entry.is_none())
-            && (selected_provider || selected(&doc, "model").as_deref() == Some(CURRENT));
-        if owned {
-            doc["model_providers"]
-                .as_table_like_mut()
-                .context(INVALID)?
-                .remove(&name);
-        }
-        if restore_defaults {
-            // Codex can make the new provider the default after installation.
-            // Restore the previous choice only if ours is still selected.
-            restore(
-                &mut doc,
-                "model_provider",
-                &name,
-                link.previous_provider.as_deref(),
-            );
-            restore(&mut doc, "model", CURRENT, link.previous_model.as_deref());
-        }
-        let contents = if owned || restore_defaults {
-            let text = prefix
-                .filter(|_| !restore_defaults)
-                .map_or_else(|| doc.to_string(), str::to_owned);
-            Some(text).filter(|s| !link.created_config || !s.is_empty())
-        } else {
-            old.clone()
-        };
-        (contents, kept_profile, json!({"retained":retained}))
-    } else {
-        ensure!(
-            (entry.is_none() || owned) && (old_profile.is_none() || our_profile),
-            "{MODIFIED}"
-        );
-        let unchanged = owned && link.command == command && link.port == port;
-        link.command = command;
-        link.port = port;
-        let contents = if unchanged {
-            old.clone()
-        } else if let Some(text) =
-            prefix.or_else(|| (!owned).then_some(old.as_deref().unwrap_or("")))
-            && !doc
-                .get("model_providers")
-                .is_some_and(Item::is_inline_table)
-        {
-            Some(format!("{text}{}", link.section(client)?))
-        } else {
-            // Codex may have reformatted the file or appended a project.
-            link.insert(&mut doc, client)?;
-            Some(doc.to_string())
-        };
-        (
-            contents,
-            old_profile.clone().or_else(|| Some(link.profile())),
-            json!({"connection":link}),
-        )
-    };
-    if let Some(config) = &updated {
-        config.parse::<DocumentMut>().context(INVALID)?;
+    if action == Action::Plan {
+        // Reserve the credential in Keychain before publishing either file.
+        return Ok(json!({"connection": link}));
     }
-    // Publish the provider last. Undo the profile if a concurrent edit or
-    // failed write prevents publication. Never undo somebody else's change.
-    replace(&profile, old_profile.as_deref(), new_profile.as_deref())?;
-    if let Err(error) = replace(&path, old.as_deref(), updated.as_deref()) {
-        replace(&profile, new_profile.as_deref(), old_profile.as_deref())?;
+    let old_profile = read(&profile)?;
+    let mut new_profile = old_profile.clone().unwrap_or_else(|| link.profile());
+    let entry = doc.get("model_providers").and_then(|m| m.get(&name));
+    let has_provider = entry.is_some();
+    let mut provider_changed = false;
+    if action == Action::Connect {
+        ensure!(
+            connection.as_ref().is_none_or(|planned| planned == &link)
+                && entry.is_none()
+                && old_profile.is_none(),
+            "Codex settings changed while connecting. Try again."
+        );
+    } else {
+        let previous = connection.as_ref().context(INVALID)?;
+        let mut cli = old_profile
+            .as_deref()
+            .unwrap_or("")
+            .parse::<DocumentMut>()
+            .context(INVALID)?;
+        // A profile can override the provider. A missing CLI profile, on
+        // the other hand, must not interfere with desktop authentication.
+        let overrides = cli
+            .get("model_providers")
+            .and_then(|p| p.get(&name))
+            .is_some();
+        let provider = cli.get("model_provider").and_then(Item::as_str) == Some(&name);
+        let model = cli.get("model").and_then(Item::as_str) == Some(CURRENT);
+        if action == Action::Check {
+            let credential = !overrides
+                && previous == &link
+                && entry.is_some_and(|item| previous.accepts_key(item, client));
+            let title = entry.and_then(|e| e.get("name")).and_then(Item::as_str);
+            return Ok(json!({
+                "credential":credential,
+                "connected":credential && provider && model && title.is_some(),
+                "name":title
+            }));
+        }
+        ensure!(!overrides, "{MODIFIED}");
+        if old_profile.is_some() && !(provider && model) {
+            if provider && !cli.contains_key("model") {
+                cli["model"] = toml_edit::value(CURRENT);
+            } else if model && !cli.contains_key("model_provider") {
+                cli["model_provider"] = toml_edit::value(&name);
+            } else {
+                anyhow::bail!("{MODIFIED}");
+            }
+            new_profile = cli.to_string();
+        }
+        if has_provider {
+            provider_changed =
+                previous.repair_provider(&mut doc["model_providers"][&name], client, &link)?;
+        }
+    }
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&link.directory)
+        .context(WRITE)?;
+    let updated = if provider_changed {
+        doc.to_string()
+    } else if has_provider {
+        old.clone().context(INVALID)?
+    } else if doc
+        .get("model_providers")
+        .is_some_and(Item::is_inline_table)
+    {
+        link.insert(&mut doc, client)?;
+        doc.to_string()
+    } else {
+        format!("{}{}", old.as_deref().unwrap_or(""), link.section(client)?)
+    };
+    updated.parse::<DocumentMut>().context(INVALID)?;
+    // Publish the provider last. Undo only our own writes on failure.
+    replace(&profile, old_profile.as_deref(), Some(&new_profile))?;
+    if let Err(error) = replace(&path, old.as_deref(), Some(&updated)) {
+        replace(&profile, Some(&new_profile), old_profile.as_deref())?;
         return Err(error);
     }
-    Ok(response)
+    Ok(json!({"connection":link}))
 }
 
 pub(crate) fn configure(input: &[u8]) -> Result<Value> {

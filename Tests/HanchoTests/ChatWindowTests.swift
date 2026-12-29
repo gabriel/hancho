@@ -294,6 +294,15 @@ import XCTest
         panel.setContentSize(NSSize(width: 640, height: 400))
         try await capture(panel, name: "settings-api-dark")
         try assertMinimumSettingsLayout(settings.view)
+        let profile = codex.directory.appending(path: "hancho.config.toml")
+        try FileManager.default.removeItem(at: profile)
+        await api.refreshKeys()
+        XCTAssertFalse(api.codexConfigured)
+        try await capture(panel, name: "settings-api-repair")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: profile.path))
+        await api.repairCodex()
+        await api.testCodex()
+        XCTAssertEqual(api.codexCheck, "Connection verified.", api.error ?? "")
         await workspace.shutdown()
     }
 

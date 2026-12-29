@@ -85,21 +85,25 @@ def desktop_turn(executable, env, work, filename, code):
             "capabilities": {"experimentalApi": True},
         }, 1)
         send("initialized", {})
-        providers = send("modelProvider/list", {}, 2)["data"]
-        assert any(p["id"] == "hancho" for p in providers), "Missing desktop provider"
-        models = send("model/list", {"modelProvider": "hancho"}, 3)["data"]
+        providers = send("modelProvider/list", {}, 2)
+        assert providers["defaultProviderId"] != "hancho", "Setup changed the default"
+        assert any(p["id"] == "hancho" for p in providers["data"]), "Missing desktop provider"
+        # Exercise Codex's own provider switch and its unscoped model picker.
+        send("modelProvider/default/set", {"providerId": "hancho"}, 3)
+        assert send("modelProvider/list", {}, 4)["defaultProviderId"] == "hancho"
+        models = send("model/list", {}, 5)["data"]
         assert len(models) == 1 and models[0]["isDefault"]
         assert models[0]["displayName"] == "qwen3.5-2b-q4_k_m"
         model = models[0]["model"]
         thread = send("thread/start", {
-            "modelProvider": "hancho", "model": model, "ephemeral": True,
+            "model": model, "ephemeral": True,
             "sandbox": "read-only", "approvalPolicy": "never", "cwd": str(work),
-        }, 4)
+        }, 6)
         assert thread["modelProvider"] == "hancho" and thread["model"] == model
         send("turn/start", {
             "threadId": thread["thread"]["id"],
             "input": [{"type": "text", "text": PROMPT}],
-        }, 5)
+        }, 7)
         answer = None
         outputs = []
         for line in server.stdout:
@@ -120,7 +124,7 @@ def desktop_turn(executable, env, work, filename, code):
                 assert turn["status"] == "completed", "Desktop turn failed"
                 assert outputs == [filename, code], "Missing desktop tool results"
                 assert answer == code, "Unexpected desktop answer"
-                print("Desktop app-server discovered Hancho, read two files and returned the exact code.", flush=True)
+                print("Desktop app-server switched to Hancho, read two files and returned the exact code.", flush=True)
                 return
         raise AssertionError("Missing desktop turn completion")
     finally:
@@ -152,8 +156,7 @@ def main():
         "HOME": str(home), "CODEX_HOME": str(home / ".codex"), "TMPDIR": str(tmp),
         "PATH": os.environ["PATH"], "PWD": str(work), "LANG": "en_US.UTF-8", "TERM": "dumb",
     }
-    desktop_turn(desktop, env, work, *challenge(work))
-    # Use a fresh challenge to rule out a previously cached answer.
+    # First check CLI routing with an unrelated provider and model as defaults.
     filename, code = challenge(work)
     result = subprocess.run(
         [cli, "exec", "--profile", "hancho", "--cd", str(work),
@@ -164,7 +167,9 @@ def main():
     )
     assert result.returncode == 0, f"Codex exited with status {result.returncode}"
     check_turn(result.stdout, filename, code)
-    print("Codex CLI read two files and returned the exact code.")
+    print("Codex CLI read two files and returned the exact code.", flush=True)
+    # Use a fresh challenge to rule out a previously cached answer.
+    desktop_turn(desktop, env, work, *challenge(work))
 
 
 if __name__ == "__main__":

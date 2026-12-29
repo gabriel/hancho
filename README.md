@@ -182,9 +182,11 @@ in-process model with chat. API messages stay out of chat history. Settings
 shows whether the loaded model supports [client-side tool calling](docs/local-api.md#call-functions-from-a-client).
 
 For [Codex desktop and CLI](docs/local-api.md#connect-to-codex), choose
-**Settings → Local API → Connect to Codex**. Pick Hancho in Codex desktop
-or run `codex --profile hancho --no-daemon`. Hancho keeps your default provider and model
-intact. Codex runs approved tools and sends the results back to the loaded model.
+**Settings → Local API → Connect to Codex**. Select Hancho in Codex desktop
+or copy the CLI command shown in Settings, usually `codex --profile hancho --no-daemon`.
+Codex controls your defaults and preferences after setup. **Disconnect** revokes
+access and leaves those settings in place. Codex runs approved tools and sends
+the results back to the loaded model.
 
 The listener is off by default. Closing the window leaves it running until
 you turn it off or quit Hancho. See the [connection guide and compatibility

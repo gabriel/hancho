@@ -31,8 +31,8 @@ struct Request {
     // session identifiers, cache client prompts or expose private reasoning.
     #[serde(rename = "prompt_cache_key")]
     _prompt_cache_key: Option<String>,
-    #[serde(rename = "client_metadata")]
-    _client_metadata: Option<HashMap<String, String>>,
+    client_metadata: Option<HashMap<String, Value>>,
+    metadata: Option<HashMap<String, Value>>,
     #[serde(rename = "include")]
     _include: Option<Vec<Include>>,
     reasoning: Option<Reasoning>,
@@ -344,11 +344,16 @@ impl Responses {
 
     fn request(bytes: &[u8], codex: bool) -> Result<(Generation, Self), Error> {
         let req: Request = serde_json::from_slice(bytes).map_err(|_| Error::bad(INPUT))?;
-        // Desktop can carry reasoning preferences over from a cloud provider.
-        // Only the managed Codex endpoint interprets these as client hints.
+        // Codex can carry reasoning preferences from another provider and
+        // attach structured session metadata. Neither enters the model.
         if req.store == Some(true)
             || req.background == Some(true)
-            || (!codex && req.text.is_some())
+            || (!codex
+                && (req.text.is_some()
+                    || req.metadata.is_some()
+                    || req
+                        .client_metadata
+                        .is_some_and(|m| m.values().any(|v| !v.is_string()))))
             || req.reasoning.is_some_and(|r| {
                 !codex
                     && (r.effort.is_some()

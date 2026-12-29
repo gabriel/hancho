@@ -1,16 +1,11 @@
 import Foundation
 
-// Only the dedicated client's ID is passed to the configuration writer.
-// Keep the receipt in Keychain so a subsequent edit can be distinguished
-// from an entry that still belongs to this installation.
+// Remember only the registration. Codex owns its defaults and preferences.
 struct CodexConnection: Codable, Equatable, Sendable {
     let directory: String
     let command: String
     let port: UInt16
     let provider: String
-    let previousProvider: String?
-    let previousModel: String?
-    let createdConfig: Bool
 
     var name: String { provider.replacingOccurrences(of: "-", with: " ").capitalized }
     // Profiles use Codex's embedded server. Select it explicitly so the
@@ -34,7 +29,7 @@ struct CodexSettings: Sendable {
         return Self(directory: home, command: command)
     }
 
-    enum Action: String, Encodable { case connect, check, disconnect }
+    enum Action: String, Encodable { case plan, connect, check, repair }
 
     private struct Request: Encodable {
         let action: Action
@@ -48,7 +43,8 @@ struct CodexSettings: Sendable {
     struct Result: Decodable {
         let connection: CodexConnection?
         let connected: Bool?
-        let retained: Bool?
+        let credential: Bool?
+        let name: String?
         let error: String?
     }
 
@@ -68,52 +64,5 @@ struct CodexSettings: Sendable {
         let result = try JSONDecoder().decode(Result.self, from: reply)
         if let error = result.error { throw ChatFailure(error) }
         return result
-    }
-}
-
-extension LocalAPIKeys {
-    func connect(_ settings: CodexSettings, port: UInt16, clients: [Client]) throws -> Client {
-        let previous = clients.first { $0.codex != nil }
-        let token = try previous.map { try credential(for: $0.id) } ?? Self.newSecret()
-        var name = "Codex"
-        var index = 1
-        while clients.contains(where: { $0.label.caseInsensitiveCompare(name) == .orderedSame }) {
-            index += 1
-            name = "Codex \(index)"
-        }
-        var client = previous ?? Client(label: name, token: token)
-        guard let link = try settings.apply(.connect, client: client, port: port).connection else {
-            throw ChatFailure("Couldn’t register Hancho with Codex.")
-        }
-        client.codex = link
-        if previous == client { return client }
-        do {
-            try save(clients.filter { $0.id != client.id } + [client], codexToken: token)
-        } catch {
-            if let old = previous?.codex {
-                _ = try old.settings.apply(.connect, client: client, port: old.port)
-            } else {
-                _ = try settings.apply(.disconnect, client: client, port: port)
-            }
-            throw error
-        }
-        return client
-    }
-
-    func check(_ settings: CodexSettings, client: Client, port: UInt16) throws -> Bool {
-        try settings.apply(.check, client: client, port: port).connected == true
-    }
-
-    func disconnect(_ client: Client) throws {
-        guard let link = client.codex else { return }
-        let result: CodexSettings.Result
-        do {
-            result = try link.settings.apply(.disconnect, client: client, port: link.port)
-        } catch {
-            throw ChatFailure("Codex access revoked. \(error.localizedDescription)")
-        }
-        if result.retained == true {
-            throw ChatFailure("Codex access revoked. Hancho kept settings edited outside the app.")
-        }
     }
 }

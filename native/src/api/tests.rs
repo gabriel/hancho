@@ -418,16 +418,43 @@ async fn codex_cli() {
     )
     .unwrap();
     fs::set_permissions(&command, fs::Permissions::from_mode(0o700)).unwrap();
+    let configure = |r: &Value| crate::codex::configure(&serde_json::to_vec(r).unwrap()).unwrap();
+    let mut request = json!({
+        "action":"plan","client":1,"directory":config,"command":command
+    });
     // Two calls from each client, each followed by fresh inference.
     run_clients(
         session,
         |port| {
-            let request = json!({
-                "action":"connect","client":1,"port":port,"directory":config,"command":command
-            });
-            crate::codex::configure(&serde_json::to_vec(&request).unwrap()).unwrap();
+            request["port"] = json!(port);
+            request["connection"] = configure(&request)["connection"].clone();
+            request["action"] = json!("connect");
+            configure(&request);
             let settings = fs::read_to_string(&path).unwrap();
             assert!(settings.starts_with(existing) && !settings.contains(&key));
+            let profile = config.join("hancho.config.toml");
+            let route = fs::read_to_string(&profile).unwrap();
+            assert_eq!(
+                route,
+                "model_provider = \"hancho\"\nmodel = \"hancho-current\"\n"
+            );
+            // Simulate Codex saving preferences after setup. The installer
+            // must not need to recognize or regenerate those preferences.
+            let edited = settings.replace(
+                "name = \"Hancho\"",
+                "name = 'My local model'\nstream_idle_timeout_ms = 120000",
+            );
+            assert_ne!(edited, settings);
+            fs::write(&path, edited).unwrap();
+            fs::write(
+                profile,
+                format!("{route}\n[tui]\nscreen_reader_detection_done = true\n"),
+            )
+            .unwrap();
+            request["action"] = json!("check");
+            let check = configure(&request);
+            assert_eq!(check["connected"], true);
+            assert_eq!(check["credential"], true);
             let mut python = Command::new("python3");
             python
                 .args(["-I", "Tests/Clients/codex.py"])
@@ -437,6 +464,15 @@ async fn codex_cli() {
         Some(6),
     )
     .await;
+    let selected = fs::read_to_string(&path).unwrap();
+    let settings: Value = toml_edit::de::from_str(&selected).unwrap();
+    assert_eq!(settings["model_provider"], "hancho");
+    assert_eq!(
+        settings["model_providers"]["hancho"]["name"],
+        "My local model"
+    );
+    assert_eq!(configure(&request)["connected"], true);
+    assert_eq!(fs::read_to_string(&path).unwrap(), selected);
 }
 
 async fn run_clients<const N: usize>(

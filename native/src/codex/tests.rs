@@ -12,8 +12,10 @@ fn edit(home: &Path, action: Action, port: u16, link: Option<&Connection>) -> Re
     })
 }
 
-fn install(home: &Path, previous: Option<&Connection>) -> Connection {
-    let output = edit(home, Action::Connect, 11437, previous).unwrap();
+fn install(home: &Path) -> Connection {
+    let planned = edit(home, Action::Plan, 11437, None).unwrap();
+    let plan = serde_json::from_value(planned["connection"].clone()).unwrap();
+    let output = edit(home, Action::Connect, 11437, Some(&plan)).unwrap();
     serde_json::from_value(output["connection"].clone()).unwrap()
 }
 
@@ -26,7 +28,7 @@ fn register_both_clients_without_changing_defaults_or_existing_profiles() {
     fs::write(&config, before).unwrap();
     let other = profile_path(dir, "hancho-2");
     fs::write(&other, "unrelated profile").unwrap();
-    let link = install(dir, None);
+    let link = install(dir);
     assert_eq!(link.provider, "hancho-3");
     let expected = fs::read_to_string(&config).unwrap();
     assert!(expected.contains(before));
@@ -42,100 +44,142 @@ fn register_both_clients_without_changing_defaults_or_existing_profiles() {
         edit(dir, Action::Check, 11437, Some(&link)).unwrap()["connected"],
         true
     );
-    install(dir, Some(&link));
+    assert_eq!(
+        profile,
+        "model_provider = \"hancho-3\"\nmodel = \"hancho-current\"\n"
+    );
     assert_eq!(fs::read_to_string(&config).unwrap(), expected);
-    edit(dir, Action::Disconnect, 11437, Some(&link)).unwrap();
-    assert_eq!(fs::read_to_string(config).unwrap(), before);
     assert_eq!(fs::read_to_string(other).unwrap(), "unrelated profile");
-    assert!(!profile_path(dir, &link.provider).exists());
 }
 
 #[test]
-fn repair_missing_profile_change_port_and_keep_edits_made_later() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    let config = dir.join("config.toml");
-    let link = install(dir, None);
-    let profile = profile_path(dir, &link.provider);
-    assert_eq!(fs::metadata(&profile).unwrap().mode() & 0o077, 0);
-    fs::remove_file(&profile).unwrap();
-    assert_eq!(
-        edit(dir, Action::Check, 11437, Some(&link)).unwrap()["connected"],
-        false
-    );
-    let result = edit(dir, Action::Connect, 17534, Some(&link)).unwrap();
-    let link: Connection = serde_json::from_value(result["connection"].clone()).unwrap();
-    let contents = fs::read_to_string(&config).unwrap();
-    assert!(!contents.contains(":11437"));
-    assert_eq!(contents.matches(":17534").count(), 2);
-    assert_eq!(fs::read_to_string(&profile).unwrap(), link.profile());
-    fs::write(
-        &config,
-        format!("{contents}\n[projects.'my project']\ntrust_level = 'trusted'\n"),
-    )
-    .unwrap();
-    fs::write(&profile, "# customized\nmodel_provider = 'other'\n").unwrap();
-    assert!(edit(dir, Action::Connect, 11437, Some(&link)).is_err());
-    assert_eq!(
-        edit(dir, Action::Disconnect, 17534, Some(&link)).unwrap()["retained"],
-        true
-    );
-    assert!(
-        fs::read_to_string(profile)
-            .unwrap()
-            .starts_with("# customized")
-    );
-    let result = fs::read_to_string(config).unwrap();
-    assert!(result.contains("trust_level = 'trusted'") && !result.contains("hancho"));
-}
-
-#[test]
-fn disconnect_restores_only_defaults_switched_to_hancho() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    let config = dir.join("config.toml");
-    fs::write(
-        &config,
-        "model_provider = 'openai' # keep this\nmodel = 'initial'\n",
-    )
-    .unwrap();
-    let link = install(dir, None);
-    let contents = fs::read_to_string(&config).unwrap();
-    fs::write(
-        &config,
-        contents
-            .replace("'openai'", "'hancho'")
-            .replace("'initial'", "'other-selection'"),
-    )
-    .unwrap();
-    edit(dir, Action::Disconnect, 11437, Some(&link)).unwrap();
-    let restored = fs::read_to_string(&config).unwrap();
-    assert!(restored.contains("# keep this"));
-    let result: Value = toml_edit::de::from_str(&restored).unwrap();
-    assert_eq!(result["model_provider"], "openai");
-    assert_eq!(result["model"], "other-selection");
-}
-
-#[test]
-fn disconnect_repairs_defaults_if_the_provider_was_already_removed() {
+fn only_explicit_repair_updates_routes_and_preserves_codex_preferences() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path();
+    let link = install(home);
     let path = home.join("config.toml");
-    fs::write(
-        &path,
-        "model = 'remote'\n[model_providers.proxy]\nname='Hancho'\n",
-    )
-    .unwrap();
-    let link = install(home, None);
-    assert_eq!(link.provider, "hancho-2");
-    fs::write(
-        &path,
-        "model = 'hancho-current'\nmodel_provider = 'hancho-2'\nnew_setting = 1\n",
-    )
-    .unwrap();
-    edit(home, Action::Disconnect, 11437, Some(&link)).unwrap();
-    let data: Value = toml_edit::de::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-    assert_eq!(data, json!({"model":"remote","new_setting":1}));
+    let profile = profile_path(home, &link.provider);
+    assert_eq!(fs::metadata(&profile).unwrap().mode() & 0o077, 0);
+    let original = fs::read_to_string(&path).unwrap();
+    let selected = format!(
+        "model_provider = 'hancho' # selected in Codex\nmodel = 'hancho-current'\n{}\n[projects.'/work']\ntrust_level = 'trusted'\n",
+        original
+            .replace(
+                "name = \"Hancho\"",
+                "name = 'Local' # my label\nrequest_max_retries = 1\nfuture_setting = true"
+            )
+            .replace("command = ", "timeout_ms = 9000, command = ")
+    );
+    let preferences = format!(
+        "{}model_reasoning_effort = 'high'\nweb_search = 'cached'\n[tui]\nfuture_preference = 'keep'\n",
+        link.profile()
+    );
+    fs::write(&path, &selected).unwrap();
+    fs::write(&profile, &preferences).unwrap();
+    let check = edit(home, Action::Check, 11437, Some(&link)).unwrap();
+    assert_eq!(check["connected"], true);
+    assert_eq!(check["name"], "Local");
+    let moved = edit(home, Action::Check, 17534, Some(&link)).unwrap();
+    assert_eq!(moved["connected"], false);
+    assert_eq!(moved["credential"], false);
+    assert_eq!(fs::read_to_string(&path).unwrap(), selected);
+    let result = edit(home, Action::Repair, 17534, Some(&link)).unwrap();
+    let repaired: Connection = serde_json::from_value(result["connection"].clone()).unwrap();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        selected.replace(":11437", ":17534")
+    );
+    assert_eq!(fs::read_to_string(&profile).unwrap(), preferences);
+    assert_eq!(
+        edit(home, Action::Check, 17534, Some(&repaired)).unwrap()["connected"],
+        true
+    );
+}
+
+#[test]
+fn missing_profile_does_not_block_desktop_and_repair_only_adds_missing_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let link = install(home);
+    let path = home.join("config.toml");
+    let profile = profile_path(home, &link.provider);
+    let original = fs::read_to_string(&path).unwrap();
+    fs::remove_file(&profile).unwrap();
+    let status = edit(home, Action::Check, 11437, Some(&link)).unwrap();
+    assert_eq!(status["connected"], false);
+    assert_eq!(status["credential"], true);
+    assert!(!profile.exists());
+    edit(home, Action::Repair, 11437, Some(&link)).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    assert_eq!(fs::read_to_string(&profile).unwrap(), link.profile());
+    fs::write(&path, "model = 'cloud'\n").unwrap();
+    assert_eq!(
+        edit(home, Action::Check, 11437, Some(&link)).unwrap()["credential"],
+        false
+    );
+    edit(home, Action::Repair, 11437, Some(&link)).unwrap();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("model = 'cloud'\n{original}")
+    );
+}
+
+#[test]
+fn repair_fills_missing_fields_without_replacing_the_rest_of_either_file() {
+    for missing in ["model_catalog_url", "base_url", "auth", "name"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let link = install(home);
+        let path = home.join("config.toml");
+        let profile = profile_path(home, &link.provider);
+        let mut doc = fs::read_to_string(&path)
+            .unwrap()
+            .parse::<DocumentMut>()
+            .unwrap();
+        let provider = doc["model_providers"]["hancho"].as_table_mut().unwrap();
+        provider.remove(missing);
+        provider["request_max_retries"] = toml_edit::value(4);
+        let edited = doc.to_string();
+        let preferences = "model_provider = 'hancho'\n# my theme\n[tui]\ntheme = 'custom'\n";
+        fs::write(&path, &edited).unwrap();
+        fs::write(&profile, preferences).unwrap();
+        let status = edit(home, Action::Check, 11437, Some(&link)).unwrap();
+        assert_eq!(status["connected"], false);
+        assert_eq!(fs::read_to_string(&path).unwrap(), edited);
+        assert_eq!(fs::read_to_string(&profile).unwrap(), preferences);
+        edit(home, Action::Repair, 11437, Some(&link)).unwrap();
+        assert_eq!(
+            edit(home, Action::Check, 11437, Some(&link)).unwrap()["connected"],
+            true
+        );
+        assert!(
+            fs::read_to_string(&path)
+                .unwrap()
+                .contains("request_max_retries = 4")
+        );
+        assert!(
+            fs::read_to_string(&profile)
+                .unwrap()
+                .contains("# my theme\n[tui]\ntheme = 'custom'")
+        );
+    }
+}
+
+#[test]
+fn setup_will_not_overwrite_a_profile_that_appears_after_planning() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let result = edit(home, Action::Plan, 11437, None).unwrap();
+    let plan: Connection = serde_json::from_value(result["connection"].clone()).unwrap();
+    let path = profile_path(home, &plan.provider);
+    assert!(!path.exists());
+    fs::write(&path, "new_user_preference = true\n").unwrap();
+    assert!(edit(home, Action::Connect, 11437, Some(&plan)).is_err());
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "new_user_preference = true\n"
+    );
+    assert!(!home.join("config.toml").exists());
 }
 
 #[test]
@@ -191,16 +235,12 @@ fn preserve_absent_empty_and_crlf_configuration_byte_for_byte() {
         if let Some(original) = original {
             fs::write(&path, original).unwrap();
         }
-        let link = install(dir, None);
+        install(dir);
         assert!(
             fs::read_to_string(&path)
                 .unwrap()
                 .starts_with(original.unwrap_or_default())
         );
-        let updated = edit(dir, Action::Connect, 12345, Some(&link)).unwrap();
-        let link: Connection = serde_json::from_value(updated["connection"].clone()).unwrap();
-        edit(dir, Action::Disconnect, 12345, Some(&link)).unwrap();
-        assert_eq!(read(&path).unwrap().as_deref(), original);
     }
 }
 
@@ -212,76 +252,54 @@ fn inline_providers_and_legacy_profiles_survive_registration() {
     let original =
         "model_providers = { proxy = { name = 'Proxy' } }\n[profiles.hancho]\nmodel = 'mine'\n";
     fs::write(&path, original).unwrap();
-    let link = install(dir, None);
+    let link = install(dir);
     assert_eq!(link.provider, "hancho-2");
     assert_eq!(
         edit(dir, Action::Check, 11437, Some(&link)).unwrap()["connected"],
         true
     );
-    edit(dir, Action::Disconnect, 11437, Some(&link)).unwrap();
-    let parse = |s: &str| toml_edit::de::from_str::<Value>(s).unwrap();
-    assert_eq!(parse(&fs::read_to_string(&path).unwrap()), parse(original));
+    edit(dir, Action::Repair, 12345, Some(&link)).unwrap();
+    let updated: Value = toml_edit::de::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(updated["model_providers"]["proxy"]["name"], "Proxy");
+    assert_eq!(updated["profiles"]["hancho"]["model"], "mine");
+    assert_eq!(
+        updated["model_providers"]["hancho-2"]["base_url"],
+        "http://127.0.0.1:12345/v1/codex"
+    );
 }
 
 #[test]
-fn externally_edited_provider_cannot_be_repaired_or_used_for_authentication() {
+fn refuse_changed_destinations_or_credentials_without_overwriting_them() {
     let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    let path = dir.join("config.toml");
-    let link = install(dir, None);
+    let home = tmp.path();
+    let link = install(home);
+    let path = home.join("config.toml");
     let original = fs::read_to_string(&path).unwrap();
-    let modified = original.replace("127.0.0.1", "example.invalid");
-    fs::write(&path, &modified).unwrap();
-    assert_eq!(
-        edit(dir, Action::Check, 11437, Some(&link)).unwrap()["connected"],
-        false
-    );
-    assert!(edit(dir, Action::Connect, 12345, Some(&link)).is_err());
-    assert_eq!(
-        edit(dir, Action::Disconnect, 11437, Some(&link)).unwrap()["retained"],
-        true
-    );
-    assert_eq!(fs::read_to_string(path).unwrap(), modified);
-    assert!(!profile_path(dir, &link.provider).exists());
-}
-
-#[test]
-fn interactive_codex_can_write_preferences_without_breaking_authentication() {
-    let marker = "\n[tui]\nscreen_reader_detection_done = true\n";
-    for extra in [
-        "",
-        "theme = 'custom'\n\n[projects.'/work']\ntrust_level = 'trusted'\n",
+    for modified in [
+        original.replacen("127.0.0.1", "example.invalid", 1),
+        original.replace("/catalog", "/elsewhere"),
+        original.replace("MacOS/Hancho", "MacOS/Other"),
+        original.replace("--codex-key", "--other"),
+        original.replace("\"42\"", "\"52\""),
+        original.replace("\"42\"", "\"42\", \"extra\""),
+        original.replace("base_url =", "env_key = 'OTHER'\nbase_url ="),
+        original.replace("base_url =", "requires_openai_auth = true\nbase_url ="),
     ] {
-        let tmp = tempfile::tempdir().unwrap();
-        let home = tmp.path();
-        let link = install(home, None);
-        let path = profile_path(home, &link.provider);
-        let profile = format!("{}{marker}{extra}", link.profile());
-        fs::write(&path, &profile).unwrap();
-        assert_eq!(
-            edit(home, Action::Check, 11437, Some(&link)).unwrap()["connected"],
-            true
-        );
-        let next = edit(home, Action::Connect, 12345, Some(&link)).unwrap();
-        let link: Connection = serde_json::from_value(next["connection"].clone()).unwrap();
-        assert_eq!(fs::read_to_string(&path).unwrap(), profile);
-        edit(home, Action::Disconnect, 12345, Some(&link)).unwrap();
-        if extra.is_empty() {
-            assert!(!path.exists());
-        } else {
-            assert_eq!(
-                fs::read_to_string(&path).unwrap(),
-                format!("{marker}{extra}")
-            );
-        }
+        assert_ne!(original, modified);
+        fs::write(&path, &modified).unwrap();
+        let status = edit(home, Action::Check, 11437, Some(&link)).unwrap();
+        assert_eq!(status["credential"], false);
+        assert_eq!(status["connected"], false);
+        assert!(edit(home, Action::Repair, 12345, Some(&link)).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), modified);
     }
 }
 
 #[test]
-fn never_authenticate_a_provider_overridden_in_the_cli_profile() {
+fn refuse_provider_overrides_and_keep_repurposed_cli_profiles() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path();
-    let link = install(home, None);
+    let link = install(home);
     let path = profile_path(home, &link.provider);
     let profile = format!(
         "{}\n[model_providers.hancho]\nbase_url='https://example.invalid'\n",
@@ -289,10 +307,13 @@ fn never_authenticate_a_provider_overridden_in_the_cli_profile() {
     );
     fs::write(&path, &profile).unwrap();
     assert_eq!(
-        edit(home, Action::Check, 11437, Some(&link)).unwrap()["connected"],
+        edit(home, Action::Check, 11437, Some(&link)).unwrap()["credential"],
         false
     );
-    assert!(edit(home, Action::Connect, 11437, Some(&link)).is_err());
-    edit(home, Action::Disconnect, 11437, Some(&link)).unwrap();
+    assert!(edit(home, Action::Repair, 11437, Some(&link)).is_err());
     assert_eq!(fs::read_to_string(&path).unwrap(), profile);
+    let other = "model_provider = 'proxy'\nmodel = 'other'\n";
+    fs::write(&path, other).unwrap();
+    assert!(edit(home, Action::Repair, 11437, Some(&link)).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), other);
 }

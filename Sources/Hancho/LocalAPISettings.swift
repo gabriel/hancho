@@ -123,7 +123,7 @@ struct LocalAPISettings: View {
             Button("Cancel", role: .cancel) {}
         } message: { client in
             if client.codex != nil {
-                Text("Hancho will revoke the Codex key, stop its requests and remove the provider and CLI profile it created. Your other clients will stay connected.")
+                Text("Hancho will revoke the Codex key and stop its requests. Your Codex settings and CLI profile will stay in place. If Hancho is your default, switch providers in Codex.")
             } else {
                 Text("“\(client.label)” will lose access immediately. Its running and queued requests will stop.")
             }
@@ -137,21 +137,27 @@ struct LocalAPISettings: View {
                     if api.codexConfigured && api.running {
                         Label("Connected", systemImage: "checkmark.circle.fill")
                             .labelStyle(.titleAndIcon).foregroundStyle(.green)
+                    } else if api.running {
+                        Label("Needs repair", systemImage: "exclamationmark.circle").foregroundStyle(.orange)
                     } else {
-                        Label(api.running ? "Setup changed" : "Paused", systemImage: "pause.circle")
+                        Label("Paused", systemImage: "pause.circle")
                     }
                     Spacer()
-                    if api.running && api.codexConfigured {
-                        Button("Test") { Task { await api.testCodex() } }
-                            .accessibilityLabel("Test Codex connection")
+                    if !api.running {
+                        Button("Resume") {
+                            applyPort()
+                            Task { await api.enable() }
+                        }
+                        .disabled(validPort == nil)
+                    } else if api.codexConfigured {
+                        Button("Test Connection") { Task { await api.testCodex() } }
                     } else {
-                        Button(api.running ? "Reconnect" : "Resume") { Task { await api.connectCodex() } }
-                            .disabled(!api.running && validPort == nil)
+                        Button("Repair") { Task { await api.repairCodex() } }
                     }
                     Button("Disconnect…", role: .destructive) { revoking = client }
                 }
                 .disabled(api.changing)
-                CopySetting(title: "CLI", value: link.cliCommand)
+                if api.codexConfigured { CopySetting(title: "CLI", value: link.cliCommand) }
             } else {
                 HStack {
                     Label("Desktop and CLI", systemImage: "terminal")
@@ -173,13 +179,13 @@ struct LocalAPISettings: View {
 
     private var codexHelp: String {
         guard let link = api.codexClient?.codex else {
-            return "Adds Hancho to Codex desktop and CLI, enables the Local API and saves a dedicated key in Keychain. Your default model stays the same."
+            return "Adds a provider and CLI profile, enables the Local API and saves a key in Keychain. Codex keeps control of your defaults and preferences."
         }
         if !api.running { return "Resume to make Hancho available to Codex again." }
-        if !api.codexConfigured { return "Reconnect to restore missing Codex settings." }
+        if !api.codexConfigured { return "Repair restores missing entries or updates Hancho’s port and app path. Your Codex preferences stay in place." }
         if !api.toolCalling { return api.codexCheck ?? "Load a model with tool calling to use it in Codex." }
         let status = api.codexCheck.map { "\($0) " } ?? ""
-        return status + "In Codex desktop, choose \(link.name) under Model Providers and start a new chat. Reopen Codex if needed."
+        return status + "In Codex desktop, choose \(api.codexProviderName ?? link.name) under Model Providers and start a new chat. Reopen Codex if needed."
     }
 
     private func applyPort() {

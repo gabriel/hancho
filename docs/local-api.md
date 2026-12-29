@@ -59,7 +59,7 @@ Load a model marked **Tool calling available** and leave Hancho running.
   model is pinned. It keeps your sandbox and approval preferences. For a
   read-only test, run `codex --profile hancho --no-daemon --sandbox read-only`.
 
-**Test** checks the installed settings, the dedicated credential and
+**Test Connection** checks the provider, CLI profile, dedicated credential and
 authenticated model discovery. It doesn't generate text or run commands.
 The provider lists only the current model and its loaded context. Start a new
 session when switching models. Codex runs tools and returns their results to
@@ -77,6 +77,8 @@ Hancho adds one provider to `~/.codex/config.toml` and creates
 you already set `CODEX_HOME`. Both clients must use that same home. A name
 collision gets a suffix such as `hancho-2`. Use the name and command in
 Settings. Hancho refuses to replace linked files or unreadable configuration.
+The CLI profile sets only `model_provider` and `model`. The provider's explicit
+catalog lists the tool-capable model currently running in Hancho.
 
 A dedicated key stays in macOS Keychain. The provider uses
 [Codex command authentication](https://learn.chatgpt.com/docs/config-file/config-advanced)
@@ -84,13 +86,23 @@ to ask the Hancho executable for a token without launching the interface.
 The files contain the helper path and client ID. Keep access to this Mac
 and your Codex configuration private. Treat the helper as a credential source.
 
-Turning the Local API off pauses access. Enabling it again updates the
-managed URLs if you changed the port. **Reconnect** repairs missing entries.
-**Disconnect** revokes only the Codex key and removes entries Hancho still
-recognizes. If Codex switched to Hancho, disconnecting restores the previous
-selection. Hancho keeps externally edited entries and reports them. The
-[manual CLI profile](hancho.config.toml) remains available for independent
-setups that supply their own key.
+Codex owns both files after setup. Starting Hancho, opening Settings, testing
+the connection and resuming the Local API leave them untouched.
+
+- **Pause** access by turning off the Local API. Choose **Resume** to start it again.
+- **Repair** restores missing registration details or updates the URLs and
+  helper path after you change the port or move Hancho. It keeps preferences
+  and comments. A missing CLI profile won't block desktop authentication.
+  If the provider points elsewhere, the helper changed or you repurposed the
+  profile, Hancho refuses to overwrite the conflicting entry. Disconnect and
+  connect again to create a separate registration.
+- **Disconnect** revokes the dedicated key and stops Codex requests. The
+  provider, profile and current selection stay in Codex. If Hancho is your
+  default, switch to another provider in Codex. Reconnecting to an intact
+  registration issues a new key and reuses the existing files.
+
+The [manual CLI profile](hancho.config.toml) remains available for
+independent setups that supply their own key.
 
 ## Try both clients in Python
 
@@ -255,7 +267,7 @@ After a disconnect, check for completed side effects before retrying.
 | --- | --- |
 | `GET /v1/models`, `GET /v1/models/{id}` | The resident model only. The list is empty while unloaded. |
 | `GET /v1/codex/models` | Authenticated Codex catalog with the loaded context and text tools. Empty when unloaded or when the model lacks a supported tool template. |
-| `GET /v1/codex/catalog`, `POST /v1/codex/responses` | Managed Codex provider. The `hancho-current` alias selects the loaded tool-capable model. The adapter ignores cloud reasoning preferences and omits the optional hosted search tool. |
+| `GET /v1/codex/catalog`, `POST /v1/codex/responses` | The `hancho-current` alias selects the loaded tool-capable model. Hancho ignores cloud reasoning preferences and structured session metadata and omits the optional hosted search tool. |
 | [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) | One JSON choice by default. `stream: true` sends SSE role and text deltas, a finish reason and `[DONE]`. `stream_options.include_usage: true` adds a usage chunk with empty choices. |
 | [OpenAI Responses](https://developers.openai.com/api/docs/guides/streaming-responses) | Text or explicit input items, optional instructions and function tools. JSON by default or SSE with `stream: true`. No stored responses, background work or `previous_response_id`. |
 | `GET /api/tags`, `POST /api/show`, [`GET /api/ps`](https://docs.ollama.com/api/ps) | The same ID. `show` accepts `model` and reports the architecture limit. `ps` reports the context actually loaded. |
@@ -342,8 +354,10 @@ HANCHO_TEST_DIR="/absolute/path/to/models" mise exec -- scripts/with-build.sh \
 ```
 
 The test installs the provider and profile in a temporary home with a pinned
-cloud model. A temporary command supplies the test credential in place of
-Keychain. The desktop app-server lists the provider and discovers the loaded
-model. Each client reads a file that reveals a random filename, then reads
-that file to get a fresh code. The test checks each command, both exact
-final answers and six requests on one model load.
+cloud model, then edits preferences in both files. A temporary command supplies
+the test credential in place of Keychain. The CLI uses the profile while the
+cloud default is still selected. The desktop app-server then switches the
+default to Hancho and discovers the loaded model. Each client reads a file
+that reveals a random filename, then reads that file to get a fresh code.
+The test checks each command, both exact answers, six requests on one model
+load and preservation of the desktop selection.

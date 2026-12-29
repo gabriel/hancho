@@ -19,16 +19,24 @@ actor LocalAPIKeys {
         let digest: Data
         var codex: CodexConnection?
 
-        init(label: String, token: String) {
-            id = UInt64.random(in: 1...UInt64.max)
+        init(label: String, token: String, id: UInt64 = .random(in: 1...UInt64.max)) {
+            self.id = id
             self.label = label
             digest = Data(SHA256.hash(data: Data(token.utf8)))
         }
     }
 
+    // Retain only a non-secret reference on disconnect. An intact registration
+    // can use a fresh key without writing either of Codex's files again.
+    private struct Registration: Codable {
+        let id: UInt64
+        let connection: CodexConnection
+    }
+
     private struct Store: Codable {
-        let clients: [Client]
-        let codexToken: String?
+        var clients: [Client]
+        var codexToken: String?
+        var disconnected: Registration?
     }
     private let service: String?
     private var temporary: Data?
@@ -96,15 +104,11 @@ actor LocalAPIKeys {
         return token
     }
 
-    func credential(for id: UInt64) throws -> String {
-        try Self.credential(current(), for: id)
-    }
-
     // Check the provider URL and command again before releasing a credential.
     // A modified or replaced entry must be reviewed in Settings.
     private static func verifiedCredential(_ store: Store, for id: UInt64) throws -> String {
         guard let client = store.clients.first(where: { $0.id == id }), let link = client.codex,
-              try link.settings.apply(.check, client: client, port: link.port).connected == true else {
+              try link.settings.apply(.check, client: client, port: link.port).credential == true else {
             throw ChatFailure("Codex settings changed. Check the connection in Hancho.")
         }
         return try credential(store, for: id)
@@ -121,20 +125,88 @@ actor LocalAPIKeys {
               isatty(STDOUT_FILENO) == 0,
               ProcessInfo.processInfo.environment["HANCHO_DATA_DIR"] == nil else { return 1 }
         do {
-            let token = try verifiedCredential(decode(read("\(dataID).local-api")), for: id)
+            let store = try decode(read("\(dataID).local-api"))
+            guard let link = store.clients.first(where: { $0.id == id })?.codex,
+                  link.command == Bundle.main.executableURL?.path,
+                  UserDefaults.standard.bool(forKey: "localAPIEnabled"),
+                  link.port == UserDefaults.standard.integer(forKey: "localAPIPort") else { return 1 }
+            let token = try verifiedCredential(store, for: id)
             try FileHandle.standardOutput.write(contentsOf: Data(token.utf8))
             return 0
         } catch { return 1 }
     }
 
-    func save(_ clients: [Client], codexToken: String? = nil) throws {
-        let data: Data
-        if let client = clients.first(where: { $0.codex != nil }) {
-            let token = try codexToken ?? credential(for: client.id)
-            data = try JSONEncoder().encode(Store(clients: clients, codexToken: token))
-        } else {
-            data = try JSONEncoder().encode(clients)
+    func save(_ clients: [Client]) throws {
+        var store = try current()
+        if let previous = store.clients.first(where: { $0.codex != nil }), let link = previous.codex,
+           !clients.contains(where: { $0.id == previous.id }) {
+            store.disconnected = Registration(id: previous.id, connection: link)
+            store.codexToken = nil
         }
+        store.clients = clients
+        try write(store)
+    }
+
+    func check(_ settings: CodexSettings, client: Client, port: UInt16) throws -> CodexSettings.Result {
+        try settings.apply(.check, client: client, port: port)
+    }
+
+    func connect(_ settings: CodexSettings, port: UInt16) throws -> Client {
+        let original = try current()
+        if let existing = original.clients.first(where: { $0.codex != nil }) { return existing }
+        let token = Self.newSecret()
+        var name = "Codex"
+        var index = 1
+        while original.clients.contains(where: { $0.label.caseInsensitiveCompare(name) == .orderedSame }) {
+            index += 1
+            name = "Codex \(index)"
+        }
+        if let last = original.disconnected, last.connection.directory == settings.directory.path {
+            var client = Client(label: name, token: token, id: last.id)
+            client.codex = last.connection
+            if (try? check(settings, client: client, port: port).connected) == true {
+                try write(Store(clients: original.clients + [client], codexToken: token))
+                return client
+            }
+        }
+        var client = Client(label: name, token: token)
+        guard let link = try settings.apply(.plan, client: client, port: port).connection else {
+            throw ChatFailure("Couldn’t register Hancho with Codex.")
+        }
+        client.codex = link
+        // Commit the key first. Keychain errors must never require rolling
+        // back a user's Codex settings.
+        try write(Store(clients: original.clients + [client], codexToken: token))
+        do {
+            _ = try settings.apply(.connect, client: client, port: port)
+        } catch {
+            try write(original)
+            throw error
+        }
+        return client
+    }
+
+    func repair(_ settings: CodexSettings, client: Client, port: UInt16) throws -> Client {
+        let original = try current()
+        guard let previous = client.codex, let index = original.clients.firstIndex(of: client) else {
+            throw ChatFailure("The Codex connection is no longer available.")
+        }
+        var store = original
+        let link = CodexConnection(directory: settings.directory.path, command: settings.command.path,
+                                   port: port, provider: previous.provider)
+        store.clients[index].codex = link
+        if link != previous { try write(store) }
+        do {
+            _ = try settings.apply(.repair, client: client, port: port)
+        } catch {
+            if link != previous { try write(original) }
+            throw error
+        }
+        return store.clients[index]
+    }
+
+    private func write(_ store: Store) throws {
+        let data = try JSONEncoder().encode(store)
         guard let service else { temporary = data; return }
         let request = Self.query(service)
         let change = [kSecValueData as String: data]
@@ -171,6 +243,7 @@ final class LocalAPI {
     private(set) var clients: [Client] = []
     var codexClient: Client? { clients.first { $0.codex != nil } }
     private(set) var codexConfigured = false
+    private(set) var codexProviderName: String?
     private(set) var codexCheck: String?
     private(set) var port: UInt16
     private(set) var running = false
@@ -232,10 +305,7 @@ final class LocalAPI {
         defer { changing = false }
         do {
             try await load()
-            if let codex, let client = codexClient {
-                codexConfigured = false
-                codexConfigured = try await keys.check(codex, client: client, port: port)
-            }
+            try await checkCodex()
         } catch { self.error = error.localizedDescription }
     }
 
@@ -249,6 +319,7 @@ final class LocalAPI {
         port = bound
         for client in clients { authorize(client) }
         running = true
+        defaults?.set(Int(port), forKey: "localAPIPort")
         defaults?.set(true, forKey: "localAPIEnabled")
         error = nil
     }
@@ -263,16 +334,22 @@ final class LocalAPI {
             self.error = error.localizedDescription
             return
         }
-        guard running, let codex, let client = codexClient else { return }
-        codexConfigured = false
+        do { try await checkCodex() }
+        catch { self.error = error.localizedDescription }
+    }
+
+    // Starting the listener and opening Settings only inspect the registration.
+    private func checkCodex() async throws {
+        guard let codex, let client = codexClient else { return }
+        codexCheck = nil
         do {
-            // Update a moved app or a changed port without replacing user edits.
-            if client.codex?.port != port || client.codex?.command != codex.command.path {
-                try await installCodex(codex)
-            } else {
-                codexConfigured = try await keys.check(codex, client: client, port: port)
-            }
-        } catch { self.error = error.localizedDescription }
+            let status = try await keys.check(codex, client: client, port: port)
+            codexConfigured = status.connected == true
+            codexProviderName = status.name
+        } catch {
+            codexConfigured = false
+            throw error
+        }
     }
 
     func stop(shutdown: Bool = false) {
@@ -313,15 +390,6 @@ final class LocalAPI {
         }
     }
 
-    private func installCodex(_ settings: CodexSettings) async throws {
-        let client = try await keys.connect(settings, port: port, clients: clients)
-        clients = clients.filter { $0.id != client.id } + [client]
-        if running { authorize(client) }
-        codexConfigured = true
-        codexCheck = nil
-        error = nil
-    }
-
     func connectCodex() async {
         guard !changing, !closed else { return }
         guard let codex else {
@@ -334,7 +402,13 @@ final class LocalAPI {
         do {
             if started { try await start() }
             guard running, !closed else { return }
-            try await installCodex(codex)
+            if codexClient == nil {
+                let client = try await keys.connect(codex, port: port)
+                clients.append(client)
+                if running { authorize(client) }
+            }
+            try await checkCodex()
+            error = nil
         } catch {
             if started && !closed { stop() }
             codexConfigured = false
@@ -342,15 +416,25 @@ final class LocalAPI {
         }
     }
 
-    func testCodex() async {
-        guard !changing, running, !closed, let codex, let client = codexClient else { return }
+    func repairCodex() async {
+        guard !changing, running, !closed, let codex, let client = codexClient,
+              let index = clients.firstIndex(of: client) else { return }
         changing = true
         defer { changing = false }
-        codexCheck = nil
-        codexConfigured = false
         do {
-            codexConfigured = try await keys.check(codex, client: client, port: port)
-            guard codexConfigured else { throw ChatFailure("Codex settings changed. Reconnect to repair them.") }
+            clients[index] = try await keys.repair(codex, client: client, port: port)
+            try await checkCodex()
+            error = nil
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func testCodex() async {
+        guard !changing, running, !closed, let client = codexClient else { return }
+        changing = true
+        defer { changing = false }
+        do {
+            try await checkCodex()
+            guard codexConfigured else { throw ChatFailure("Check the Codex connection and choose Repair.") }
             let token = try await keys.verifiedCredential(for: client.id)
             guard running, !closed, let url = URL(string: "\(baseURL)/codex/catalog") else { return }
             var request = URLRequest(url: url, timeoutInterval: 5)
@@ -383,7 +467,7 @@ final class LocalAPI {
             if client.codex != nil {
                 codexConfigured = false
                 codexCheck = nil
-                try await keys.disconnect(client)
+                codexProviderName = nil
             }
         } catch {
             self.error = error.localizedDescription
