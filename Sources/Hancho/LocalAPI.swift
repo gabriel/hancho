@@ -3,6 +3,13 @@ import Foundation
 import Observation
 import Security
 
+// Rust calls this from its HTTP thread. A closure formed inside enable()
+// inherits MainActor isolation and traps before it can enqueue the wakeup.
+private nonisolated func wakeLocalAPI(_ pointer: UnsafeMutableRawPointer) {
+    let signal = Unmanaged<LocalAPI.Signal>.fromOpaque(pointer).takeUnretainedValue()
+    Task { @MainActor in signal.onChange?() }
+}
+
 /// Store only key verifiers. The bearer secret leaves the creation sheet once,
 /// when the user copies it. Keychain operations run off the main actor.
 actor LocalAPIKeys {
@@ -140,10 +147,7 @@ final class LocalAPI {
         do {
             try await load()
             guard !closed else { return }
-            let bound = hancho_api_start(handle, port, Unmanaged.passUnretained(signal).toOpaque()) { pointer in
-                let signal = Unmanaged<Signal>.fromOpaque(pointer).takeUnretainedValue()
-                Task { @MainActor in signal.onChange?() }
-            }
+            let bound = hancho_api_start(handle, port, Unmanaged.passUnretained(signal).toOpaque(), wakeLocalAPI)
             guard bound != 0 else {
                 throw ChatFailure("Can’t listen on port \(port). Choose another port or close the app using it.")
             }
