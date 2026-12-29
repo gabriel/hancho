@@ -244,3 +244,55 @@ fn externally_edited_provider_cannot_be_repaired_or_used_for_authentication() {
     assert_eq!(fs::read_to_string(path).unwrap(), modified);
     assert!(!profile_path(dir, &link.provider).exists());
 }
+
+#[test]
+fn interactive_codex_can_write_preferences_without_breaking_authentication() {
+    let marker = "\n[tui]\nscreen_reader_detection_done = true\n";
+    for extra in [
+        "",
+        "theme = 'custom'\n\n[projects.'/work']\ntrust_level = 'trusted'\n",
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let link = install(home, None);
+        let path = profile_path(home, &link.provider);
+        let profile = format!("{}{marker}{extra}", link.profile());
+        fs::write(&path, &profile).unwrap();
+        assert_eq!(
+            edit(home, Action::Check, 11437, Some(&link)).unwrap()["connected"],
+            true
+        );
+        let next = edit(home, Action::Connect, 12345, Some(&link)).unwrap();
+        let link: Connection = serde_json::from_value(next["connection"].clone()).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), profile);
+        edit(home, Action::Disconnect, 12345, Some(&link)).unwrap();
+        if extra.is_empty() {
+            assert!(!path.exists());
+        } else {
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                format!("{marker}{extra}")
+            );
+        }
+    }
+}
+
+#[test]
+fn never_authenticate_a_provider_overridden_in_the_cli_profile() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let link = install(home, None);
+    let path = profile_path(home, &link.provider);
+    let profile = format!(
+        "{}\n[model_providers.hancho]\nbase_url='https://example.invalid'\n",
+        link.profile()
+    );
+    fs::write(&path, &profile).unwrap();
+    assert_eq!(
+        edit(home, Action::Check, 11437, Some(&link)).unwrap()["connected"],
+        false
+    );
+    assert!(edit(home, Action::Connect, 11437, Some(&link)).is_err());
+    edit(home, Action::Disconnect, 11437, Some(&link)).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), profile);
+}

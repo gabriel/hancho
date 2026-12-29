@@ -273,7 +273,7 @@ import XCTest
         let client = try XCTUnwrap(api.codexClient)
         let link = try XCTUnwrap(client.codex)
         XCTAssertEqual(link.port, api.port)
-        XCTAssertEqual(link.cliCommand, "codex --profile hancho")
+        XCTAssertEqual(link.cliCommand, "codex --profile hancho --no-daemon")
         XCTAssertEqual(client.label, "Codex 2")
         let key = try await keys.verifiedCredential(for: client.id)
         let profile = settings.directory.appending(path: "hancho.config.toml")

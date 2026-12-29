@@ -114,6 +114,36 @@ impl Connection {
             self.provider
         )
     }
+
+    // Interactive Codex writes TUI and workspace preferences to the active
+    // profile. Match just our settings, but never accept a provider override.
+    // Return the unrelated contents to keep on disconnect.
+    fn profile_remainder(&self, text: &str) -> Option<String> {
+        let mut doc = text.parse::<DocumentMut>().ok()?;
+        if doc
+            .get("model_providers")
+            .and_then(|m| m.get(&self.provider))
+            .is_some()
+        {
+            return None;
+        }
+        let profile = self.profile();
+        let expected = profile.parse::<DocumentMut>().ok()?;
+        for (key, value) in expected.iter() {
+            if doc.get(key)?.as_str() != value.as_str() {
+                return None;
+            }
+            doc.remove(key);
+        }
+        let rest = text
+            .strip_prefix(&profile)
+            .map_or_else(|| doc.to_string(), str::to_owned);
+        // Codex creates this exact marker on first launch with no user edits.
+        if rest.trim() == "[tui]\nscreen_reader_detection_done = true" {
+            return Some(String::new());
+        }
+        Some(rest)
+    }
 }
 
 // Never replace a symlink, a linked dotfile or an unexpected type. Recheck
@@ -261,9 +291,11 @@ fn apply(request: Request) -> Result<Value> {
         .as_ref()
         .zip(entry)
         .is_some_and(|(link, item)| link.matches(item, client));
-    let our_profile = connection
+    let remainder = connection
         .as_ref()
-        .is_some_and(|c| old_profile.as_ref() == Some(&c.profile()));
+        .zip(old_profile.as_deref())
+        .and_then(|(link, text)| link.profile_remainder(text));
+    let our_profile = remainder.is_some();
     if action == Action::Check {
         let current = connection
             .is_some_and(|c| c.port == port && c.directory == directory && c.command == command);
@@ -286,7 +318,10 @@ fn apply(request: Request) -> Result<Value> {
         None
     };
     let (updated, new_profile, response) = if action == Action::Disconnect {
-        let retained = (entry.is_some() && !owned) || (old_profile.is_some() && !our_profile);
+        let kept_profile = remainder
+            .or_else(|| old_profile.clone())
+            .filter(|s| !our_profile || !s.trim().is_empty());
+        let retained = (entry.is_some() && !owned) || kept_profile.is_some();
         let selected_provider = selected(&doc, "model_provider").as_ref() == Some(&name);
         let restore_defaults = (owned || entry.is_none())
             && (selected_provider || selected(&doc, "model").as_deref() == Some(CURRENT));
@@ -315,11 +350,7 @@ fn apply(request: Request) -> Result<Value> {
         } else {
             old.clone()
         };
-        (
-            contents,
-            old_profile.clone().filter(|_| !our_profile),
-            json!({"retained":retained}),
-        )
+        (contents, kept_profile, json!({"retained":retained}))
     } else {
         ensure!(
             (entry.is_none() || owned) && (old_profile.is_none() || our_profile),
@@ -342,7 +373,11 @@ fn apply(request: Request) -> Result<Value> {
             link.insert(&mut doc, client)?;
             Some(doc.to_string())
         };
-        (contents, Some(link.profile()), json!({"connection":link}))
+        (
+            contents,
+            old_profile.clone().or_else(|| Some(link.profile())),
+            json!({"connection":link}),
+        )
     };
     if let Some(config) = &updated {
         config.parse::<DocumentMut>().context(INVALID)?;

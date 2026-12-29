@@ -183,7 +183,7 @@ shows whether the loaded model supports [client-side tool calling](docs/local-ap
 
 For [Codex desktop and CLI](docs/local-api.md#connect-to-codex), choose
 **Settings → Local API → Connect to Codex**. Pick Hancho in Codex desktop
-or run `codex --profile hancho`. Hancho keeps your default provider and model
+or run `codex --profile hancho --no-daemon`. Hancho keeps your default provider and model
 intact. Codex runs approved tools and sends the results back to the loaded model.
 
 The listener is off by default. Closing the window leaves it running until

@@ -53,10 +53,10 @@ Load a model marked **Tool calling available** and leave Hancho running.
   open the menu for **Hancho** and choose **Switch provider**. Start a new
   chat and select the model shown in Hancho. Reopen Codex if the list hasn't
   refreshed. Switching the provider in Codex can change its default.
-- **CLI** — Copy the command shown in Hancho, usually `codex --profile hancho`.
+- **CLI** — Copy the command shown in Hancho, usually `codex --profile hancho --no-daemon`.
   The profile selects the loaded model for that session, even if your default
   model is pinned. It keeps your sandbox and approval preferences. For a
-  read-only test, run `codex --profile hancho --sandbox read-only`.
+  read-only test, run `codex --profile hancho --no-daemon --sandbox read-only`.
 
 **Test** checks the installed settings, the dedicated credential and
 authenticated model discovery. It doesn't generate text or run commands.

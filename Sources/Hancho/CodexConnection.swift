@@ -13,7 +13,9 @@ struct CodexConnection: Codable, Equatable, Sendable {
     let createdConfig: Bool
 
     var name: String { provider.replacingOccurrences(of: "-", with: " ").capitalized }
-    var cliCommand: String { "codex --profile \(provider)" }
+    // Profiles use Codex's embedded server. Select it explicitly so the
+    // interactive CLI doesn't warn about falling back at startup.
+    var cliCommand: String { "codex --profile \(provider) --no-daemon" }
 
     var settings: CodexSettings {
         CodexSettings(directory: URL(filePath: directory), command: URL(filePath: command))
