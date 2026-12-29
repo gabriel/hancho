@@ -21,6 +21,11 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
     let memoryGB: Int
     let contextTokens: UInt32
     let repository: String?
+    private struct Shard: Decodable, Sendable {
+        let file: String
+        let size: UInt64
+    }
+    private var shards: [Shard]?
     private var catalogDisplayName: String?
     private var description: String?
     private var capabilities: [String]?
@@ -39,7 +44,7 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
     private(set) var kvCacheEstimate: KVCacheEstimate?
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, file, size, family, repository, description, capabilities, abliterated, archived
+        case id, name, file, size, shards, family, repository, description, capabilities, abliterated, archived
         case catalogDisplayName = "display_name"
         case memoryGB = "memory_gb"
         case contextTokens = "context"
@@ -97,6 +102,18 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
         let option = reasoning?.first { $0.default != nil }
         return ModelGuidance(description: description, efforts: option?.choices ?? [], defaultEffort: option?.default,
                              reasons: capabilities?.contains("Reasoning") == true)
+    }
+
+    func isInstalled(in directory: URL) -> Bool {
+        let manager = FileManager.default
+        guard let shards else { return manager.isReadableFile(atPath: url(in: directory).path) }
+        return !shards.isEmpty && shards.allSatisfy { part in
+            let path = directory.appending(path: part.file).path
+            guard let info = try? manager.attributesOfItem(atPath: path),
+                  info[.type] as? FileAttributeType == .typeRegular,
+                  (info[.size] as? NSNumber)?.uint64Value == part.size else { return false }
+            return manager.isReadableFile(atPath: path)
+        }
     }
 
     func url(in directory: URL) -> URL {

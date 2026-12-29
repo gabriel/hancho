@@ -535,6 +535,7 @@ import XCTest
             return list.delegate?.outlineView?(list, typeSelectStringFor: list.outlineTableColumn, item: item) == model.name
         })
         list.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        list.scrollRowToVisible(row + 1)
         try await capture(window, name: "compact-qwen4")
         let previous = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
         let cell = list.frameOfCell(atColumn: 0, row: row + 1)

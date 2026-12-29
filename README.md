@@ -41,9 +41,9 @@ In the model picker, type a search and press Return to select the first match.
 
 Open **Models → Local Models…** to compare downloads. The highest
 [**Score**](docs/local-model-discovery.md#how-the-score-works) comes first.
-Expand a model to see whether its score is estimated or measured on that
-download, along with the files and machines tested by
-[Kingy AI](https://kingy.ai/local-ai-scoreboard/).
+Expand a model for the source. Qwen4 35B A3B builds share the
+[Artificial Analysis Intelligence Index](https://artificialanalysis.ai/models/qwen4-35b-a3b)
+at Xhigh. Other models use local benchmarks or estimates on a different scale.
 
 **Popularity** shows all-time Hugging Face downloads across each source
 repository. Click it for the most downloads first. **Download** sorts by file
@@ -58,6 +58,9 @@ whole family. Click the filter icon beside a family to compare its versions.
 result. **Runnable** filters by the memory budget at the reference context.
 Choose **For This Mac** for up to three compatible picks from different
 families that passed three chat checks.
+
+Unsloth’s Qwen4 builds include two files. Hancho downloads and verifies
+both together. Keep the numbered files in the same folder.
 
 Select a row for details and **Download**. Collapse it with the disclosure
 arrow or Escape to keep browsing with a small progress bar. Expand it for

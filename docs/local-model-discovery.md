@@ -35,13 +35,21 @@ selected family. Choose **All Families** or click the × to return to the
 previous layout and its saved groups. Shuffle picks only visible results.
 Hiding a selected model closes its details and leaves any transfer running.
 
-These two Qwen4 files come from different repositories. Popularity reflects
-their download totals on December 27, 2026.
+[Unsloth’s Qwen4 35B A3B builds](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF)
+range from UD-IQ1_S through UD-Q8_K_XL. Each row installs two GGUF files
+with one progress bar. The second holds a lookup table that llama.cpp maps
+from disk. Download size includes both files. Resident weights exclude the
+mapped table. These examples use decimal GB and exclude cache and runtime buffers.
 
-| Model | Score | Popularity | Family | Size | Active | Quant | Variant |
-| --- | ---: | ---: | --- | --- | --- | --- | --- |
-| Qwen 4 35B (3B-IQ3-XXS) | 97.3 | 993,371 | Qwen | 35B | 3B | IQ3 | XXS |
-| Qwen 4 35B (3B-IQ1-M) | 67.3 | 240,621 | Qwen | 35B | 3B | IQ1 | M |
+| Recommended Mac RAM | Build | Resident weights | Download |
+| ---: | --- | ---: | ---: |
+| 24 GB | UD-IQ3_XXS | 17.3 GB | 28.8 GB |
+| 32 GB | UD-IQ4_XS | 20.5 GB | 32.0 GB |
+| 48 GB | UD-Q4_K_XL | 25.1 GB | 36.6 GB |
+
+Keep both numbered files together. If a download stops, choose **Download**
+again to resume. The existing single-file IQ3_XXS and IQ1_M downloads
+remain available with their original IDs and chat history.
 
 **Size** counts parameters in billions (B) or millions (M). **Active**
 counts the parameters used per token, including effective counts where
@@ -59,7 +67,13 @@ the order. The sort menu also includes fields hidden in a narrow window.
 
 ## How the score works
 
-**Score** ranks language models by capability out of 100. Expand a row for
+Qwen4 35B A3B shows **24**, the [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/models/qwen4-35b-a3b)
+at Xhigh, checked December 29, 2026 UTC. All quantizations share this
+base-model reference. It does not rate the individual files or change
+Hancho’s default High reasoning effort. Local checks and speed measurements
+remain separate. The index uses a different scale from the scores below.
+
+Other models use a capability score out of 100. Expand a row for
 the evidence behind it. In short windows, choose **Benchmarks** to see the
 tested files and hardware. The details identify estimates and scores
 measured on this download. Speed, fit, release date and download state have
@@ -108,21 +122,12 @@ For Qwen4 35B-A3B, Kingy AI tested two **different** builds on Macs.
 | UD-IQ2_XXS | M6, 24 GB | 96.5 | 47.9 |
 | UD-Q4_K_M | M5 Pro, 64 GB | 95.7 | 55.8 |
 
-Their median is 96.1. Hancho’s IQ3_XXS file passed all three chat checks,
-giving **97.3**. The IQ1_M file passed none, giving **67.3**. Neither
-file has a direct Kingy AI measurement. Scores using Kingy AI results
-round to one decimal place, other estimates to whole points. Names break
-ties.
-
-[Catalog version 49](https://github.com/gabriel/model-catalog/blob/4bfa8230571ede12bb682f9ae92845ca391d1261/Sources/ModelCatalog/ModelCatalog.json)
-contains 46 current and six archived downloads. Three have direct
-measurements and four have comparisons to other builds. Five more use ECI.
-Another 27 combine chat checks with size, and 13 rely on size alone.
-[SemiAnalysis GDPx](https://gdpx.semianalysis.com/) had no matching entries
-when checked on December 27, 2026. The Kingy AI results and
+These historical measurements apply to the tested builds. The single-file
+IQ3_XXS passed all three Fritz chat checks and IQ1_M passed none.
+Those checks still inform **For This Mac**. They do not alter the
+Artificial Analysis score. The Kingy AI results and
 [Epoch AI data](https://epoch.ai/data/eci_scores.csv) are attributed under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The selection,
-conversion and weighting are Hancho’s own.
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## For This Mac
 

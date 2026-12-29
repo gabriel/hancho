@@ -54,6 +54,46 @@ import XCTest
         XCTAssertThrowsError(try decode([row, small]))
     }
 
+    func testSplitCatalogDownloadNeedsBothCompleteFiles() throws {
+        let root = try directory()
+        let data = Data("""
+            {"models":[], "split_models":[
+              {"id":"pair","name":"Example","file":"first.gguf","family":"Example",
+               "size":5,"memory_gb":4,"context":4096,
+               "shards":[{"file":"first.gguf","size":2},{"file":"second.gguf","size":3}]}
+            ]}
+            """.utf8)
+        let model = try XCTUnwrap(NativeRuntime.Catalog.models(from: data).first)
+        try Data(count: 2).write(to: model.url(in: root))
+        XCTAssertFalse(model.isInstalled(in: root))
+        let companion = root.appending(path: "second.gguf")
+        try Data(count: 1).write(to: companion)
+        XCTAssertFalse(model.isInstalled(in: root))
+        try Data(count: 3).write(to: companion)
+        XCTAssertTrue(model.isInstalled(in: root))
+    }
+
+    func testQwen4BuildsKeepTheLookupTableOutOfResidentMemory() throws {
+        let models = try NativeRuntime().initialCatalog.models
+        let builds = models.filter { $0.repository == "unsloth/Qwen4-35B-A3B-GGUF" }
+        let examples: [(String, Int, UInt64)] = [
+            ("UD-IQ3_XXS", 24, 28_822_122_784),
+            ("UD-IQ4_XS", 32, 32_036_540_704),
+            ("UD-Q4_K_XL", 48, 36_616_810_784),
+        ]
+        for (quant, ram, size) in examples {
+            let model = try XCTUnwrap(builds.first { $0.quantization == quant })
+            XCTAssertEqual(model.displayName, "Qwen 4 35B")
+            XCTAssertEqual(model.memoryGB, ram)
+            XCTAssertEqual(model.size, size)
+            XCTAssertEqual(model.residentWeightBytes, size - 11_520_258_048)
+            XCTAssertNil(model.localEvaluation)
+            XCTAssertNil(model.hardwareVerifications)
+            XCTAssertEqual(model.comparison.score.artificialAnalysis?.model, "Qwen4 35B A3B (Xhigh)")
+            XCTAssertEqual(model.comparison.score.points, 24)
+        }
+    }
+
     func testComposerPrefersCatalogDisplayNameAndSupportsOlderFeeds() throws {
         let data = Data("""
             {"models":[
@@ -135,8 +175,8 @@ import XCTest
         XCTAssertNil(source.fileSHA256)
         XCTAssertEqual(source.measurements.map(\.tokensPerSecond), [47.9, 55.8])
         XCTAssertTrue(source.measurements.allSatisfy { $0.file != model.file && $0.file != other.file })
-        XCTAssertEqual(comparison.score.points, 97.3)
-        XCTAssertEqual(other.comparison.score.points, 67.3)
+        XCTAssertEqual(comparison.score.points, 24)
+        XCTAssertEqual(other.comparison.score.points, 24)
         XCTAssertLessThan(model.residentWeightBytes, model.size)
         XCTAssertNotNil(model.kvCacheEstimate)
 
@@ -150,6 +190,7 @@ import XCTest
         XCTAssertEqual(imported.comparison.parametersB, comparison.parametersB)
         XCTAssertEqual(imported.comparison.activeParametersB, comparison.activeParametersB)
         XCTAssertEqual(imported.comparison.quantization, comparison.quantization)
+        XCTAssertNil(imported.comparison.score.artificialAnalysis)
         XCTAssertNil(imported.comparison.score.reference)
         XCTAssertNil(imported.comparison.score.benchmark)
         XCTAssertNil(imported.modelSHA256)
