@@ -48,6 +48,9 @@ final class Workspace {
     private var shuttingDown = false
     private let readPressure: () -> DispatchSource.MemoryPressureEvent?
     @ObservationIgnored private var memoryMonitor: (any DispatchSourceMemoryPressure)?
+    @ObservationIgnored private var contextMonitor: Task<Void, Never>?
+    @ObservationIgnored private var idleContext = IdleContextPolicy()
+    @ObservationIgnored private(set) var resizingContext = false
     private(set) var interruptedForMemory = false
     static let memoryMessage = "There isn’t enough memory for local chat right now. Close other apps or try again later."
 
@@ -288,6 +291,7 @@ final class Workspace {
     // Keep the latest attempt separate from the live model. A rejected fit
     // has no resident model and the chat banner may already be dismissed.
     func beginInference(_ model: String, operation: String) -> String? {
+        if model == status?.id { idleContext.resetSamples() } else { idleContext = IdleContextPolicy() }
         let level = readPressure()
         memoryAttempt = ModelMemoryAttempt(modelName: modelName(model), operation: operation, pressure: level)
         guard level != .normal && level != .warning else { return nil }
@@ -330,6 +334,58 @@ final class Workspace {
         releaseForMemoryPressure()
     }
 
+    // The monitor is independent of the popover. Keep it off the foreground
+    // task so a user can send or unload while a check is queued. NativeRuntime
+    // serializes the work with all model operations.
+    func monitorContext() {
+        guard memoryMonitor != nil, contextMonitor == nil, !shuttingDown else { return }
+        contextMonitor = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(5), tolerance: .seconds(1)) }
+                catch { return }
+                guard let self else { return }
+                guard self.status != nil else {
+                    self.contextMonitor = nil
+                    return
+                }
+                await self.checkIdleContext(freeAndCached: LocalModelHardware.freeAndCachedBytes)
+            }
+        }
+    }
+
+    func checkIdleContext(freeAndCached: UInt64?, now: ContinuousClock.Instant = .now) async {
+        guard !busy, !resizingContext, !waitingForAPI, modelChange == nil, api.queued == 0,
+              let current = status, current.phase == .loaded, current.memory != nil else {
+            idleContext.resetSamples()
+            return
+        }
+        let pressure = readPressure()
+        if let pressure, pressure.contains(.critical) {
+            memoryPressureChanged(pressure)
+            return
+        }
+        guard let direction = idleContext.sample(pressure, freeAndCached: freeAndCached, now: now) else { return }
+        resizingContext = true
+        defer {
+            resizingContext = false
+            processAPIQueue()
+        }
+        do {
+            try await runtime.run(ModelRequest(operation: .resize, grow: direction == .grow)) { event in
+                guard !shuttingDown, status?.id == current.id, status?.phase == .loaded else { return }
+                // Leave the explicit load/send attempt, timing, usage and saved
+                // model preference alone. A skipped resize produces no event.
+                if event.type == .loaded { status?.memory = event.modelMemory }
+                if event.type == .unloaded { clearResidentModel() }
+            }
+        } catch {
+            if !Task.isCancelled {
+                Logger(subsystem: "dev.fritz.Hancho", category: "Inference")
+                    .error("Idle context check failed. \(error.localizedDescription, privacy: .private)")
+            }
+        }
+    }
+
     private func releaseForMemoryPressure() {
         waitingForAPI = false
         guard !shuttingDown, status?.phase != .stopping else { return }
@@ -369,6 +425,7 @@ final class Workspace {
         waitingForAPI = false
         api.stop(shutdown: true)
         memoryMonitor?.cancel()
+        contextMonitor?.cancel()
         lookupTask?.cancel()
         task?.cancel()
         await task?.value

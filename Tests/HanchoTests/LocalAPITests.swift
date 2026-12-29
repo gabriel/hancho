@@ -25,9 +25,9 @@ import XCTest
     }
 
     private func select(_ workspace: Workspace, name: String = "private-name.gguf",
-                        toolCalling: Bool = false) async throws -> URL {
+                        toolCalling: Bool = false, context: Int? = nil) async throws -> URL {
         let url = workspace.modelsDirectory.appending(path: name)
-        try TinyModel.write(to: url, contextLength: toolCalling ? 4096 : 1024, toolCalling: toolCalling)
+        try TinyModel.write(to: url, contextLength: context ?? (toolCalling ? 4096 : 1024), toolCalling: toolCalling)
         workspace.openFile(url, for: workspace.modelTarget)
         try await wait { !workspace.busy }
         XCTAssertEqual(workspace.history.chat.model, url.path)
@@ -146,6 +146,38 @@ import XCTest
         XCTAssertTrue(none.contains(#""models":[]"#))
         _ = try await request(api, "/api/generate", ollama, body: ["model": id, "prompt": "Hi"], status: 404)
         XCTAssertNil(workspace.status)
+    }
+
+    func testIdleResizeKeepsClientIdentityAndUpdatesThePublishedWindow() async throws {
+        let workspace = try open()
+        let api = workspace.api
+        let key = try await api.createKey(label: "Context")
+        await api.enable()
+        let url = try await select(workspace, toolCalling: true, context: 65_536)
+        workspace.toggle(url.path)
+        try await wait { !workspace.busy }
+        let id = try XCTUnwrap(api.modelID)
+        let before = try XCTUnwrap(workspace.status?.memory?.contextTokens)
+        let initial = try await request(api, "/api/ps", key)
+        XCTAssertTrue(initial.contains("\"context_length\":\(before)"))
+
+        await workspace.checkIdleContext(freeAndCached: 1 << 30)
+        await workspace.checkIdleContext(freeAndCached: 1 << 30)
+        XCTAssertEqual(workspace.status?.memory?.contextTokens, 4096)
+        XCTAssertEqual(api.generation, 1)
+        XCTAssertEqual(api.modelID, id)
+        XCTAssertTrue(api.toolCalling)
+        let ps = try await request(api, "/api/ps", key)
+        XCTAssertTrue(ps.contains(#""context_length":4096"#))
+        let catalog = try await request(api, "/v1/codex/models", key)
+        XCTAssertTrue(catalog.contains(#""context_window":4096"#))
+        let show = try await request(api, "/api/show", key, body: ["model": id])
+        XCTAssertTrue(show.contains(#""llama.context_length":65536"#))
+        let response = try await request(api, "/v1/chat/completions", key, body: [
+            "model": id, "messages": [["role": "user", "content": "Hello"]], "max_tokens": 10
+        ])
+        XCTAssertTrue(response.contains(#""content":"OK""#))
+        XCTAssertTrue(workspace.history.turns.isEmpty)
     }
 
     func testClientToolRoundTripsShareTheLoadedModelAndLeaveChatAlone() async throws {

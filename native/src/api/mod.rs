@@ -219,7 +219,7 @@ impl Session {
 
 impl Loaded {
     pub(crate) fn default_limit(&self) -> usize {
-        (self.model.context_size / 2).clamp(1, 2048)
+        (self.model.context_size / 2).clamp(1, crate::REPLY_TOKENS)
     }
 }
 

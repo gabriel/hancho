@@ -6,7 +6,7 @@ extension Workspace {
     func processAPIQueue() {
         guard api.running else { return }
         api.refreshQueue()
-        guard !busy, modelChange == nil, let resident = status, resident.phase == .loaded,
+        guard !busy, !resizingContext, modelChange == nil, let resident = status, resident.phase == .loaded,
               let ticket = api.reserve() else { return }
         guard beginInference(resident.id, operation: "Local API") == nil else {
             api.finish(ticket)

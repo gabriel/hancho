@@ -263,7 +263,10 @@ After a disconnect, check for completed side effects before retrying.
   legacy `max_tokens`, Responses `max_output_tokens` or Ollama `options.num_predict`. The default is half
   the loaded context, capped at 2,048. The rendered prompt plus that allowance
   must fit. A context error reports both counts. Reduce the output allowance
-  or shorten the prompt. No automatic refit or truncation of input occurs.
+  or shorten the prompt. API requests never resize the model or truncate input.
+  Between requests, Hancho can adjust the window as memory changes. Check
+  `/api/ps` or `/v1/codex/models` for the current allocation. An idle resize
+  preserves the loaded model ID and queued requests.
 - JSON bodies are limited to 1 MiB, headers to 16 KiB and dialogue to
   1,002 messages including tool calls and results. Header and body reads each have
   a 10-second deadline. Generation has a 10-minute deadline.

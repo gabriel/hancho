@@ -104,6 +104,31 @@ fn accepts_only_literal_text_and_supported_output_limits() {
 }
 
 #[test]
+fn resize_keeps_queued_work_and_cannot_replace_a_newer_model() {
+    let hub = queue();
+    let mut info = hub.model().unwrap();
+    let call = hub.submit(1, info.generation, input()).unwrap();
+    hub.resize(&mut info, 4096);
+    assert_eq!(info.context, 4096);
+    assert_eq!(hub.model().unwrap().context, 4096);
+    let ticket = hub.reserve().unwrap();
+    assert_eq!(ticket.id, call.ticket.id);
+    assert!(!call.ticket.cancel.is_cancelled());
+    assert_eq!(hub.take(ticket.id).unwrap().generation, info.generation);
+    hub.finish(ticket.id);
+
+    hub.publish(Some(ModelInfo {
+        generation: 2,
+        ..sample()
+    }));
+    hub.resize(&mut info, 8192);
+    assert_eq!(hub.model().unwrap().context, 1024);
+    hub.publish(None);
+    hub.resize(&mut info, 4096);
+    assert!(hub.model().is_none());
+}
+
+#[test]
 fn queue_is_bounded_fair_and_generation_bound() {
     let hub = queue();
     let one = hub.submit(1, 1, input()).unwrap();

@@ -103,11 +103,12 @@ Mac’s installed RAM. It accounts for other apps and Metal and uses at most
 alone would exhaust the Mac’s maximum model budget. The current estimate
 takes precedence over a past test.
 
-The **Model Status** percentage in the toolbar includes free and cached memory
-plus app memory that macOS can compress or move to disk. Open it to see the
-breakdown. The model budget above is more conservative because it excludes
-pageable app memory. If the selected model would otherwise fail to load,
-Hancho tries the smallest chat window once with some pageable memory.
+The **Model Status** percentage in the toolbar counts free and cached memory.
+Open it to see how much more macOS could reclaim by compressing app data
+or moving it to disk. For example, 4.16 GiB free or cached on a 32 GiB Mac
+shows as 13%. Including 3.50 GiB of pageable app memory gives 24%.
+If the selected model would otherwise fail to load, Hancho can use some
+of that pageable memory to fit the minimum window.
 This can slow other apps while macOS reclaims space. When pressure is normal
 and enough pages are free or cached, this retry can use up to 85% of Metal’s
 recommended working set for estimated GPU buffers. At warning pressure the
@@ -121,22 +122,34 @@ next attempt replaces that record. Hancho keeps it only for the current
 app session.
 
 For a loaded model, the popover shows the actual buffers, batch and
-microbatch, KV precision and usable context. Disk-backed weights appear
-separately. After a reply, compare input and output, remaining space and
+microbatch, KV precision and usable context. **Minimum / target** shows
+the bounds for this load. **RAM / Metal for context** shows the budgets
+for cache, state and compute after loading weights on a retry.
+Disk-backed weights appear separately. After a reply, compare input
+and output, remaining space and
 prompt reuse. **Extra usable space** is the part of a rounded allocation
 available to later turns. It is already included in the window.
 Select the model for time to first visible text and output tokens per second.
 Both timings include prompt processing and reasoning and exclude loading.
 
-Hancho measures available system and Metal memory before loading. It starts
-with up to 32,768 tokens and can fit a larger window for a long conversation,
-up to the model’s limit or 262,144 tokens, whichever is lower. When the
+Hancho aims for 32,768 tokens in a new chat. A foreground retry starts
+with a minimum of 4,096 tokens, capped at the model limit. After loading
+weights it measures free and cached memory and Metal again and fits the
+largest window it can within both budgets. For a long conversation it can
+grow to the model’s limit or 262,144 tokens, whichever is lower. When the
 earlier messages still match and there’s room, Hancho moves the previous
 tokens into the larger window. Otherwise it releases the old model and
 processes the full history again. Hancho automatically chooses the context
 window, working batch and KV cache precision, including 8-bit when needed.
 **Context** shows token counts in the catalog and the active cache mode
 when a model is loaded.
+
+Between replies, Hancho can shrink the window when memory runs low and
+grow it again when there’s room. It keeps the weights loaded. Shrinking
+clears the prompt cache, so the next reply processes the saved chat again.
+**Idle resize** in Model Status shows the old and new window sizes and
+the change in buffer space. [How idle resizing works](docs/unified-memory.md#when-the-window-changes-between-replies)
+explains when Hancho waits and how much space it leaves for macOS.
 
 If the minimum window exceeds the budget, Hancho reports the limiting resource
 and estimated shortfall. See [how to check memory on a Mac](docs/unified-memory.md)

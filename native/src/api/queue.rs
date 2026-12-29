@@ -103,6 +103,18 @@ impl Hub {
         self.changed.notify_one();
     }
 
+    // An idle refit keeps the same weights and generation. Publishing a new
+    // model here would cancel requests that arrived during the resize.
+    pub fn resize(&self, info: &mut ModelInfo, context: usize) {
+        info.context = context;
+        let mut state = self.state.lock().unwrap();
+        if let Some(current) = &mut state.model
+            && current.generation == info.generation
+        {
+            current.context = context;
+        }
+    }
+
     pub fn model(&self) -> Option<ModelInfo> {
         self.state.lock().unwrap().model.clone()
     }

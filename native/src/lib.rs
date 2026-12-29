@@ -43,6 +43,9 @@ enum Request {
         model: String,
     },
     Unload {},
+    Resize {
+        grow: bool,
+    },
     Serve {
         ticket: u64,
     },
@@ -74,11 +77,42 @@ struct Loaded {
     model_limit: usize,
     info: api::ModelInfo,
     settings: Value,
+    used_tokens: usize,
+}
+
+const REPLY_TOKENS: usize = 2048;
+
+// Leave room for the last exchange, a follow-up and a full reply. Once a
+// chat approaches its normal window, prepare for the next turn in advance.
+fn idle_window(current: usize, used: usize, limit: usize, grow: bool) -> Option<ChatWindow> {
+    let initial = ChatWindow::initial(limit);
+    let ceiling = limit.min(ChatWindow::MAXIMUM);
+    let required = used + REPLY_TOKENS + 512;
+    if !grow {
+        let target = required.max(initial.minimum).next_power_of_two();
+        return (target < current && target <= ceiling).then_some(ChatWindow {
+            minimum: target,
+            target,
+        });
+    }
+    let desired = required.max(used + REPLY_TOKENS + used / 4);
+    let target = desired.next_power_of_two().max(initial.target).min(ceiling);
+    // Avoid rebuilding for a single cache block unless that reaches the target.
+    let minimum = (current + (current / 4).max(1024))
+        .next_multiple_of(256)
+        .min(target);
+    (target > current).then_some(ChatWindow { minimum, target })
 }
 
 impl Loaded {
+    fn emit_loaded(&self, emit: &impl Fn(Value)) {
+        emit(json!({"type":"loaded","modelMemory":self.model.memory,
+                    "modelID":self.info.id,"generation":self.info.generation,
+                    "toolCalling":self.info.tools}));
+    }
+
     async fn reply(
-        &self,
+        &mut self,
         settings: &Value,
         messages: &[Message],
         emit: &(impl Fn(Value) + Sync),
@@ -93,6 +127,12 @@ impl Loaded {
             .as_str()
             .filter(|s| !s.trim().is_empty())
             .context("The model returned no text. Try a shorter question or another model.")?;
+        self.used_tokens = (result["input_tokens"]
+            .as_u64()
+            .context("Missing input count")?
+            + result["output_tokens"]
+                .as_u64()
+                .context("Missing output count")?) as usize;
         emit(json!({
             "type":"complete", "text":content, "truncated":result["truncated"],
             "timing": timing,
@@ -140,7 +180,7 @@ impl Session {
         id: &str,
         expansion: Option<ChatWindow>,
         emit: &impl Fn(Value),
-    ) -> Result<&Loaded> {
+    ) -> Result<&mut Loaded> {
         ensure!(
             directory.is_absolute(),
             "Choose an absolute model directory."
@@ -184,9 +224,9 @@ impl Session {
                 .load(&path, &architecture, false, previous, progress)
                 .await
             {
-                // A fit warning arrives before weights are allocated. Retry once
-                // with bounded paging. Pass the original ceiling so a follow-up
-                // can use the rest of the minimum window's allocated block.
+                // Admit the minimum with bounded paging, then let the runtime
+                // fit more context against the remaining RAM and Metal after
+                // loading weights. Keep the original ceiling for both checks.
                 Err(error) if error.is::<LocalMemoryWarning>() => {
                     Model::load_with_context_fit(
                         &path,
@@ -209,15 +249,46 @@ impl Session {
                 path,
                 model,
                 model_limit,
+                used_tokens: 0,
                 info,
                 settings,
             });
         }
-        let loaded = self.loaded.as_ref().unwrap();
-        emit(json!({"type":"loaded","modelMemory":loaded.model.memory,
-                    "modelID":loaded.info.id,"generation":loaded.info.generation,
-                    "toolCalling":loaded.info.tools}));
+        let loaded = self.loaded.as_mut().unwrap();
+        loaded.emit_loaded(emit);
         Ok(loaded)
+    }
+
+    async fn resize(&mut self, grow: bool, emit: &impl Fn(Value)) {
+        let Some(loaded) = self.loaded.as_ref() else {
+            return;
+        };
+        let previous = loaded.model.context_size;
+        let Some(window) = idle_window(previous, loaded.used_tokens, loaded.model_limit, grow)
+        else {
+            return;
+        };
+        let mut loaded = self.loaded.take().unwrap();
+        match loaded
+            .model
+            .resize_idle_chat(window.minimum, window.target)
+            .await
+        {
+            Ok(Some(model)) => {
+                loaded.model = model;
+                if loaded.model.context_size != previous {
+                    self.hub.resize(&mut loaded.info, loaded.model.context_size);
+                    loaded.emit_loaded(emit);
+                }
+                self.loaded = Some(loaded);
+            }
+            // A failed shrink can leave the weights without a usable context.
+            // A later send reloads from the saved history as usual.
+            Ok(None) | Err(_) => {
+                self.hub.publish(None);
+                emit(json!({"type":"unloaded"}));
+            }
+        }
     }
 
     async fn run(&mut self, request: Request, emit: &(impl Fn(Value) + Sync)) -> Result<()> {
@@ -272,6 +343,7 @@ impl Session {
                 self.loaded = None;
                 emit(json!({"type":"unloaded"}));
             }
+            Request::Resize { grow } => self.resize(grow, emit).await,
             Request::Serve { ticket } => self.serve(ticket, emit).await?,
             Request::Chat {
                 directory,
@@ -478,6 +550,25 @@ mod tests {
         assert_eq!(ChatWindow::expanded(35_001, 48_000).unwrap().target, 48_000);
         assert!(ChatWindow::expanded(1025, 1024).is_none());
         assert!(ChatWindow::expanded(ChatWindow::MAXIMUM + 1, 1_048_576).is_none());
+    }
+
+    #[test]
+    fn idle_changes_protect_the_last_turn_reply_and_model_limits() {
+        let resize = |current, used, grow| idle_window(current, used, 1_048_576, grow);
+        assert_eq!(resize(32768, 100, false).unwrap().target, 4096);
+        assert_eq!(resize(32768, 11000, false).unwrap().target, 16384);
+        assert!(resize(32768, 31000, false).is_none());
+        assert!(resize(4096, 0, false).is_none());
+        assert!(idle_window(1024, 10, 1024, true).is_none());
+        let growth = resize(4096, 100, true).unwrap();
+        assert_eq!((growth.minimum, growth.target), (5120, 32768));
+        assert_eq!(resize(32768, 25000, true).unwrap().target, 65536);
+        assert_eq!(
+            idle_window(32768, 25000, 48000, true).unwrap().target,
+            48000
+        );
+        assert!(resize(262144, 250000, true).is_none());
+        assert!(resize(32768, 100, true).is_none());
     }
 
     #[test]
