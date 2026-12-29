@@ -17,3 +17,11 @@ It hides models that can run with a shorter context or 8-bit cache
 ## Follow-up PR monitoring
 
 > I pushed the follow-up prompt log on Hancho #57. Monitor the latest head through all checks with the same scope as before. If run 52484872992 is superseded and its Mac mini job is still queued, cancel that old run only. Leave any active job alone. This prompt is logged.
+
+## Merge request
+
+> Merge all three PRs
+
+## Pre-merge checks
+
+> Recheck gabriel/hancho #57 after the merge request log update in /Users/local/projects/hancho-runnable. Monitor all automatic checks on the new head through completion and report the SHA and results. Coordinate with me before any edits, fix change-related failures, commit, push and recheck. No merges, app launches or local tests. This prompt is logged.
