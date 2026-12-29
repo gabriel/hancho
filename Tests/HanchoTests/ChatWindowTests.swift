@@ -113,6 +113,7 @@ import XCTest
         try selectMemoryTab(.details, in: popover)
         try await capture(popover, name: "memory-context", afterDisclosure: true)
         XCTAssertGreaterThan(popover.frame.height, contextHeight)
+        try assertMemoryDetailsFit(in: popover)
         XCTAssertEqual(workspace.memoryAttempt?.peakPressure, .warning)
         XCTAssertEqual(workspace.memoryAttempt?.outcome, "Loaded")
         XCTAssertEqual(workspace.status?.memory?.extraContextTokens, 200)
@@ -166,11 +167,7 @@ import XCTest
         // The model breakdown and system explanation should fit together
         // without scrolling, even after resizing the context with details open.
         try await capture(popover, name: "memory-system", afterDisclosure: true)
-        let content = try XCTUnwrap(popover.contentView)
-        let scroll = try XCTUnwrap(find(NSScrollView.self, in: content))
-        let document = try XCTUnwrap(scroll.documentView)
-        XCTAssertLessThanOrEqual(document.bounds.height, scroll.contentView.bounds.height + 1)
-        XCTAssertLessThan(popover.frame.height, 580)
+        try assertMemoryDetailsFit(in: popover)
         workspace.memoryPressureChanged(.critical)
         await workspace.task?.value
         XCTAssertNil(workspace.status)
@@ -179,6 +176,14 @@ import XCTest
         XCTAssertNil(workspace.memoryAttempt?.failure)
         try await capture(popover, name: "memory-released", afterDisclosure: true)
         await workspace.shutdown()
+    }
+
+    private func assertMemoryDetailsFit(in popover: NSWindow, file: StaticString = #filePath, line: UInt = #line) throws {
+        let content = try XCTUnwrap(popover.contentView, file: file, line: line)
+        let scroll = try XCTUnwrap(find(NSScrollView.self, in: content), file: file, line: line)
+        let document = try XCTUnwrap(scroll.documentView, file: file, line: line)
+        XCTAssertLessThanOrEqual(document.bounds.height, scroll.contentView.bounds.height + 1, file: file, line: line)
+        XCTAssertLessThan(popover.frame.height, 580, file: file, line: line)
     }
 
     private enum MemoryTab { case summary, details }
