@@ -251,6 +251,213 @@ import XCTest
         XCTAssertTrue(history.archived.isEmpty)
     }
 
+    private func codexHome() throws -> CodexSettings {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        return CodexSettings(directory: root, command: root.appending(path: "Test Hancho"))
+    }
+
+    func testConnectCodexEnablesDiscoveryAndLeavesOtherClientsAndDefaultsAlone() async throws {
+        let settings = try codexHome()
+        let config = settings.directory.appending(path: "config.toml")
+        let original = "# keep my defaults\nmodel = 'other'\nmodel_provider = 'openai'\n"
+        try original.write(to: config, atomically: true, encoding: .utf8)
+        let keys = LocalAPIKeys()
+        let api = LocalAPI(keys: keys, port: 0, codex: settings)
+        let workspace = try open(api: api)
+        let manual = try await api.createKey(label: "Codex")
+        XCTAssertFalse(api.running)
+        await api.connectCodex()
+        XCTAssertTrue(api.running && api.codexConfigured, api.error ?? "")
+        let client = try XCTUnwrap(api.codexClient)
+        let link = try XCTUnwrap(client.codex)
+        XCTAssertEqual(link.port, api.port)
+        XCTAssertEqual(link.cliCommand, "codex --profile hancho --no-daemon")
+        XCTAssertEqual(client.label, "Codex 2")
+        let key = try await keys.verifiedCredential(for: client.id)
+        let profile = settings.directory.appending(path: "hancho.config.toml")
+        let contents = try String(contentsOf: config, encoding: .utf8)
+        XCTAssertTrue(contents.hasPrefix(original))
+        XCTAssertTrue(contents.contains("\(api.baseURL)/codex/catalog"))
+        XCTAssertTrue(contents.contains("--codex-key"))
+        XCTAssertFalse(contents.contains(key) || contents.contains(manual))
+        let route = "model_provider = \"hancho\"\nmodel = \"hancho-current\"\n"
+        XCTAssertEqual(try String(contentsOf: profile, encoding: .utf8), route)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(api.clients), as: UTF8.self).contains(key))
+        await api.testCodex()
+        XCTAssertTrue(api.codexCheck?.contains("Load a model") == true, api.error ?? "")
+        let url = try await select(workspace, toolCalling: true)
+        workspace.toggle(url.path)
+        try await wait { !workspace.busy }
+        XCTAssertNil(api.codexCheck)
+        await api.testCodex()
+        XCTAssertEqual(api.codexCheck, "Connection verified.", api.error ?? "")
+        let result = try await request(api, "/v1/codex/responses", key, body: [
+            "model": "hancho-current", "input": "Hello", "reasoning": ["effort": "high"]
+        ])
+        XCTAssertTrue(result.contains(#""text":"OK""#))
+        XCTAssertEqual(api.generation, 1)
+        // Codex may switch its default provider, rename the display name
+        // and change preferences in either file after the first turn.
+        let selected = contents.replacingOccurrences(of: "'openai'", with: "'hancho'")
+            .replacingOccurrences(of: "'other'", with: "'hancho-current'")
+            .replacingOccurrences(of: "\"Hancho\"", with: "\"My Mac\"")
+        let preferences = route + "model_reasoning_effort = 'high'\n[tui]\nfuture_preference = true\n"
+        try selected.write(to: config, atomically: true, encoding: .utf8)
+        try preferences.write(to: profile, atomically: true, encoding: .utf8)
+        await api.testCodex()
+        XCTAssertEqual(api.codexCheck, "Connection verified.", api.error ?? "")
+        XCTAssertEqual(api.codexProviderName, "My Mac")
+        _ = try await api.createKey(label: "Editor")
+        await api.connectCodex()
+        XCTAssertEqual(api.clients.count, 3)
+        let again = try await keys.verifiedCredential(for: client.id)
+        XCTAssertEqual(key, again)
+        await api.revoke(client)
+        XCTAssertNil(api.error)
+        XCTAssertNil(api.codexClient)
+        XCTAssertEqual(try String(contentsOf: profile, encoding: .utf8), preferences)
+        XCTAssertEqual(try String(contentsOf: config, encoding: .utf8), selected)
+        _ = try await request(api, "/v1/codex/catalog", key, status: 401)
+        _ = try await request(api, "/v1/models", manual)
+        do {
+            _ = try await keys.verifiedCredential(for: client.id)
+            XCTFail("Revoked credentials must be unavailable")
+        } catch {}
+
+        // The saved registration contains no credential. Reuse both files,
+        // even if manual clients changed while Codex was disconnected.
+        _ = try await api.createKey(label: "Other")
+        await api.connectCodex()
+        let fresh = try await keys.verifiedCredential(for: client.id)
+        XCTAssertNotEqual(fresh, key)
+        XCTAssertEqual(api.codexClient?.codex, link)
+        XCTAssertEqual(try String(contentsOf: profile, encoding: .utf8), preferences)
+        XCTAssertEqual(try String(contentsOf: config, encoding: .utf8), selected)
+        _ = try await request(api, "/v1/codex/catalog", fresh)
+        _ = try await request(api, "/v1/codex/catalog", key, status: 401)
+    }
+
+    func testCodexRestartAndTestWaitForExplicitRepairAfterAppMove() async throws {
+        let settings = try codexHome()
+        let config = settings.directory.appending(path: "config.toml")
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = LocalAPIKeys()
+        let api = LocalAPI(defaults: defaults, keys: store, port: 0, codex: settings)
+        defer { api.stop(shutdown: true) }
+        await api.connectCodex()
+        let id = try XCTUnwrap(api.codexClient?.id)
+        let token = try await store.verifiedCredential(for: id)
+        api.stop(shutdown: true)
+        let before = try String(contentsOf: config, encoding: .utf8) + "\n[projects.'/work']\ntrust_level = 'trusted'\n"
+        try before.write(to: config, atomically: true, encoding: .utf8)
+
+        let moved = CodexSettings(directory: settings.directory, command: settings.directory.appending(path: "Moved"))
+        let next = LocalAPI(defaults: defaults, keys: store, port: 0, codex: moved)
+        defer { next.stop(shutdown: true) }
+        await next.resume()
+        XCTAssertTrue(next.running && !next.codexConfigured, next.error ?? "")
+        await next.refreshKeys()
+        await next.testCodex()
+        XCTAssertFalse(next.codexConfigured)
+        XCTAssertEqual(try String(contentsOf: config, encoding: .utf8), before)
+        await next.repairCodex()
+        XCTAssertTrue(next.running && next.codexConfigured, next.error ?? "")
+        let client = try XCTUnwrap(next.codexClient)
+        XCTAssertEqual(client.id, id)
+        let contents = try String(contentsOf: config, encoding: .utf8)
+        XCTAssertTrue(contents.contains(moved.command.path) && contents.contains(next.baseURL))
+        XCTAssertTrue(contents.contains("trust_level = 'trusted'"))
+        _ = try await request(next, "/v1/codex/catalog", token)
+        let edited = contents.replacingOccurrences(of: "127.0.0.1", with: "example.invalid")
+        try edited.write(to: config, atomically: true, encoding: .utf8)
+        do {
+            _ = try await store.verifiedCredential(for: id)
+            XCTFail("A modified provider must not receive credentials")
+        } catch {}
+        await next.testCodex()
+        XCTAssertFalse(next.codexConfigured)
+        await next.repairCodex()
+        XCTAssertNotNil(next.error)
+        await next.revoke(client)
+        XCTAssertNil(next.error)
+        XCTAssertEqual(try String(contentsOf: config, encoding: .utf8), edited)
+        _ = try await request(next, "/v1/codex/catalog", token, status: 401)
+        await next.connectCodex()
+        XCTAssertEqual(next.codexClient?.codex?.provider, "hancho-2", next.error ?? "")
+        XCTAssertTrue(try String(contentsOf: config, encoding: .utf8).hasPrefix(edited))
+        XCTAssertNotEqual(next.codexClient?.id, id)
+    }
+
+    func testCodexMissingProfileAndUnreadableSettingsDoNotPreventRevocation() async throws {
+        let settings = try codexHome()
+        let keys = LocalAPIKeys()
+        let api = LocalAPI(keys: keys, port: 0, codex: settings)
+        defer { api.stop(shutdown: true) }
+        await api.connectCodex()
+        let client = try XCTUnwrap(api.codexClient)
+        let key = try await keys.verifiedCredential(for: client.id)
+        let profile = settings.directory.appending(path: "hancho.config.toml")
+        let config = settings.directory.appending(path: "config.toml")
+        let original = try Data(contentsOf: config)
+        try FileManager.default.removeItem(at: profile)
+        api.stop()
+        await api.enable()
+        await api.refreshKeys()
+        XCTAssertFalse(api.codexConfigured)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: profile.path))
+        let desktop = try await keys.verifiedCredential(for: client.id)
+        XCTAssertEqual(desktop, key)
+        _ = try await request(api, "/v1/codex/catalog", desktop)
+        await api.repairCodex()
+        XCTAssertTrue(api.codexConfigured, api.error ?? "")
+        XCTAssertEqual(try Data(contentsOf: config), original)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: profile.path))
+
+        let malformed = "private = 'unfinished"
+        try malformed.write(to: config, atomically: true, encoding: .utf8)
+        await api.revoke(client)
+        XCTAssertNil(api.codexClient)
+        XCTAssertNil(api.error)
+        XCTAssertEqual(try String(contentsOf: config, encoding: .utf8), malformed)
+        _ = try await request(api, "/v1/codex/catalog", key, status: 401)
+
+        // A broken old CLI profile must not be overwritten or reused.
+        try original.write(to: config)
+        try malformed.write(to: profile, atomically: true, encoding: .utf8)
+        await api.connectCodex()
+        XCTAssertEqual(api.codexClient?.codex?.provider, "hancho-2", api.error ?? "")
+        XCTAssertEqual(try String(contentsOf: profile, encoding: .utf8), malformed)
+    }
+
+    func testCodexFailureLeavesListenerAsItWasAndCreatesNoKey() async throws {
+        let settings = try codexHome()
+        let config = settings.directory.appending(path: "config.toml")
+        try "invalid = 'private".write(to: config, atomically: true, encoding: .utf8)
+        let keys = LocalAPIKeys()
+        let api = LocalAPI(keys: keys, port: 0, codex: settings)
+        defer { api.stop(shutdown: true) }
+        for enabled in [false, true] {
+            if enabled { await api.enable() }
+            await api.connectCodex()
+            XCTAssertEqual(api.running, enabled)
+            XCTAssertTrue(api.clients.isEmpty)
+            XCTAssertFalse(try XCTUnwrap(api.error).contains("private"))
+            XCTAssertEqual(try String(contentsOf: config, encoding: .utf8), "invalid = 'private")
+        }
+        // Fail publication after the key is reserved.
+        try "model = 'mine'\n".write(to: config, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o400], ofItemAtPath: config.path)
+        await api.connectCodex()
+        let saved = try await keys.load()
+        XCTAssertTrue(saved.isEmpty)
+        XCTAssertTrue(api.clients.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: settings.directory.appending(path: "hancho.config.toml").path))
+    }
+
     func testKeysPortConflictAndPersistentIdentity() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

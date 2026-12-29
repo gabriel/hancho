@@ -4,6 +4,15 @@ import FritzUpdates
 import SwiftUI
 
 @main
+private enum HanchoEntry {
+    @MainActor static func main() {
+        if CommandLine.arguments.dropFirst().first == "--codex-key" {
+            exit(LocalAPIKeys.provideCodexKey(CommandLine.arguments))
+        }
+        HanchoApp.main()
+    }
+}
+
 struct HanchoApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @Environment(\.openWindow) private var openWindow
@@ -110,14 +119,13 @@ struct HanchoApp: App {
         workspace = Result {
             let environment = ProcessInfo.processInfo.environment
             let storage = ModelStorage(override: environment["HANCHO_MODELS_DIR"].map { URL(filePath: $0) })
-            let dataID = Bundle.main.object(forInfoDictionaryKey: "HanchoDataIdentifier") as? String
-                ?? Bundle.main.bundleIdentifier ?? "dev.fritz.Hancho"
+            let dataID = LocalAPIKeys.dataID
             let directory = environment["HANCHO_DATA_DIR"].map { URL(filePath: $0) }
                 ?? URL.applicationSupportDirectory.appending(path: "Hancho")
             let database = directory.appending(path: "\(dataID)-chat.sqlite")
             let catalog = directory.appending(path: "\(dataID)-model-catalog-v2.signed")
             let api = environment["HANCHO_DATA_DIR"] == nil
-                ? LocalAPI(defaults: .standard, keys: LocalAPIKeys(service: "\(dataID).local-api"))
+                ? LocalAPI(defaults: .standard, keys: LocalAPIKeys(service: "\(dataID).local-api"), codex: .system)
                 : LocalAPI()
             return try Workspace(database: database, modelStorage: storage, runtime: NativeRuntime(catalogURL: catalog, api: api))
         }

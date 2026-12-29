@@ -155,9 +155,14 @@ impl Session {
             request["disable_thinking"] = json!(true);
         }
         job.input.tools.apply(&mut request);
+        if let Some(output) = &job.input.output_schema {
+            request["response_schema"] = output.schema.clone();
+        }
+        // A partial structured reply must never be streamed before validation.
+        let buffered = job.input.tools.constrained() || job.input.output_schema.is_some();
         let delta = |event: Value| {
             if job.input.stream
-                && !job.input.tools.constrained()
+                && !buffered
                 && let Some(text) = event["text"].as_str()
             {
                 job.send(Event::Delta(text.into()));
@@ -201,12 +206,14 @@ impl Session {
         }}));
         let done = job
             .input
-            .tools
-            .normalize(&mut response)
+            .output_schema
+            .as_ref()
+            .map_or(Ok(()), |output| output.check(&response))
+            .and_then(|()| job.input.tools.normalize(&mut response))
             .and_then(|()| Completion::from_native(&response, &job.input.tools));
         match done {
             Ok(done) => {
-                if job.input.stream && job.input.tools.constrained() && !done.text.is_empty() {
+                if job.input.stream && buffered && !done.text.is_empty() {
                     job.send(Event::Delta(done.text.clone()));
                 }
                 job.send(Event::Complete(done));
