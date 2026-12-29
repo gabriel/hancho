@@ -57,25 +57,41 @@
         <div class="tour-copy">
           <h2 id="tour-title">Inside <em>Hancho</em></h2>
           <fieldset>
-            <legend class="sr-only">Choose a window to preview</legend>
+            <legend class="sr-only">Choose a screenshot</legend>
             <label>
-              <input type="radio" name="window" value="models" checked>
-              <strong>Local Models</strong>
-              <span>Filter by what fits in memory, then sort by score or estimated tokens per second on your Mac.</span>
+              <input type="radio" name="window" value="models" aria-controls="models-preview" checked>
+              <strong>Model list</strong>
+              <span>Compare scores, speed and estimated RAM.</span>
             </label>
             <label>
-              <input type="radio" name="window" value="chat">
-              <strong>Try a model</strong>
-              <span>Try a prompt from your own workload. Open Model Status to check latency, output speed and memory pressure.</span>
+              <input type="radio" name="window" value="families" aria-controls="families-preview">
+              <strong>Model families</strong>
+              <span>Browse versions and compare download sizes.</span>
+            </label>
+            <label>
+              <input type="radio" name="window" value="chat" aria-controls="chat-preview">
+              <strong>Main window</strong>
+              <span>Chat with a model running on your Mac.</span>
+            </label>
+            <label>
+              <input type="radio" name="window" value="menu-bar" aria-controls="menu-bar-preview">
+              <strong>Menu bar</strong>
+              <span>Check memory and context from any app.</span>
             </label>
           </fieldset>
         </div>
         <div class="windows">
-          <a href="/models.webp" title="View full-size Local Models window">
-            <img src="/models.webp" alt="Hancho’s Local Models list with the memory budget and recommended downloads for a 32 GB Mac" width="1800" height="1344" loading="lazy">
+          <a id="models-preview" href="/models.webp" title="View full-size model list">
+            <img src="/models.webp" alt="Local Models in List view, sorted by score with speed and RAM estimates" width="2360" height="1344" loading="lazy">
           </a>
-          <a href="/chat.webp" title="View full-size chat window">
+          <a id="families-preview" href="/families.webp" title="View full-size model families">
+            <img src="/families.webp" alt="Local Models in Families view with Muse Glimmer and Qwen expanded to show their versions" width="2360" height="1344" loading="lazy">
+          </a>
+          <a id="chat-preview" href="/chat.webp" title="View full-size chat window">
             <img src="/chat.webp" alt="A local model answering questions about packing for a hike in Hancho" width="1800" height="1240" loading="lazy">
+          </a>
+          <a id="menu-bar-preview" href="/menu-bar.webp" title="View full-size menu bar panel">
+            <img src="/menu-bar.webp" alt="Menu bar Overview showing a low memory warning, model buffers and context window size" width="712" height="728" loading="lazy">
           </a>
         </div>
       </div>
