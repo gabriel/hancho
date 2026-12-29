@@ -95,8 +95,8 @@ import XCTest
             XCTAssertEqual(model.residentWeightBytes, size - 11_520_258_048)
             XCTAssertNil(model.localEvaluation)
             XCTAssertNil(model.hardwareVerifications)
-            XCTAssertEqual(model.comparison.score.artificialAnalysis?.model, "Qwen4 35B A3B (Xhigh)")
-            XCTAssertEqual(model.comparison.score.points, 24)
+            XCTAssertEqual(model.comparison.score?.configuration, "Qwen4 35B A3B (Xhigh)")
+            XCTAssertEqual(model.comparison.score?.points, 24)
         }
     }
 
@@ -161,12 +161,12 @@ import XCTest
             let large = try XCTUnwrap(variants.first { $0.quantization == heavier })
             XCTAssertLessThan(small.size, large.size)
             XCTAssertNotEqual(small.modelSHA256, large.modelSHA256)
-            XCTAssertEqual(small.comparison.score.points, score)
-            XCTAssertEqual(large.comparison.score.points, score)
+            XCTAssertEqual(small.comparison.score?.points, score)
+            XCTAssertEqual(large.comparison.score?.points, score)
         }
     }
 
-    func testEveryBundledDownloadHasComparableSpecificationsAndAScore() throws {
+    func testBundledDownloadsUseOnlyPublishedCatalogScores() throws {
         let models = try NativeRuntime().initialCatalog.models
         XCTAssertTrue(models.contains(where: \.isArchived))
         var byRepository = [String: LocalModelSpecs.HuggingFaceDownloads]()
@@ -178,7 +178,7 @@ import XCTest
             XCTAssertLessThanOrEqual(active, total, model.id)
             XCTAssertNotNil(model.quantization, model.id)
             XCTAssertEqual(comparison.quantization?.name, model.quantization, model.id)
-            XCTAssertTrue((0...100).contains(comparison.score.points), model.id)
+            XCTAssertEqual(comparison.score, model.modelSpecs?.catalogScore, model.id)
             let repository = try XCTUnwrap(model.repository, model.id)
             let downloads = try XCTUnwrap(model.modelSpecs?.huggingFaceDownloads, model.id)
             if let prior = byRepository.updateValue(downloads, forKey: repository) {
@@ -189,19 +189,20 @@ import XCTest
         XCTAssertLessThan(byRepository.count, models.count)
     }
 
-    func testConsumerBenchmarksKeepMeasurementsSeparateFromEstimates() throws {
+    func testConsumerThroughputStaysAvailableWithoutAPublishedScore() throws {
         let models = try NativeRuntime().initialCatalog.models
         let direct = try XCTUnwrap(models.first { $0.id == "qwen3-8b-q4_k_m" })
-        let score = direct.comparison.score
-        XCTAssertFalse(score.isEstimate)
-        XCTAssertEqual(score.benchmark?.source.fileSHA256, try XCTUnwrap(direct.modelSHA256))
-        XCTAssertEqual(score.benchmark?.source.measurements.map(\.score), [69.8, 66.1, 73.8])
-        XCTAssertEqual(score.points, 69.8)
+        let throughput = try XCTUnwrap(direct.comparison.throughput)
+        XCTAssertEqual(throughput.fileSHA256, try XCTUnwrap(direct.modelSHA256))
+        XCTAssertEqual(throughput.measurements.count, 3)
+        XCTAssertNil(direct.comparison.score)
         let dynamic = try XCTUnwrap(models.first { $0.id == "qwen3.8-27b-ud-q4_k_m" })
         XCTAssertEqual(dynamic.comparison.quantization?.format, "UD-Q4_K")
-        XCTAssertEqual(dynamic.comparison.score.points, 93)
+        XCTAssertEqual(dynamic.comparison.throughput?.measurements.first?.tokensPerSecond, 14.9)
+        XCTAssertNil(dynamic.comparison.score)
         let tuned = try XCTUnwrap(models.first { $0.id == "gguf-2f60415c7d53ee5e" })
-        XCTAssertNil(tuned.comparison.score.benchmark)
+        XCTAssertNil(tuned.comparison.throughput)
+        XCTAssertNil(tuned.comparison.score)
     }
 
     func testHardwareResultsStayWithTheCatalogDownloadWhenOpeningAMatchingFilename() throws {
@@ -221,18 +222,16 @@ import XCTest
         XCTAssertEqual(comparison.activeParametersB, 3)
         XCTAssertEqual(comparison.quantization?.format, "IQ3")
         XCTAssertEqual(comparison.quantization?.variant, "XXS")
-        XCTAssertEqual(comparison.score.reference?.model, "Qwen4-35B-A3B")
+        XCTAssertEqual(comparison.score?.source, "Artificial Analysis Intelligence Index")
         let other = try XCTUnwrap(workspace.models.first { $0.id == "qwen4-35b-a3b-iq1_m" })
-        XCTAssertEqual(other.comparison.score.reference, comparison.score.reference)
+        XCTAssertEqual(other.comparison.score, comparison.score)
         XCTAssertEqual(other.comparison.quantization?.variant, "M")
-        XCTAssertTrue(comparison.score.isEstimate)
-        XCTAssertTrue(other.comparison.score.isEstimate)
-        let source = try XCTUnwrap(comparison.score.benchmark?.source)
+        let source = try XCTUnwrap(comparison.throughput)
         XCTAssertNil(source.fileSHA256)
         XCTAssertEqual(source.measurements.map(\.tokensPerSecond), [47.9, 55.8])
         XCTAssertTrue(source.measurements.allSatisfy { $0.file != model.file && $0.file != other.file })
-        XCTAssertEqual(comparison.score.points, 24)
-        XCTAssertEqual(other.comparison.score.points, 24)
+        XCTAssertEqual(comparison.score?.points, 24)
+        XCTAssertEqual(other.comparison.score?.points, 24)
         XCTAssertLessThan(model.residentWeightBytes, model.size)
         XCTAssertNotNil(model.kvCacheEstimate)
 
@@ -246,12 +245,10 @@ import XCTest
         XCTAssertEqual(imported.comparison.parametersB, comparison.parametersB)
         XCTAssertEqual(imported.comparison.activeParametersB, comparison.activeParametersB)
         XCTAssertEqual(imported.comparison.quantization, comparison.quantization)
-        XCTAssertNil(imported.comparison.score.artificialAnalysis)
-        XCTAssertNil(imported.comparison.score.reference)
-        XCTAssertNil(imported.comparison.score.benchmark)
+        XCTAssertNil(imported.comparison.score)
+        XCTAssertNil(imported.comparison.throughput)
         XCTAssertNil(imported.modelSHA256)
         XCTAssertNil(imported.modelSpecs?.huggingFaceDownloads)
-        XCTAssertNil(imported.comparison.score.checks)
         XCTAssertEqual(imported.residentWeightBytes, file.size)
         XCTAssertNil(imported.kvCacheEstimate)
     }

@@ -98,67 +98,26 @@ the order. The sort menu also includes fields hidden in a narrow window.
 
 ## How the score works
 
-Qwen4 35B A3B shows **24**, the [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/models/qwen4-35b-a3b)
-at Xhigh, checked December 29, 2026 UTC. All quantizations share this
-base-model reference. It does not rate the individual files or change
-Hancho’s default High reasoning effort. Local checks and speed measurements
-remain separate. The index uses a different scale from the scores below.
+Hancho shows the same **Score** as Fritz and both [catalog websites](https://hancho.app/catalog).
+The signed catalog supplies the [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/methodology/intelligence-benchmarking)
+for the base model before quantization. A dash means the catalog has no
+score. Unscored models sort last in either direction. A GGUF opened from
+disk cannot inherit a catalog result from its filename.
 
-Models without an index use a capability score out of 100. Expand a row for
-the evidence behind it. In short windows, choose **Benchmarks** to see the
-tested files and hardware. The details identify estimates and scores
-measured on this download. Speed, fit, release date and download state have
-no effect on the ranking. Small differences across builds or tests may
-not carry over to your tasks.
+For example, the [Qwen4 35B A3B](https://artificialanalysis.ai/models/qwen4-35b-a3b)
+builds share **24** at Xhigh in the December 29, 2026 snapshot. Hancho’s
+default reasoning effort remains High. Expand a model to see the tested
+configuration and date. Score changes arrive with catalog refreshes.
 
-### Consumer hardware results
+[Kingy AI](https://kingy.ai/local-ai-scoreboard/) measurements show tokens
+per second for the listed hardware and files. In a short window, choose
+**Throughput** to see them. The details distinguish this download from
+other builds of the same release. For example, Qwen4 IQ3_XXS and IQ1_M
+have different [chat check results](https://github.com/gabriel/fritz/blob/d1c57ba71d0a40be88fae7d8a82d90c144b885ce/evals/results/2026-12-14-local-models.md)
+and the same Score. Chat checks inform **For This Mac** separately.
 
-[Kingy AI’s Local AI Scoreboard](https://kingy.ai/local-ai-scoreboard/)
-runs nine practical tasks three times each using llama.cpp. Tasks include
-building sites, fixing bugs, answering questions about a report and
-using tools. Each task has equal weight. Hancho uses the median quality
-across selected Mac configurations, or other non-rented consumer machines
-where no Mac results exist. The measured tokens per second apply to the
-listed hardware, model build and test settings.
-
-The [reviewed edition](https://github.com/kingy-ai/open-data/tree/e2f698a066aaf0e6fd474f3f0e900c5e04004c65/datasets/kingy-local-ai-scoreboard)
-uses job set 0.3 and the December 27, 2026 grading. If the GGUF’s full
-SHA-256 matches, Hancho uses that result directly. For example, Kingy AI
-measured Qwen3 8B Q4_K_M at 69.8, 66.1 and 73.8 across three Macs, giving a
-median of **69.8**.
-
-### Estimated scores
-
-Hancho uses the first available baseline, in this order.
-
-1. The Kingy AI median for other explicitly matched builds of the same
-   release. The details list which files were actually tested.
-2. The upstream model’s general [Epoch AI Capabilities Index](https://epoch.ai/eci),
-   minus 60 and limited to 0–100. It describes the model before quantization.
-3. A rough estimate starting at 50 for 4B parameters. Add five points per
-   doubling or subtract five per halving, within 25–70. Unknown size starts
-   at 50. This cannot distinguish equally large models on its own.
-
-For estimates with [Fritz chat checks](https://github.com/gabriel/fritz/blob/d1c57ba71d0a40be88fae7d8a82d90c144b885ce/evals/results/2026-12-14-local-models.md)
-on the exact download, the baseline contributes 70% and each pass adds
-ten points. The checks cover retaining details, revising an answer and
-calculating a departure time. Hancho excludes two file tasks. Without
-checks, the baseline stands alone. Opening a similarly named GGUF from
-disk never copies a catalog score or test result.
-
-For Qwen4 35B-A3B, Kingy AI tested two **different** builds on Macs.
-
-| Tested build | Mac mini | Quality | Tokens/s |
-| --- | --- | ---: | ---: |
-| UD-IQ2_XXS | M6, 24 GB | 96.5 | 47.9 |
-| UD-Q4_K_M | M5 Pro, 64 GB | 95.7 | 55.8 |
-
-These historical measurements apply to the tested builds. The single-file
-IQ3_XXS passed all three Fritz chat checks and IQ1_M passed none.
-Those checks still inform **For This Mac**. They do not alter the
-Artificial Analysis score. The Kingy AI results and
-[Epoch AI data](https://epoch.ai/data/eci_scores.csv) are attributed under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The Kingy AI results and [Epoch AI data](https://epoch.ai/data/eci_scores.csv)
+are attributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## For This Mac
 

@@ -45,7 +45,7 @@ Open **Models → Local Models…** to compare downloads. The highest
 [**Score**](docs/local-model-discovery.md#how-the-score-works) comes first.
 Expand a model for the source. Qwen4 35B A3B builds share the
 [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/models/qwen4-35b-a3b)
-at Xhigh. Models without an index use local benchmarks or estimates on a different scale.
+at Xhigh. A dash means the shared catalog has no score for that model.
 
 Click [**Est. tokens/s**](docs/local-model-discovery.md#estimated-speed)
 to compare models by estimated output speed on this Mac. The fastest appear
