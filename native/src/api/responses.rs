@@ -3,14 +3,16 @@
 use super::{
     Error,
     input::Generation,
+    tools::{MAX_CALLS, valid_name},
     wire::{Completion, Event},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use time::OffsetDateTime;
 
 const INPUT: &str = "Send text, function calls and their outputs in input. Hancho requires the full history and does not store responses.";
-const FUNCTION: &str = "Use client-defined function tools with a flat name and parameters.";
+const FUNCTION: &str = "Use client-defined function tools, optionally grouped in a namespace.";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,6 +27,36 @@ struct Request {
     stream: Option<bool>,
     store: Option<bool>,
     background: Option<bool>,
+    // Codex sends these hints even for custom local providers. Never store
+    // session identifiers, cache client prompts or expose private reasoning.
+    #[serde(rename = "prompt_cache_key")]
+    _prompt_cache_key: Option<String>,
+    #[serde(rename = "client_metadata")]
+    _client_metadata: Option<HashMap<String, String>>,
+    #[serde(rename = "include")]
+    _include: Option<Vec<Include>>,
+    #[serde(rename = "reasoning")]
+    _reasoning: Option<Reasoning>,
+}
+
+#[derive(Deserialize)]
+enum Include {
+    #[serde(rename = "reasoning.encrypted_content")]
+    Reasoning,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reasoning {
+    #[serde(rename = "summary")]
+    _summary: Option<Summary>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Summary {
+    Auto,
+    None,
 }
 
 #[derive(Deserialize)]
@@ -36,6 +68,7 @@ enum Item {
     },
     FunctionCall {
         call_id: String,
+        namespace: Option<String>,
         name: String,
         arguments: String,
     },
@@ -90,10 +123,22 @@ fn messages(instructions: Option<&str>, input: Value) -> Result<Vec<Value>, Erro
                 if !matches!(role.as_str(), "developer" | "system" | "user" | "assistant") {
                     return Err(Error::bad(INPUT));
                 }
-                messages.push(json!({"role":role,"content":text(content)?}));
+                let content = text(content)?;
+                // Codex sends environment context and the user's request as
+                // adjacent user items. Preserve both in one template turn.
+                if role == "user"
+                    && let Some(last) = messages.last_mut().filter(|m| m["role"] == "user")
+                    && let Value::String(previous) = &mut last["content"]
+                {
+                    previous.push_str("\n\n");
+                    previous.push_str(&content);
+                } else {
+                    messages.push(json!({"role":role,"content":content}));
+                }
             }
             Item::FunctionCall {
                 call_id,
+                namespace,
                 name,
                 arguments,
             } => {
@@ -105,6 +150,10 @@ fn messages(instructions: Option<&str>, input: Value) -> Result<Vec<Value>, Erro
                 if assistant["tool_calls"].is_null() {
                     assistant["tool_calls"] = json!([]);
                 }
+                let name = match namespace {
+                    Some(ns) => qualified(&ns, &name)?,
+                    None => name,
+                };
                 assistant["tool_calls"].as_array_mut().unwrap().push(json!({
                     "type":"function","id":call_id,"function":{"name":name,"arguments":arguments}
                 }));
@@ -126,9 +175,100 @@ fn function(mut tool: Value) -> Result<Value, Error> {
     Ok(json!({"type":"function","function":tool}))
 }
 
-fn choice(mut value: Value) -> Result<Value, Error> {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Namespace {
+    name: String,
+    description: Option<String>,
+    tools: Vec<Value>,
+}
+
+fn qualified(namespace: &str, name: &str) -> Result<String, Error> {
+    if !valid_name(namespace) || !valid_name(name) {
+        return Err(Error::bad(FUNCTION));
+    }
+    let full = format!("{namespace}__{name}");
+    if !valid_name(&full) {
+        return Err(Error::bad(
+            "Use at most 64 characters for the combined namespace__function name.",
+        ));
+    }
+    Ok(full)
+}
+
+// llama.cpp uses flat function names. Keep a request-local reverse map so
+// streamed events and the final response both preserve the public namespace.
+type Namespaces = HashMap<String, (String, String)>;
+
+fn definitions(tools: &[Value]) -> Result<(Vec<Value>, Namespaces), Error> {
+    let mut functions = Vec::new();
+    let mut namespaces = Namespaces::new();
+    // A namespace description is repeated in every child prompt. Bound the
+    // expansion separately so a single large string cannot multiply 128x.
+    let mut remaining = super::server::MAX_BODY;
+    if tools.len() > MAX_CALLS {
+        return Err(Error::bad(FUNCTION));
+    }
+    for mut tool in tools.iter().cloned() {
+        if tool["type"] == "namespace" {
+            tool.as_object_mut().unwrap().remove("type");
+            let group: Namespace =
+                serde_json::from_value(tool).map_err(|_| Error::bad(FUNCTION))?;
+            if group.tools.is_empty() || group.tools.len() + functions.len() > MAX_CALLS {
+                return Err(Error::bad(FUNCTION));
+            }
+            for mut child in group.tools {
+                let name = child["name"]
+                    .as_str()
+                    .ok_or_else(|| Error::bad(FUNCTION))?
+                    .to_owned();
+                let flat = qualified(&group.name, &name)?;
+                child["name"] = json!(flat);
+                if let Some(prefix) = &group.description {
+                    remaining = remaining
+                        .checked_sub(prefix.len())
+                        .ok_or_else(|| Error::bad(FUNCTION))?;
+                    let description = match &child["description"] {
+                        Value::Null => "",
+                        Value::String(s) => s.as_str(),
+                        _ => return Err(Error::bad(FUNCTION)),
+                    };
+                    child["description"] = json!(format!("{prefix}\n{description}"));
+                }
+                namespaces.insert(flat, (group.name.clone(), name));
+                functions.push(function(child)?);
+            }
+        } else {
+            functions.push(function(tool)?);
+        }
+    }
+    Ok((functions, namespaces))
+}
+
+fn selected(mut tool: Value, namespaces: &Namespaces) -> Result<Value, Error> {
+    let name = tool["name"]
+        .as_str()
+        .ok_or_else(|| Error::bad(FUNCTION))?
+        .to_owned();
+    if let Some(namespace) = tool.as_object_mut().unwrap().remove("namespace") {
+        let ns = namespace.as_str().ok_or_else(|| Error::bad(FUNCTION))?;
+        let flat = qualified(ns, &name)?;
+        if !namespaces
+            .get(&flat)
+            .is_some_and(|(group, child)| group == ns && child == &name)
+        {
+            return Err(Error::bad(FUNCTION));
+        }
+        tool["name"] = json!(flat);
+    } else if namespaces.contains_key(&name) {
+        return Err(Error::bad(FUNCTION));
+    }
+    function(tool)
+}
+
+fn choice(mut value: Value, namespaces: &Namespaces) -> Result<Value, Error> {
     match value["type"].as_str() {
-        Some("function") => function(value),
+        Some("function") => selected(value, namespaces),
         Some("allowed_tools") => {
             let obj = value.as_object_mut().unwrap();
             obj.remove("type");
@@ -138,7 +278,12 @@ fn choice(mut value: Value) -> Result<Value, Error> {
             };
             obj.insert(
                 "tools".into(),
-                Value::Array(tools.into_iter().map(function).collect::<Result<_, _>>()?),
+                Value::Array(
+                    tools
+                        .into_iter()
+                        .map(|t| selected(t, namespaces))
+                        .collect::<Result<_, _>>()?,
+                ),
             );
             Ok(json!({"type":"allowed_tools","allowed_tools":value}))
         }
@@ -149,6 +294,7 @@ fn choice(mut value: Value) -> Result<Value, Error> {
 
 pub(super) struct Responses {
     response: Value,
+    namespaces: Namespaces,
     message_id: String,
     sequence: u64,
     sent_text: bool,
@@ -162,11 +308,12 @@ impl Responses {
         }
         let messages = messages(req.instructions.as_deref(), req.input)?;
         let tools = req.tools.unwrap_or_default();
+        let (functions, namespaces) = definitions(&tools)?;
         let selection = req.tool_choice.unwrap_or(json!("auto"));
         let chat = json!({
             "model":req.model,"messages":messages,"stream":req.stream,
-            "tools":tools.iter().cloned().map(function).collect::<Result<Vec<_>,_>>()?,
-            "tool_choice":choice(selection.clone())?,"parallel_tool_calls":req.parallel_tool_calls,
+            "tools":functions,
+            "tool_choice":choice(selection.clone(), &namespaces)?,"parallel_tool_calls":req.parallel_tool_calls,
             "max_completion_tokens":req.max_output_tokens
         });
         let generation = Generation::from_responses(chat)?;
@@ -183,6 +330,7 @@ impl Responses {
             generation,
             Self {
                 response,
+                namespaces,
                 message_id: format!("msg_{nonce}"),
                 sequence: 0,
                 sent_text: false,
@@ -280,6 +428,10 @@ impl Responses {
             let arguments = call.arguments.to_string();
             let mut item = json!({"type":"function_call","id":id,"call_id":call.id,"name":call.name,
                                   "arguments":"","status":"in_progress"});
+            if let Some((namespace, name)) = self.namespaces.get(&call.name) {
+                item["namespace"] = json!(namespace);
+                item["name"] = json!(name);
+            }
             if stream {
                 frames += &self.event(
                     "response.output_item.added",
@@ -294,7 +446,7 @@ impl Responses {
                 frames += &self.event(
                     "response.function_call_arguments.done",
                     json!({
-                        "item_id":id,"output_index":index,"arguments":arguments,"name":call.name
+                        "item_id":id,"output_index":index,"arguments":arguments,"name":item["name"]
                     }),
                 );
             }

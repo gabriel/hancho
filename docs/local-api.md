@@ -38,6 +38,49 @@ the listener. The model stays loaded for chat. Closing a window leaves
 the API running. Quitting closes it and releases the model. If enabled,
 the listener resumes at launch with an empty list until you load a model.
 
+## Use Codex CLI
+
+Load **Qwen3.5 2B Q4_K_M** (`qwen3.5-2b-q4_k_m`) in Hancho and check for
+**Tool calling available**. Enable the API and create a key for Codex.
+In our test the 1.19 GiB GGUF needed an estimated 2.53 GiB with a 32,768-token
+context and working buffers. Check **Model Status** on your Mac. The smaller
+0.8B model could issue shell calls but sometimes repeated them after a command
+had finished.
+
+The [sample profile](hancho.config.toml) uses the
+[Codex Responses provider](https://learn.chatgpt.com/docs/config-file/config-reference)
+and a read-only sandbox. From the Hancho checkout, copy it to a separate
+Codex home so your existing model and tool settings stay separate.
+
+```sh
+mkdir -p "$HOME/.codex-hancho"
+cp -n docs/hancho.config.toml "$HOME/.codex-hancho/"
+```
+
+If you changed the port in Hancho, update both URLs in the copy. In a trusted
+Git repository, run this example in macOS zsh. Enter the Hancho key at the
+hidden prompt. The key stays out of the profile and shell history.
+
+```zsh
+(
+  export CODEX_HOME="$HOME/.codex-hancho" NO_PROXY=127.0.0.1
+  read -rs 'HANCHO_API_KEY?Hancho key ' || exit 1
+  printf '\n'
+  export HANCHO_API_KEY
+  codex exec --profile hancho --disable goals --no-subagents --ephemeral \
+    'Use `ls -1` to tell me which files are in the current directory.'
+)
+```
+
+Codex CLI 0.180.0 discovered the loaded model and context from
+`GET /v1/codex/models`. Codex sends the tool descriptions, runs approved
+commands itself and replays their output over `POST /v1/responses`. Hancho
+never executes commands. Start a new session after switching models. If your
+Codex configuration pins another model, pass `--model` with the exact
+**Model ID** from Settings. Keep the tool set small for compact models and
+check each result before allowing writes. This example uses
+[non-interactive mode](https://developers.openai.com/codex/noninteractive/).
+
 ## Try both clients in Python
 
 Install `openai` and `ollama` in a virtual environment. Set
@@ -172,6 +215,10 @@ After a disconnect, check for completed side effects before retrying.
   runs offline and accepts nonrecursive local references such as `#/$defs/City`.
   Allow up to 32 levels of nesting and 8,192 schema values across the selected
   tools, counting referenced values each time they appear.
+- Responses accepts [namespaces of functions](https://developers.openai.com/api/docs/guides/function-calling).
+  Each child counts toward the 128-tool limit. The internal name
+  `namespace__function` must be unique and fit in 64 characters. Calls returned
+  to the client keep separate `namespace` and `name` fields.
 - OpenAI supports `tool_choice` modes `auto`, `none`, `required`, a named
   function or `allowed_tools`. To force a named function use
   `{"type":"function","function":{"name":"get_weather"}}` in Chat Completions
@@ -196,6 +243,7 @@ After a disconnect, check for completed side effects before retrying.
 | Request | Result |
 | --- | --- |
 | `GET /v1/models`, `GET /v1/models/{id}` | The resident model only. The list is empty while unloaded. |
+| `GET /v1/codex/models` | Authenticated Codex catalog with the loaded context and text tools. Empty when unloaded or when the model lacks a supported tool template. |
 | [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) | One JSON choice by default. `stream: true` sends SSE role and text deltas, a finish reason and `[DONE]`. `stream_options.include_usage: true` adds a usage chunk with empty choices. |
 | [OpenAI Responses](https://developers.openai.com/api/docs/guides/streaming-responses) | Text or explicit input items, optional instructions and function tools. JSON by default or SSE with `stream: true`. No stored responses, background work or `previous_response_id`. |
 | `GET /api/tags`, `POST /api/show`, [`GET /api/ps`](https://docs.ollama.com/api/ps) | The same ID. `show` accepts `model` and reports the architecture limit. `ps` reports the context actually loaded. |
@@ -207,6 +255,10 @@ After a disconnect, check for completed side effects before retrying.
   ending in `user` or a complete set of tool results.
   Use text strings or, for OpenAI, arrays of text parts. For Ollama generate,
   provide `prompt` and optional `system` text. Templates vary by GGUF.
+- Responses combines adjacent user items into one turn for Codex workspace
+  context. Hancho accepts Codex's `prompt_cache_key`, `client_metadata`,
+  automatic or disabled reasoning summary and `reasoning.encrypted_content`
+  include hint. These do not enable storage, prompt reuse or reasoning output.
 - Set a positive output limit up to 32,768 tokens with `max_completion_tokens`,
   legacy `max_tokens`, Responses `max_output_tokens` or Ollama `options.num_predict`. The default is half
   the loaded context, capped at 2,048. The rendered prompt plus that allowance
@@ -258,3 +310,18 @@ with a model that answers the test prompt with the single token `OK`.
 For tool-capable models the SDKs also check a weather lookup for Paris,
 stream assembly and a client-supplied result.
 The test uses temporary keys and opens no app windows.
+
+To repeat the Codex CLI test, use a directory that already contains the
+catalog file `Qwen3.5-2B-Q4_K_M.gguf`. Quit any other copy of that model
+before starting this separate test process. Put `codex` on your path or set
+`HANCHO_CODEX` to its executable.
+
+```sh
+HANCHO_TEST_DIR="/absolute/path/to/models" mise exec -- scripts/with-build.sh \
+  cargo test --locked --release api::tests::codex_cli -- --ignored --exact --nocapture
+```
+
+The test serves the model on a temporary port and uses the sample profile
+with a temporary key, Codex home and workspace. The first shell read reveals
+a random filename and the second reveals a random code. The test checks both
+command outputs, the exact final answer and three requests on one model load.

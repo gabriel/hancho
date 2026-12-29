@@ -426,3 +426,142 @@ fn only_explicit_grammar_turns_decode_the_private_envelope() {
     single.tools.normalize(&mut partial).unwrap();
     assert!(partial["content"].is_null() && single.tools.calls(&partial).unwrap().is_empty());
 }
+
+#[test]
+fn codex_responses_preserve_text_turns_and_keep_provider_hints_out_of_inference() {
+    let mut data = json!({
+        "model":"tiny","instructions":"Base","stream":true,"store":false,
+        "reasoning":{"summary":"auto"},"include":["reasoning.encrypted_content"],
+        "prompt_cache_key":"private-session","client_metadata":{"turn":"private-trace"},
+        "input":[
+            {"role":"developer","content":[{"type":"input_text","text":"Permissions"}]},
+            {"role":"developer","content":"Instructions"},
+            {"type":"message","role":"user","content":"Workspace"},
+            {"role":"user","content":[{"type":"input_text","text":"Question"}]},
+            {"type":"function_call","name":"exec_command","call_id":"one","arguments":"{\"cmd\":\"cat file\"}"},
+            {"type":"function_call_output","call_id":"one","output":"Exit code 0\nOutput:\nitem"},
+            {"type":"function_call","name":"exec_command","call_id":"two","arguments":"{\"cmd\":\"cat item\"}"},
+            {"type":"function_call_output","call_id":"two","output":[{"type":"input_text","text":"answer"}]}
+        ]
+    });
+    let (job, _) = responses::Responses::parse(&serde_json::to_vec(&data).unwrap()).unwrap();
+    assert_eq!(job.messages.len(), 6);
+    assert_eq!(
+        job.messages[0]["content"],
+        "Base\n\nPermissions\n\nInstructions"
+    );
+    assert_eq!(job.messages[1]["content"], "Workspace\n\nQuestion");
+    assert_eq!(job.messages[3]["content"], "Exit code 0\nOutput:\nitem");
+    assert_eq!(job.messages[5]["tool_call_id"], "two");
+    assert_eq!(job.messages[5]["content"], "answer");
+    assert!(!json!(job.messages).to_string().contains("private-"));
+    let reply = exchange("/v1/responses", &data, json!({"content":"answer"}));
+    assert!(!reply.contains("private-"));
+    assert!(reply.contains("response.completed"));
+    for (key, value) in [
+        ("reasoning", json!({"effort":"high"})),
+        ("reasoning", json!({"summary":"detailed"})),
+        ("include", json!(["web_search_call.action.sources"])),
+        ("client_metadata", json!({"key":{}})),
+        ("prompt_cache_key", json!(1)),
+        ("store", json!(true)),
+    ] {
+        let previous = data[key].take();
+        data[key] = value;
+        assert!(responses::Responses::parse(&serde_json::to_vec(&data).unwrap()).is_err());
+        data[key] = previous;
+    }
+}
+
+#[test]
+fn responses_namespace_round_trips_in_choices_streams_and_history() {
+    let mut child = definition("weather")["function"].clone();
+    child["type"] = json!("function");
+    let mut data = json!({"model":"tiny","input":[{"role":"user","content":"Weather?"}],
+    "stream":true,"tools":[
+        {"type":"namespace","name":"lookup","description":"Local data","tools":[child]},
+        {"type":"function","name":"weather"}
+    ]});
+    let parse = |v: &Value| responses::Responses::parse(&serde_json::to_vec(v).unwrap());
+    let (job, _) = parse(&data).unwrap();
+    let mut native = json!({});
+    job.tools.apply(&mut native);
+    let function = &native["tools"][0]["function"];
+    assert_eq!(function["name"], "lookup__weather");
+    assert!(
+        function["description"]
+            .as_str()
+            .unwrap()
+            .starts_with("Local data\n")
+    );
+    let selection = json!({"type":"function","namespace":"lookup","name":"weather"});
+    let output = json!({"tool_calls":[call("lookup__weather","Paris")]});
+    for choice in [
+        selection.clone(),
+        json!({"type":"allowed_tools","mode":"required","tools":[selection]}),
+    ] {
+        data["tool_choice"] = choice;
+        let (job, _) = parse(&data).unwrap();
+        assert!(job.tools.calls(&output).is_ok());
+        assert!(job.tools.calls(&batch()).is_err());
+    }
+    let reply = exchange("/v1/responses", &data, output);
+    assert!(!reply.contains("lookup__weather"));
+    let frames = sse(&reply);
+    for event in ["response.output_item.added", "response.output_item.done"] {
+        let item = &frames.iter().find(|f| f["type"] == event).unwrap()["item"];
+        assert_eq!(item["namespace"], "lookup");
+        assert_eq!(item["name"], "weather");
+    }
+    let response = &frames.last().unwrap()["response"];
+    assert_eq!(response["tools"], data["tools"]);
+    assert_eq!(response["tool_choice"], data["tool_choice"]);
+    let item = &response["output"][0];
+    data["input"].as_array_mut().unwrap().extend([
+        item.clone(),
+        json!({"type":"function_call_output","call_id":item["call_id"],"output":"sunny"}),
+    ]);
+    let (job, _) = parse(&data).unwrap();
+    assert_eq!(
+        job.messages[1]["tool_calls"][0]["function"]["name"],
+        "lookup__weather"
+    );
+    assert_eq!(job.messages[2]["name"], "lookup__weather");
+    for invalid in [
+        json!({"type":"function","name":"lookup__weather"}),
+        json!({"type":"function","name":"weather","namespace":"other"}),
+    ] {
+        data["tool_choice"] = invalid;
+        assert!(parse(&data).is_err());
+    }
+    data["tool_choice"] = json!("auto");
+    data["tools"][1]["name"] = json!("lookup__weather");
+    assert!(parse(&data).is_err());
+    data["tools"].as_array_mut().unwrap().pop();
+    for children in [
+        json!([]),
+        json!([{"type":"web_search","name":"search"}]),
+        json!([{"type":"function","name":"x","description":42}]),
+        json!([{"type":"function","name":"a".repeat(60)}]),
+    ] {
+        data["tools"][0]["tools"] = children;
+        assert!(parse(&data).is_err());
+    }
+}
+
+#[test]
+fn namespaces_share_function_and_expansion_limits() {
+    let children = (0..tools::MAX_CALLS)
+        .map(|i| json!({"type":"function","name":format!("f{i}")}))
+        .collect::<Vec<_>>();
+    let mut data = json!({"model":"tiny","input":"Hello","tools":[
+        {"type":"namespace","name":"group","tools":children},
+        {"type":"function","name":"extra"}
+    ]});
+    let parse = |v: &Value| responses::Responses::parse(&serde_json::to_vec(v).unwrap());
+    assert!(parse(&data).is_err());
+    data["tools"].as_array_mut().unwrap().pop();
+    assert!(parse(&data).is_ok());
+    data["tools"][0]["description"] = json!("x".repeat(server::MAX_BODY / tools::MAX_CALLS + 1));
+    assert!(parse(&data).is_err());
+}

@@ -30,7 +30,7 @@ use tokio_util::sync::CancellationToken;
 
 type Body = UnsyncBoxBody<Bytes, Infallible>;
 type HttpResponse = Response<Body>;
-const MAX_BODY: usize = 1_048_576;
+pub(super) const MAX_BODY: usize = 1_048_576;
 const READ_LIMIT: Duration = Duration::from_secs(10);
 
 pub(super) struct Signal {
@@ -210,6 +210,9 @@ async fn route(
         )),
         (&Method::GET, "/v1/models") => Ok(json(json!({
             "object":"list","data":model.iter().map(|m| m.openai()).collect::<Vec<_>>()
+        }))),
+        (&Method::GET, "/v1/codex/models") => Ok(json(json!({
+            "models":model.iter().filter(|m| m.tools).map(|m| m.codex()).collect::<Vec<_>>()
         }))),
         (&Method::GET, path) if path.starts_with("/v1/models/") => {
             let model = model

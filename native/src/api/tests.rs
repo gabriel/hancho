@@ -2,8 +2,11 @@ use super::*;
 mod tool_calls;
 use input::Generation;
 use std::{
+    env,
     io::{Read, Write},
     net::TcpStream,
+    path::PathBuf,
+    process::Command,
     thread,
     time::Instant,
 };
@@ -205,6 +208,7 @@ fn loopback_discovery_is_authenticated_and_filtered() {
     );
     for path in [
         "/v1/models",
+        "/v1/codex/models?client_version=0.180.0",
         "/api/version",
         "/api/tags",
         "/api/ps",
@@ -242,7 +246,24 @@ fn loopback_discovery_is_authenticated_and_filtered() {
     assert!(show.contains(r#""llama.context_length":8192"#));
     assert!(read(send(port, "GET", "/api/ps", TOKEN, "")).contains(r#""context_length":1024"#));
     assert!(read(send(port, "HEAD", "/", TOKEN, "")).starts_with("HTTP/1.1 200"));
+    let catalog = || {
+        let reply = read(send(port, "GET", "/v1/codex/models", TOKEN, ""));
+        serde_json::from_str::<Value>(reply.split_once("\r\n\r\n").unwrap().1).unwrap()
+    };
+    let model = &catalog()["models"][0];
+    assert_eq!(model["slug"], "tiny");
+    assert_eq!(model["context_window"], 1024);
+    assert_eq!(model["max_context_window"], 1024);
+    assert_eq!(model["truncation_policy"]["limit"], 256);
+    assert_eq!(model["input_modalities"], json!(["text"]));
+    hub.publish(Some(ModelInfo {
+        tools: false,
+        ..sample()
+    }));
+    assert_eq!(catalog(), json!({"models":[]}));
+    assert!(read(send(port, "GET", "/v1/models", TOKEN, "")).contains(r#""id":"tiny""#));
     hub.publish(None);
+    assert_eq!(catalog(), json!({"models":[]}));
     assert!(read(send(port, "GET", "/api/ps", TOKEN, "")).contains(r#""models":[]"#));
     assert!(read(send(port, "POST", "/api/chat", TOKEN, CHAT)).starts_with("HTTP/1.1 404"));
     drop(server);
@@ -292,7 +313,6 @@ fn discovery_stays_responsive_and_errors_never_finish_a_stream() {
 #[tokio::test]
 #[ignore = "Run with mise exec -- Tests/Clients/run.sh"]
 async fn official_clients() {
-    use std::{env, path::PathBuf, process::Command};
     let deps = PathBuf::from(env::var("HANCHO_SDK_DIR").unwrap());
     let file = PathBuf::from(env::var("HANCHO_TEST_GGUF").unwrap());
     let mut session = Session::default();
@@ -301,7 +321,6 @@ async fn official_clients() {
         .load(&directory, file.to_str().unwrap(), None, &|_| {})
         .await
         .unwrap();
-    let loaded = Arc::downgrade(&session.loaded.as_ref().unwrap().model);
     let hub = session.hub.clone();
     if env::var_os("HANCHO_TEST_TOOL_FIXTURE").is_some() {
         assert_eq!(
@@ -312,17 +331,52 @@ async fn official_clients() {
     for (id, key) in [(1, "HANCHO_TEST_OPENAI"), (2, "HANCHO_TEST_OLLAMA")] {
         hub.authorize(id, Sha256::digest(env::var(key).unwrap()).into());
     }
-    let (_server, port) = start(hub.clone());
     let mut python = Command::new(deps.join(".venv/bin/python"));
     python.arg("Tests/Clients/clients.py");
     let mut node = Command::new("node");
     node.arg(directory.join("clients.mjs"));
-    let mut clients = [python, node].map(|mut cmd| {
+    run_clients(session, [python, node], None).await;
+}
+
+/// The opt-in test uses an existing small catalog model. CI never needs to
+/// download a GGUF, install Codex or execute model-generated shell commands.
+#[tokio::test]
+#[ignore = "Set HANCHO_TEST_DIR to the directory containing Qwen3.5-2B-Q4_K_M.gguf"]
+async fn codex_cli() {
+    let directory = PathBuf::from(env::var("HANCHO_TEST_DIR").unwrap());
+    let mut session = Session::default();
+    session
+        .load(&directory, "qwen3.5-2b-q4_k_m", None, &|_| {})
+        .await
+        .unwrap();
+    assert!(session.hub.model().unwrap().tools);
+    let mut secret = [0u8; 32];
+    getrandom::fill(&mut secret).unwrap();
+    let key = hex::encode(secret);
+    session.hub.authorize(1, Sha256::digest(&key).into());
+    let mut python = Command::new("python3");
+    python
+        .args(["-I", "Tests/Clients/codex.py"])
+        .env("HANCHO_TEST_OPENAI", key);
+    // Two client-executed calls, each followed by fresh inference.
+    run_clients(session, [python], Some(3)).await;
+}
+
+async fn run_clients<const N: usize>(
+    session: Session,
+    commands: [Command; N],
+    expected: Option<usize>,
+) {
+    let loaded = Arc::downgrade(&session.loaded.as_ref().unwrap().model);
+    let hub = session.hub.clone();
+    let (_server, port) = start(hub.clone());
+    let mut clients = commands.map(|mut cmd| {
         cmd.env("HANCHO_TEST_PORT", port.to_string())
             .env("NO_PROXY", "127.0.0.1")
             .spawn()
             .unwrap()
     });
+    let mut completions = 0;
     let deadline = Instant::now() + Duration::from_secs(180);
     while !clients.iter_mut().all(|c| c.try_wait().unwrap().is_some()) {
         if Instant::now() >= deadline {
@@ -332,7 +386,7 @@ async fn official_clients() {
                     let _ = client.wait();
                 }
             }
-            panic!("SDK integration timed out");
+            panic!("Client integration timed out");
         }
         if let Some(ticket) = hub.reserve() {
             session
@@ -343,6 +397,12 @@ async fn official_clients() {
                 .await
                 .unwrap();
             hub.finish(ticket.id);
+            completions += 1;
+            // If a small model keeps asking for tools, end the test after
+            // the expected number of requests instead of running in a loop.
+            if expected == Some(completions) {
+                hub.revoke(None);
+            }
         } else {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
@@ -355,6 +415,9 @@ async fn official_clients() {
         &session.loaded.unwrap().model
     ));
     assert_eq!(session.generation, 1);
+    if let Some(expected) = expected {
+        assert_eq!(completions, expected);
+    }
 }
 
 #[test]
