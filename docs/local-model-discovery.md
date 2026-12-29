@@ -161,8 +161,9 @@ recently come first. Models with no selection history follow in descending
 ## Reading the memory estimate
 
 **Est. RAM** combines resident weights and the KV cache at the reference
-window. Hover for the token count. **Likely fits**, **Runnable** and the
-shortlist use the budget shown beside the Mac's installed RAM.
+window. Hover for the token count. **Likely fits** and automatic picks use
+that window. **Runnable** also includes models estimated to fit with a shorter
+window or 8-bit cache. All three use the budget beside the Mac’s installed RAM.
 Hancho caps it at 75% of installed RAM,
 reserves 2 GiB of available system memory and leaves at least 4 GiB or a
 quarter of Metal's recommended working set free, whichever is larger. The
@@ -173,14 +174,23 @@ available. It treats other apps’ private memory as occupied, even if macOS
 could page it out. For example, a 32 GB Mac showing 7.6 GiB for models may
 have more room after you close other apps and refresh the catalog.
 
-For example, Qwopus3.8 27B Flash needs an estimated 15.66 GiB for weights
+For example, Qwopus Flash 3.8 27B needs an estimated 15.66 GiB for weights
 and 16.15 GiB for cache at 262,144 tokens. The combined 31.80 GiB rounds
-to **32G**. At an 18.72 GiB budget this shows **Less context**. A shorter
-window may fit. If the weights alone reach the current budget but would
-fit with other apps closed, the row shows **May fit**. **Low memory** means
-the Mac has no model budget left after reserves or the weights would use
-up the maximum budget even without competing allocations. None of these
-states qualifies for **Runnable** or automatic picks.
+to **32G**. With an 18.72 GiB budget on a 32 GB Mac, the row shows **Less
+context** and still appears under **Runnable**. At 4,096 tokens the estimated
+standard cache drops to about 0.25 GiB, leaving room for the weights.
+
+**Runnable** checks the recommended RAM and Metal support. When the reference
+window is too large, Hancho scales the smaller available cache estimate to
+4,096 tokens or the model’s maximum, whichever is lower. The weights stay
+fixed. The combined estimate must stay below the budget. For files without
+a cache estimate, Hancho can check only the weights.
+
+If the weights alone reach the current budget but would fit with other apps
+closed, the row shows **May fit**. **Low memory** means the Mac has no model
+budget left after reserves or the weights would use up the maximum budget
+even without competing allocations. Neither qualifies for **Runnable** or
+automatic picks.
 
 **Test** reports historical minimum available memory. Current warnings take
 priority, and the expanded row keeps the recorded measurements. The
