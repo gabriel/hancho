@@ -1,0 +1,15 @@
+# Use with codex --profile hancho. Set both URLs to the port in Settings.
+# A fresh Codex home selects the running model through Hancho's catalog.
+model_provider = "hancho"
+sandbox_mode = "read-only"
+web_search = "disabled"
+
+[model_providers.hancho]
+name = "Hancho"
+base_url = "http://127.0.0.1:11437/v1"
+model_catalog_url = "http://127.0.0.1:11437/v1/codex/models"
+wire_api = "responses"
+env_key = "HANCHO_API_KEY"
+supports_websockets = false
+request_max_retries = 0
+stream_max_retries = 0

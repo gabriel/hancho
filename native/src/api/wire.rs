@@ -32,6 +32,22 @@ impl ModelInfo {
         json!({"id":self.id, "object":"model", "owned_by":"hancho", "created":self.modified.unix_timestamp()})
     }
 
+    // Codex uses a separate provider catalog for context limits, shell tools
+    // and base instructions. Advertise the current allocation, not the GGUF
+    // maximum, and leave permissions and execution to the client.
+    pub fn codex(&self) -> Value {
+        json!({
+            "slug":self.id, "display_name":self.id, "description":"Local model served by Hancho.",
+            "visibility":"list", "supported_in_api":true, "priority":1,
+            "context_window":self.context, "max_context_window":self.context,
+            "truncation_policy":{"mode":"tokens","limit":(self.context / 4).clamp(1, 2048)},
+            "input_modalities":["text"], "supported_reasoning_levels":[],
+            "default_reasoning_summary":"none", "support_verbosity":false,
+            "shell_type":"unified_exec", "experimental_supported_tools":[],
+            "base_instructions":"You are a coding assistant. Use exec_command with just cmd for shell commands in the working directory. Read the Output of each finished command. Answer in plain text as soon as you have the requested information."
+        })
+    }
+
     fn details(&self) -> Value {
         json!({"format":"gguf","family":self.architecture,"families":[self.architecture]})
     }

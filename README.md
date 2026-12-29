@@ -160,6 +160,10 @@ use `http://127.0.0.1:11437` and must support a bearer header. Both share one
 in-process model with chat. API messages stay out of chat history. Settings
 shows whether the loaded model supports [client-side tool calling](docs/local-api.md#call-functions-from-a-client).
 
+Use the [Codex CLI profile](docs/local-api.md#use-codex-cli) to discover a running
+tool-capable model. Codex executes commands in its sandbox and sends the results
+back to Hancho. The profile starts in read-only mode.
+
 The listener is off by default. Closing the window leaves it running until
 you turn it off or quit Hancho. See the [connection guide and compatibility
 table](docs/local-api.md) for examples, limits and troubleshooting.
