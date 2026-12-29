@@ -96,12 +96,24 @@ extension Workspace {
 
     var models: [LocalModel] { files + catalog.models }
     var pickerModels: [LocalModel] {
+        let installed = self.installed
         let current = models.filter { !$0.belongsInArchive(installed: installed.contains($0.id)) }
         let hardware = LocalModelHardware.current(replacing: status?.memory)
         let ranked = hardware.recommendations(from: current, quantized: {
             $0.id == status?.id && status?.memory?.quantized == true
         }) { $0 }
-        return ranked.picks + ranked.remaining
+        let recommended = ranked.picks + ranked.remaining
+        guard !installed.isEmpty else { return recommended }
+        let recency = Dictionary(uniqueKeysWithValues: zip(recentIDs, recentIDs.indices))
+        // Stable sorting keeps the hardware recommendation order for equal or missing scores.
+        let installedModels = recommended.filter { installed.contains($0.id) }.sorted { lhs, rhs in
+            let left = recency[lhs.id] ?? Int.max
+            let right = recency[rhs.id] ?? Int.max
+            if left != right { return left < right }
+            return (lhs.modelSpecs?.catalogScore?.points ?? -.infinity)
+                > (rhs.modelSpecs?.catalogScore?.points ?? -.infinity)
+        }
+        return installedModels + recommended.filter { !installed.contains($0.id) }
     }
 
     var selectedModel: LocalModel? { models.first { $0.id == history.chat.model } }

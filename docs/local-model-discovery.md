@@ -122,8 +122,10 @@ are attributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 ## For This Mac
 
 Choose **For This Mac** from the sort menu for a short list of compatible
-models with recorded chat results. The compact chat picker keeps this
-hardware-aware order within its recent, installed and available choices.
+models with recorded chat results. The chat picker uses this order for
+available downloads. Under **Installed**, the models you selected most
+recently come first. Models with no selection history follow in descending
+**Score** order, with unscored models last. Ties keep the **For This Mac** order.
 
 1. Apply the chosen search, filters and archive view. **Runnable** is optional.
    Installed or running archived weights stay in the main list.
