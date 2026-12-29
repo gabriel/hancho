@@ -451,17 +451,60 @@ import XCTest
         XCTAssertEqual(detail.convert(detail.bounds, to: view).maxX, view.bounds.maxX, accuracy: 1)
     }
 
+    func testGlimmerVariantsDiscloseOneRepositoryAndKeepFileSelection() async throws {
+        let mac = LocalModelHardware(memoryGB: 32, appleSilicon: true, chip: "Apple M2 Pro")
+        let (workspace, window, defaults) = try modelsWindow { GenerationSpeed($0, on: mac) }
+        defer { close(window) }
+        try await capture(window, name: "variants-list")
+        let list = try modelList(in: window)
+        let files = workspace.models.filter { $0.repository == "unsloth/Muse-Glimmer-1.5-30B-GGUF" && !$0.isArchived }
+        let names = Set(files.map(\.name))
+        XCTAssertGreaterThan(names.count, 1)
+        let groups = try listings(in: list)
+        let index = try XCTUnwrap(groups.firstIndex { Set($0) == names })
+        let parent = try XCTUnwrap(list.item(atRow: index))
+        XCTAssertFalse(list.isItemExpanded(parent))
+        XCTAssertEqual(list.numberOfRows, groups.count)
+        list.scrollRowToVisible(index)
+        list.expandItem(parent)
+        var region = list.rect(ofRow: index)
+        region.size.height = list.visibleRect.height
+        list.scrollToVisible(region)
+        try await capture(window, name: "variants-glimmer", afterDisclosure: true)
+        XCTAssertEqual(list.numberOfRows, groups.count + files.count)
+        XCTAssertEqual(list.selectedRow, -1)
+        let visible = try (1...files.count).map { try modelName(at: index + $0, in: list) }
+        XCTAssertEqual(Set(visible), names)
+        let target = try XCTUnwrap(files.first { $0.quantization == "UD-IQ3_XXS" })
+        let row = try XCTUnwrap(visible.firstIndex(of: target.name)) + index + 1
+        list.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        try await capture(window, name: "variants-setup")
+        XCTAssertEqual(list.numberOfRows, groups.count + files.count + 1)
+        defaults.set("Families", forKey: "localModels.layout")
+        try await capture(window, name: "variants-families")
+        XCTAssertEqual(try modelName(at: list.selectedRow, in: list), target.name)
+        XCTAssertEqual(list.level(forRow: list.selectedRow), 3)
+        let group = try XCTUnwrap(list.parent(forItem: list.item(atRow: list.selectedRow)))
+        list.collapseItem(group)
+        try await capture(window, name: "variants-closed", afterDisclosure: true)
+        XCTAssertEqual(list.selectedRow, -1)
+        XCTAssertFalse(list.isItemExpanded(group))
+        XCTAssertNil(workspace.transferID)
+        await workspace.shutdown()
+    }
+
     func testLocalModelsExpandInPlaceAndKeepTransfersWhenCollapsed() async throws {
         let (workspace, window, defaults) = try modelsWindow()
         defer { close(window) }
         try await capture(window, name: "models")
         var list = try modelList(in: window)
+        let top = try XCTUnwrap(listings(in: list).first?.first)
+        let row = try reveal(top, in: list)
         let count = list.numberOfRows
         func clickAction(in row: Int) throws {
             let rect = list.rect(ofRow: row)
             try click(list.convert(NSPoint(x: rect.maxX - 66, y: rect.maxY - 24), to: nil), in: window)
         }
-        let row = try firstModelRow(in: list)
         // Expanding a model inserts a detail row below it. After moving down,
         // the old detail disappears, so use the collapsed list's model index.
         let nextModelRow = try firstModelRow(in: list, startingAt: row + 1)
@@ -549,7 +592,8 @@ import XCTest
         XCTAssertLessThanOrEqual(list.rect(ofRow: first + 1).maxY, list.visibleRect.maxY + 1)
         XCTAssertEqual(try XCTUnwrap(find(NSProgressIndicator.self, in: list)).doubleValue, 0.61, accuracy: 0.001)
         let child = try XCTUnwrap(list.item(atRow: first))
-        let version = try XCTUnwrap(list.parent(forItem: child))
+        let parent = try XCTUnwrap(list.parent(forItem: child))
+        let version = try XCTUnwrap(list.level(forItem: parent) == 2 ? list.parent(forItem: parent) : parent)
         list.collapseItem(version)
         try await capture(window, name: "catalog-version-collapsed")
         XCTAssertEqual(list.selectedRow, -1)
@@ -698,17 +742,17 @@ import XCTest
             let indent = list.frameOfOutlineCell(atRow: row + 1).midX - list.frameOfOutlineCell(atRow: row).midX
             XCTAssertEqual(indent, list.indentationPerLevel, accuracy: 1)
         }
-        let builds = try (0..<list.numberOfChildren(ofItem: branch)).map {
-            try modelName(at: versionRow + 1 + $0, in: list)
-        }
-        XCTAssertEqual(builds.sorted(), qwen4.map(\.name).sorted())
+        let builds = try listings(in: list, parent: branch)
+        XCTAssertEqual(builds.flatMap { $0 }.sorted(), qwen4.map(\.name).sorted())
+        let modelCount = try children(of: group, in: list).reduce(0) { $0 + list.numberOfChildren(ofItem: $1) }
+        XCTAssertLessThan(modelCount, qwen.count)
         var tree = list.rect(ofRow: heading)
         tree.size.height = list.visibleRect.height
         list.scrollToVisible(tree)
         try await capture(window, name: "families-qwen-versions")
         list.collapseItem(branch)
         try await capture(window, name: "families-qwen4-collapsed", afterDisclosure: true)
-        XCTAssertEqual(list.numberOfRows, count - qwen4.count)
+        XCTAssertEqual(list.numberOfRows, count - builds.count)
         XCTAssertTrue(list.isItemExpanded(group))
         list.expandItem(branch)
         try await capture(window, name: "families-qwen4-restored", afterDisclosure: true)
@@ -719,7 +763,7 @@ import XCTest
         try click(list.convert(NSPoint(x: disclosure.midX, y: disclosure.midY), to: nil), in: window)
         try await capture(window, name: "families-qwen-collapsed", afterDisclosure: true)
         XCTAssertFalse(list.isItemExpanded(group))
-        XCTAssertEqual(list.numberOfRows, count - qwen.count - versionCount)
+        XCTAssertEqual(list.numberOfRows, count - modelCount - versionCount)
         for index in 0..<list.numberOfRows {
             let item = try XCTUnwrap(list.item(atRow: index))
             if list.delegate?.outlineView?(list, shouldSelectItem: item) == true {
@@ -734,23 +778,24 @@ import XCTest
         let cell = try XCTUnwrap(list.view(atColumn: 0, row: heading, makeIfNecessary: true))
         try click(cell.convert(NSPoint(x: cell.bounds.maxX - 13, y: cell.bounds.midY), to: nil), in: window)
         try await capture(window, name: "families-only-qwen")
-        XCTAssertEqual(list.numberOfRows, qwen.count)
+        XCTAssertEqual(list.numberOfRows, modelCount)
         XCTAssertTrue(list.usesAlternatingRowBackgroundColors)
-        let visible = try (0..<list.numberOfRows).map { try modelName(at: $0, in: list) }
+        let visible = try listings(in: list).flatMap { $0 }
         XCTAssertEqual(Set(visible), names)
         let iq3 = try XCTUnwrap(qwen.first { $0.id == "qwen4-35b-a3b-iq3_xxs" })
         let direct = try XCTUnwrap(qwen.first { $0.id == "qwen3.8-27b-ud-q4_k_m" })
         for (model, shot) in [(iq3, "qwen4-comparison"), (direct, "qwen-measured")] {
-            let index = try XCTUnwrap(visible.firstIndex(of: model.name))
+            let index = try reveal(model.name, in: list)
+            let before = list.numberOfRows
             let item = try XCTUnwrap(list.item(atRow: index))
             list.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
             try await capture(window, name: shot)
-            XCTAssertEqual(list.numberOfRows, qwen.count + 1)
+            XCTAssertEqual(list.numberOfRows, before + 1)
             XCTAssertTrue(list.isItemExpanded(item))
             XCTAssertEqual(list.selectedRow, index)
             list.deselectAll(nil)
             try await capture(window, name: shot + "-closed")
-            XCTAssertEqual(list.numberOfRows, qwen.count)
+            XCTAssertEqual(list.numberOfRows, before)
         }
         XCTAssertEqual(defaults.data(forKey: key), collapsed)
         XCTAssertNil(workspace.transferID)
@@ -807,7 +852,7 @@ import XCTest
         let current = workspace.models.filter { !$0.isArchived }
         let byName = Dictionary(uniqueKeysWithValues: current.map { ($0.name, $0.comparison) })
         func visibleModels() throws -> [LocalModelComparison] {
-            try (0..<list.numberOfRows).map { try XCTUnwrap(byName[modelName(at: $0, in: list)]) }
+            try listings(in: list).flatMap { $0 }.map { try XCTUnwrap(byName[$0]) }
         }
         let scores = byName.values.compactMap { $0.score?.points }
         XCTAssertGreaterThan(Set(scores).count, 1)
@@ -843,19 +888,25 @@ import XCTest
         })
         XCTAssertGreaterThan(Set(speeds.values).count, 1)
         XCTAssertLessThan(speeds.count, current.count)
-        func checkSpeedOrder(_ expected: [Int]) throws {
+        func checkSpeedOrder(descending: Bool) throws {
             XCTAssertEqual(try sortButton().title, "Est. tokens/s")
-            let values = try (0..<list.numberOfRows).map { speeds[try modelName(at: $0, in: list)] }
-            XCTAssertEqual(values.prefix(expected.count).compactMap { $0 }, expected)
-            XCTAssertTrue(values.dropFirst(expected.count).allSatisfy { $0 == nil })
+            let groups = try listings(in: list)
+            XCTAssertEqual(groups.flatMap { $0 }.sorted(), current.map(\.name).sorted())
+            func check(_ values: [Int?]) {
+                let known = values.compactMap { $0 }
+                XCTAssertEqual(known, descending ? known.sorted(by: >) : known.sorted())
+                XCTAssertTrue(values.dropFirst(known.count).allSatisfy { $0 == nil })
+            }
+            for files in groups { check(files.map { speeds[$0] }) }
+            check(try groups.map { speeds[try XCTUnwrap($0.first)] })
         }
         try choose("Est. tokens/s")
         try await capture(window, name: "sort-speed")
-        try checkSpeedOrder(speeds.values.sorted(by: >))
+        try checkSpeedOrder(descending: true)
         window.setContentSize(NSSize(width: 860, height: 400))
         try choose("Est. tokens/s")
         try await capture(window, name: "sort-speed-reversed-narrow")
-        try checkSpeedOrder(speeds.values.sorted())
+        try checkSpeedOrder(descending: false)
         XCTAssertLessThanOrEqual(content.fittingSize.width, 860)
         window.setContentSize(NSSize(width: 1180, height: 620))
 
@@ -863,16 +914,23 @@ import XCTest
             ($0.name, try XCTUnwrap($0.modelSpecs?.huggingFaceDownloads?.allTime))
         })
         func visibleCounts() throws -> [UInt64] {
-            try (0..<list.numberOfRows).map { try XCTUnwrap(counts[modelName(at: $0, in: list)]) }
+            try listings(in: list).map { files in
+                let totals = try Set(files.map { try XCTUnwrap(counts[$0]) })
+                XCTAssertEqual(totals.count, 1)
+                return try XCTUnwrap(totals.first)
+            }
+        }
+        let totals = try Dictionary(grouping: current, by: \.repository).values.map {
+            try XCTUnwrap($0.first?.modelSpecs?.huggingFaceDownloads?.allTime)
         }
         try choose("Popularity")
         try await capture(window, name: "sort-popularity")
         XCTAssertEqual(try sortButton().title, "Popularity")
-        XCTAssertEqual(try visibleCounts(), counts.values.sorted(by: >))
+        XCTAssertEqual(try visibleCounts(), totals.sorted(by: >))
         window.setContentSize(NSSize(width: 860, height: 400))
         try choose("Popularity")
         try await capture(window, name: "sort-popularity-reversed-narrow")
-        XCTAssertEqual(try visibleCounts(), counts.values.sorted())
+        XCTAssertEqual(try visibleCounts(), totals.sorted())
         XCTAssertLessThanOrEqual(content.fittingSize.width, 860)
         await workspace.shutdown()
     }
@@ -903,7 +961,8 @@ import XCTest
             XCTAssertTrue(list.visibleRect.contains(list.rect(ofRow: selected)))
             XCTAssertTrue(list.visibleRect.intersects(list.rect(ofRow: selected + 1)))
         }
-        let last = count - 1
+        let lastName = try XCTUnwrap(listings(in: list).last?.last)
+        let last = try reveal(lastName, in: list)
         list.selectRowIndexes(IndexSet(integer: last), byExtendingSelection: false)
         try await capture(window, name: "catalog-last")
         XCTAssertEqual(list.selectedRow, last)
@@ -919,8 +978,8 @@ import XCTest
         try click(shuffle.convert(center, to: nil), in: window)
         try await capture(window, name: "catalog-shuffle")
         try checkSelection()
-        XCTAssertNotEqual(list.selectedRow, last)
-        XCTAssertEqual(list.numberOfRows, count + 1)
+        XCTAssertNotEqual(try modelName(at: list.selectedRow, in: list), lastName)
+        XCTAssertEqual(list.numberOfChildren(ofItem: nil), count)
         XCTAssertNil(workspace.transferID)
         XCTAssertNil(workspace.history.chat.model)
         XCTAssertNil(window.attachedSheet)
@@ -1063,6 +1122,32 @@ import XCTest
     private func modelList(in window: NSWindow) throws -> NSOutlineView {
         let view = try XCTUnwrap(window.contentView)
         return try XCTUnwrap(find(NSOutlineView.self, in: view))
+    }
+
+    private func children(of parent: Any?, in list: NSOutlineView) throws -> [Any] {
+        try (0..<list.numberOfChildren(ofItem: parent)).map { try XCTUnwrap(list.child($0, ofItem: parent)) }
+    }
+
+    private func fileNames(in item: Any, list: NSOutlineView) throws -> [String] {
+        func name(_ item: Any) -> String? {
+            list.delegate?.outlineView?(list, typeSelectStringFor: list.outlineTableColumn, item: item)
+        }
+        if let name = name(item) { return [name] }
+        return try children(of: item, in: list).map { try XCTUnwrap(name($0)) }
+    }
+
+    private func listings(in list: NSOutlineView, parent: Any? = nil) throws -> [[String]] {
+        try children(of: parent, in: list).map { try fileNames(in: $0, list: list) }
+    }
+
+    private func reveal(_ name: String, in list: NSOutlineView) throws -> Int {
+        let files = try listings(in: list)
+        let index = try XCTUnwrap(files.firstIndex { $0.contains(name) })
+        let item = try XCTUnwrap(list.child(index, ofItem: nil))
+        if files[index].count == 1 { return list.row(forItem: item) }
+        list.expandItem(item)
+        let child = try XCTUnwrap(list.child(XCTUnwrap(files[index].firstIndex(of: name)), ofItem: item))
+        return list.row(forItem: child)
     }
 
     private func modelName(at row: Int, in list: NSOutlineView) throws -> String {
