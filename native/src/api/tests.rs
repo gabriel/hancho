@@ -234,6 +234,7 @@ fn loopback_discovery_is_authenticated_and_filtered() {
     for path in [
         "/v1/models",
         "/v1/codex/models?client_version=0.180.0",
+        "/v1/codex/catalog?client_version=0.180.0",
         "/api/version",
         "/api/tags",
         "/api/ps",
@@ -281,11 +282,32 @@ fn loopback_discovery_is_authenticated_and_filtered() {
     assert_eq!(model["max_context_window"], 1024);
     assert_eq!(model["truncation_policy"]["limit"], 256);
     assert_eq!(model["input_modalities"], json!(["text"]));
+    let managed = || read(send(port, "GET", "/v1/codex/catalog", TOKEN, ""));
+    let listing = managed();
+    assert!(listing.contains(r#""slug":"hancho-current""#));
+    assert!(listing.contains(r#""display_name":"tiny""#));
+    let request = r#"{"model":"hancho-current","input":"Hello"}"#;
+    for (path, model, status) in [
+        ("/v1/responses", "hancho-current", 404),
+        ("/v1/codex/responses", "cloud", 404),
+    ] {
+        let reply = read(send(
+            port,
+            "POST",
+            path,
+            TOKEN,
+            &request.replace("hancho-current", model),
+        ));
+        assert!(reply.starts_with(&format!("HTTP/1.1 {status}")), "{reply}");
+    }
     hub.publish(Some(ModelInfo {
         tools: false,
         ..sample()
     }));
     assert_eq!(catalog(), json!({"models":[]}));
+    assert!(managed().contains(r#""models":[]"#));
+    let reply = read(send(port, "POST", "/v1/codex/responses", TOKEN, request));
+    assert!(reply.starts_with("HTTP/1.1 400") && reply.contains("tool calling"));
     assert!(read(send(port, "GET", "/v1/models", TOKEN, "")).contains(r#""id":"tiny""#));
     hub.publish(None);
     assert_eq!(catalog(), json!({"models":[]}));
@@ -360,7 +382,7 @@ async fn official_clients() {
     python.arg("Tests/Clients/clients.py");
     let mut node = Command::new("node");
     node.arg(directory.join("clients.mjs"));
-    run_clients(session, [python, node], None).await;
+    run_clients(session, |_| [python, node], None).await;
 }
 
 /// The opt-in test uses an existing small catalog model. CI never needs to
@@ -368,6 +390,16 @@ async fn official_clients() {
 #[tokio::test]
 #[ignore = "Set HANCHO_TEST_DIR to the directory containing Qwen3.5-2B-Q4_K_M.gguf"]
 async fn codex_cli() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    // Stand in for the signed app's Keychain helper. Neither this process
+    // nor the two Codex clients need access to the user's Codex settings.
+    let root = tempfile::tempdir_in("/private/tmp").unwrap();
+    let config = root.path().join("home/.codex");
+    fs::create_dir_all(&config).unwrap();
+    let existing = "model = 'cloud-model'\nmodel_reasoning_effort = 'high'\nmodel_reasoning_summary = 'detailed'\n";
+    let path = config.join("config.toml");
+    fs::write(&path, existing).unwrap();
     let directory = PathBuf::from(env::var("HANCHO_TEST_DIR").unwrap());
     let mut session = Session::default();
     session
@@ -379,23 +411,80 @@ async fn codex_cli() {
     getrandom::fill(&mut secret).unwrap();
     let key = hex::encode(secret);
     session.hub.authorize(1, Sha256::digest(&key).into());
-    let mut python = Command::new("python3");
-    python
-        .args(["-I", "Tests/Clients/codex.py"])
-        .env("HANCHO_TEST_OPENAI", key);
-    // Two client-executed calls, each followed by fresh inference.
-    run_clients(session, [python], Some(3)).await;
+    let command = root.path().join("Hancho helper");
+    fs::write(
+        &command,
+        format!("#!/bin/sh\n[ \"$1\" = --codex-key ] && [ \"$2\" = 1 ] && printf '%s' '{key}'\n"),
+    )
+    .unwrap();
+    fs::set_permissions(&command, fs::Permissions::from_mode(0o700)).unwrap();
+    let configure = |r: &Value| crate::codex::configure(&serde_json::to_vec(r).unwrap()).unwrap();
+    let mut request = json!({
+        "action":"plan","client":1,"directory":config,"command":command
+    });
+    // Two calls from each client, each followed by fresh inference.
+    run_clients(
+        session,
+        |port| {
+            request["port"] = json!(port);
+            request["connection"] = configure(&request)["connection"].clone();
+            request["action"] = json!("connect");
+            configure(&request);
+            let settings = fs::read_to_string(&path).unwrap();
+            assert!(settings.starts_with(existing) && !settings.contains(&key));
+            let profile = config.join("hancho.config.toml");
+            let route = fs::read_to_string(&profile).unwrap();
+            assert_eq!(
+                route,
+                "model_provider = \"hancho\"\nmodel = \"hancho-current\"\n"
+            );
+            // Simulate Codex saving preferences after setup. The installer
+            // must not need to recognize or regenerate those preferences.
+            let edited = settings.replace(
+                "name = \"Hancho\"",
+                "name = 'My local model'\nstream_idle_timeout_ms = 120000",
+            );
+            assert_ne!(edited, settings);
+            fs::write(&path, edited).unwrap();
+            fs::write(
+                profile,
+                format!("{route}\n[tui]\nscreen_reader_detection_done = true\n"),
+            )
+            .unwrap();
+            request["action"] = json!("check");
+            let check = configure(&request);
+            assert_eq!(check["connected"], true);
+            assert_eq!(check["credential"], true);
+            let mut python = Command::new("python3");
+            python
+                .args(["-I", "Tests/Clients/codex.py"])
+                .arg(root.path());
+            [python]
+        },
+        Some(6),
+    )
+    .await;
+    let selected = fs::read_to_string(&path).unwrap();
+    let settings: Value = toml_edit::de::from_str(&selected).unwrap();
+    assert_eq!(settings["model_provider"], "hancho");
+    assert_eq!(
+        settings["model_providers"]["hancho"]["name"],
+        "My local model"
+    );
+    assert_eq!(configure(&request)["connected"], true);
+    assert_eq!(fs::read_to_string(&path).unwrap(), selected);
 }
 
 async fn run_clients<const N: usize>(
     session: Session,
-    commands: [Command; N],
+    commands: impl FnOnce(u16) -> [Command; N],
     expected: Option<usize>,
 ) {
     let loaded = Arc::downgrade(&session.loaded.as_ref().unwrap().model);
     let hub = session.hub.clone();
     let (_server, port) = start(hub.clone());
-    let mut clients = commands.map(|mut cmd| {
+    eprintln!("Testing clients on temporary loopback port {port}");
+    let mut clients = commands(port).map(|mut cmd| {
         cmd.env("HANCHO_TEST_PORT", port.to_string())
             .env("NO_PROXY", "127.0.0.1")
             .spawn()

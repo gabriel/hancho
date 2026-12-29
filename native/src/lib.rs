@@ -1,6 +1,7 @@
 //! One app-owned model. The host never executes client tools.
 //! An optional, key-protected loopback service shares the resident model.
 mod api;
+mod codex;
 
 use anyhow::{Context, Result, ensure};
 use fritz_gguf::{

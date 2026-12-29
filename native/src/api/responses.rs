@@ -3,10 +3,10 @@
 use super::{
     Error,
     input::Generation,
-    tools::{MAX_CALLS, valid_name},
+    tools::{MAX_CALLS, object_validator, valid_name},
     wire::{Completion, Event},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use time::OffsetDateTime;
@@ -31,12 +31,52 @@ struct Request {
     // session identifiers, cache client prompts or expose private reasoning.
     #[serde(rename = "prompt_cache_key")]
     _prompt_cache_key: Option<String>,
-    #[serde(rename = "client_metadata")]
-    _client_metadata: Option<HashMap<String, String>>,
+    client_metadata: Option<HashMap<String, Value>>,
+    metadata: Option<HashMap<String, Value>>,
     #[serde(rename = "include")]
     _include: Option<Vec<Include>>,
-    #[serde(rename = "reasoning")]
-    _reasoning: Option<Reasoning>,
+    reasoning: Option<Reasoning>,
+    text: Option<Text>,
+}
+
+// The interactive CLI requests a short JSON title in a separate, tool-free
+// turn. Keep the same limits and offline validation as function parameters.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Text {
+    format: Format,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+enum Format {
+    Text,
+    JsonSchema {
+        name: String,
+        strict: bool,
+        schema: Value,
+    },
+}
+
+pub(super) struct OutputSchema {
+    pub schema: Value,
+    validator: jsonschema::Validator,
+}
+
+impl OutputSchema {
+    pub fn check(&self, response: &Value) -> Result<(), Error> {
+        let object = response["content"]
+            .as_str()
+            .and_then(|s| serde_json::from_str::<Value>(s).ok());
+        if response["truncated"] == true || !object.is_some_and(|v| self.validator.is_valid(&v)) {
+            return Err(Error::new(
+                hyper::StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_output",
+                "The model did not return a complete object matching the response schema.",
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Deserialize)]
@@ -48,15 +88,8 @@ enum Include {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Reasoning {
-    #[serde(rename = "summary")]
-    _summary: Option<Summary>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Summary {
-    Auto,
-    None,
+    effort: Option<String>,
+    summary: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -302,21 +335,68 @@ pub(super) struct Responses {
 
 impl Responses {
     pub fn parse(bytes: &[u8]) -> Result<(Generation, Self), Error> {
+        Self::request(bytes, false)
+    }
+
+    pub fn codex(bytes: &[u8]) -> Result<(Generation, Self), Error> {
+        Self::request(bytes, true)
+    }
+
+    fn request(bytes: &[u8], codex: bool) -> Result<(Generation, Self), Error> {
         let req: Request = serde_json::from_slice(bytes).map_err(|_| Error::bad(INPUT))?;
-        if req.store == Some(true) || req.background == Some(true) {
+        // Codex can carry reasoning preferences from another provider and
+        // attach structured session metadata. Neither enters the model.
+        if req.store == Some(true)
+            || req.background == Some(true)
+            || (!codex
+                && (req.text.is_some()
+                    || req.metadata.is_some()
+                    || req
+                        .client_metadata
+                        .is_some_and(|m| m.values().any(|v| !v.is_string()))))
+            || req.reasoning.is_some_and(|r| {
+                !codex
+                    && (r.effort.is_some()
+                        || !matches!(r.summary.as_deref(), None | Some("auto" | "none")))
+            })
+        {
             return Err(Error::bad(INPUT));
         }
         let messages = messages(req.instructions.as_deref(), req.input)?;
-        let tools = req.tools.unwrap_or_default();
-        let (functions, namespaces) = definitions(&tools)?;
         let selection = req.tool_choice.unwrap_or(json!("auto"));
+        let mut tools = req.tools.unwrap_or_default();
+        // Desktop offers provider-hosted search by default, even offline.
+        // Only expose functions the client can execute. Keep explicit tool
+        // selections strict and never claim a hosted search was performed.
+        if codex && (selection == "auto" || selection == "none") {
+            tools.retain(|tool| tool["type"] != "web_search");
+        }
+        let (functions, namespaces) = definitions(&tools)?;
         let chat = json!({
             "model":req.model,"messages":messages,"stream":req.stream,
             "tools":functions,
             "tool_choice":choice(selection.clone(), &namespaces)?,"parallel_tool_calls":req.parallel_tool_calls,
             "max_completion_tokens":req.max_output_tokens
         });
-        let generation = Generation::from_responses(chat)?;
+        let mut generation = Generation::from_responses(chat)?;
+        let text = req.text.unwrap_or(Text {
+            format: Format::Text,
+        });
+        if let Format::JsonSchema {
+            name,
+            strict,
+            schema,
+        } = &text.format
+        {
+            if !strict || !valid_name(name) || schema["type"] != "object" || !tools.is_empty() {
+                return Err(Error::bad("Use a strict JSON object schema without tools."));
+            }
+            generation.output_schema = Some(OutputSchema {
+                schema: schema.clone(),
+                validator: object_validator(schema, &mut 8192)?,
+            });
+            generation.disable_thinking = true;
+        }
         let now = OffsetDateTime::now_utc();
         let nonce = now.unix_timestamp_nanos();
         let response = json!({
@@ -324,7 +404,7 @@ impl Responses {
             "status":"in_progress","error":null,"incomplete_details":null,"output":[],"usage":null,
             "tools":tools,"tool_choice":selection,"parallel_tool_calls":req.parallel_tool_calls.unwrap_or(true),
             "instructions":req.instructions,"max_output_tokens":req.max_output_tokens,"store":false,
-            "background":false,"previous_response_id":null,"metadata":{},"text":{"format":{"type":"text"}}
+            "background":false,"previous_response_id":null,"metadata":{},"text":text
         });
         Ok((
             generation,

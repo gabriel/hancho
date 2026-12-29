@@ -6,6 +6,8 @@ service. Hancho runs one generation at a time on the same model as chat.
 
 ## Connect a client
 
+For Codex desktop and CLI, use [Connect to Codex](#connect-to-codex) below.
+
 1. In **Hancho → Settings → Local API**, turn on **Enable on this Mac**.
    The listener is off by default. Change its port while it is off if another
    app already uses 11437.
@@ -38,48 +40,69 @@ the listener. The model stays loaded for chat. Closing a window leaves
 the API running. Quitting closes it and releases the model. If enabled,
 the listener resumes at launch with an empty list until you load a model.
 
-## Use Codex CLI
+## Connect to Codex
 
-Load **Qwen3.5 2B Q4_K_M** (`qwen3.5-2b-q4_k_m`) in Hancho and check for
-**Tool calling available**. Enable the API and create a key for Codex.
-In our test the 1.19 GiB GGUF needed an estimated 2.53 GiB with a 32,768-token
-context and working buffers. Check **Model Status** on your Mac. The smaller
-0.8B model could issue shell calls but sometimes repeated them after a command
-had finished.
+Choose **Hancho → Settings → Local API → Connect to Codex**. This enables
+the listener, adds a provider and creates a CLI profile. Hancho keeps your
+current model, provider, sign-in, other profiles and client keys. You don't
+need to edit a file, copy a key or set environment variables.
 
-The [sample profile](hancho.config.toml) uses the
-[Codex Responses provider](https://learn.chatgpt.com/docs/config-file/config-reference)
-and a read-only sandbox. From the Hancho checkout, copy it to a separate
-Codex home so your existing model and tool settings stay separate.
+Load a model marked **Tool calling available** and leave Hancho running.
 
-```sh
-mkdir -p "$HOME/.codex-hancho"
-cp -n docs/hancho.config.toml "$HOME/.codex-hancho/"
-```
+- **Desktop** — In [Codex Settings → Model Providers](https://learn.chatgpt.com/docs/enterprise/connect-to-a-gateway),
+  open the menu for **Hancho** and choose **Switch provider**. Start a new
+  chat and select the model shown in Hancho. Reopen Codex if the list hasn't
+  refreshed. Switching the provider in Codex can change its default.
+- **CLI** — Copy the command shown in Hancho, usually
+  `codex --profile hancho --no-daemon`.
+  The profile selects the loaded model for that session, even if your default
+  model is pinned. It keeps your sandbox and approval preferences. For a
+  read-only test, run `codex --profile hancho --no-daemon --sandbox read-only`.
 
-If you changed the port in Hancho, update both URLs in the copy. In a trusted
-Git repository, run this example in macOS zsh. Enter the Hancho key at the
-hidden prompt. The key stays out of the profile and shell history.
+**Test Connection** checks the provider, CLI profile, dedicated credential and
+authenticated model discovery. It doesn't generate text or run commands.
+The provider lists only the current model and its loaded context. Start a new
+session when switching models. Codex runs tools and returns their results to
+Hancho. Review calls carefully, especially with small models.
 
-```zsh
-(
-  export CODEX_HOME="$HOME/.codex-hancho" NO_PROXY=127.0.0.1
-  read -rs 'HANCHO_API_KEY?Hancho key ' || exit 1
-  printf '\n'
-  export HANCHO_API_KEY
-  codex exec --profile hancho --disable goals --no-subagents --ephemeral \
-    'Use `ls -1` to tell me which files are in the current directory.'
-)
-```
+We tested **Qwen3.5 2B Q4_K_M** (`qwen3.5-2b-q4_k_m`). The 1.19 GiB GGUF
+needed an estimated 2.53 GiB with a 32,768-token context and working buffers.
+Check **Model Status** on your Mac. The smaller 0.8B model sometimes repeated
+a tool call after receiving its result.
 
-Codex CLI 0.180.0 discovered the loaded model and context from
-`GET /v1/codex/models`. Codex sends the tool descriptions, runs approved
-commands itself and replays their output over `POST /v1/responses`. Hancho
-never executes commands. Start a new session after switching models. If your
-Codex configuration pins another model, pass `--model` with the exact
-**Model ID** from Settings. Keep the tool set small for compact models and
-check each result before allowing writes. This example uses
-[non-interactive mode](https://developers.openai.com/codex/noninteractive/).
+### What changes on this Mac
+
+Hancho adds one provider to `~/.codex/config.toml` and creates
+`~/.codex/hancho.config.toml`. It uses the Codex home visible to Hancho if
+you already set `CODEX_HOME`. Both clients must use that same home. A name
+collision gets a suffix such as `hancho-2`. Use the name and command in
+Settings. Hancho refuses to replace linked files or unreadable configuration.
+The CLI profile sets only `model_provider` and `model`. The provider's explicit
+catalog lists the tool-capable model currently running in Hancho.
+
+A dedicated key stays in macOS Keychain. The provider uses
+[Codex command authentication](https://learn.chatgpt.com/docs/config-file/config-advanced)
+to ask the Hancho executable for a token without launching the interface.
+The files contain the helper path and client ID. Keep access to this Mac
+and your Codex configuration private. Treat the helper as a credential source.
+
+Codex owns both files after setup. Starting Hancho, opening Settings, testing
+the connection and resuming the Local API leave them untouched.
+
+- **Pause** access by turning off the Local API. Choose **Resume** to start it again.
+- **Repair** restores missing registration details or updates the URLs and
+  helper path after you change the port or move Hancho. It keeps preferences
+  and comments. A missing CLI profile won't block desktop authentication.
+  If the provider points elsewhere, the helper changed or you repurposed the
+  profile, Hancho refuses to overwrite the conflicting entry. Disconnect and
+  connect again to create a separate registration.
+- **Disconnect** revokes the dedicated key and stops Codex requests. The
+  provider, profile and current selection stay in Codex. If Hancho is your
+  default, switch to another provider in Codex. Reconnecting to an intact
+  registration issues a new key and reuses the existing files.
+
+The [manual CLI profile](hancho.config.toml) remains available for
+independent setups that supply their own key.
 
 ## Try both clients in Python
 
@@ -244,6 +267,7 @@ After a disconnect, check for completed side effects before retrying.
 | --- | --- |
 | `GET /v1/models`, `GET /v1/models/{id}` | The resident model only. The list is empty while unloaded. |
 | `GET /v1/codex/models` | Authenticated Codex catalog with the loaded context and text tools. Empty when unloaded or when the model lacks a supported tool template. |
+| `GET /v1/codex/catalog`, `POST /v1/codex/responses` | The `hancho-current` alias selects the loaded tool-capable model. Hancho ignores cloud reasoning preferences and structured session metadata and omits the optional hosted search tool. |
 | [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) | One JSON choice by default. `stream: true` sends SSE role and text deltas, a finish reason and `[DONE]`. `stream_options.include_usage: true` adds a usage chunk with empty choices. |
 | [OpenAI Responses](https://developers.openai.com/api/docs/guides/streaming-responses) | Text or explicit input items, optional instructions and function tools. JSON by default or SSE with `stream: true`. No stored responses, background work or `previous_response_id`. |
 | `GET /api/tags`, `POST /api/show`, [`GET /api/ps`](https://docs.ollama.com/api/ps) | The same ID. `show` accepts `model` and reports the architecture limit. `ps` reports the context actually loaded. |
@@ -259,6 +283,10 @@ After a disconnect, check for completed side effects before retrying.
   context. Hancho accepts Codex's `prompt_cache_key`, `client_metadata`,
   automatic or disabled reasoning summary and `reasoning.encrypted_content`
   include hint. These do not enable storage, prompt reuse or reasoning output.
+- For automatic conversation titles, `/v1/codex/responses` also accepts
+  tool-free `text.format` requests with a strict JSON object schema. These
+  run on the same model. Hancho validates the entire object before emitting
+  any text. The schema has the same limits as function parameters.
 - Set a positive output limit up to 32,768 tokens with `max_completion_tokens`,
   legacy `max_tokens`, Responses `max_output_tokens` or Ollama `options.num_predict`. The default is half
   the loaded context, capped at 2,048. The rendered prompt plus that allowance
@@ -272,9 +300,9 @@ After a disconnect, check for completed side effects before retrying.
   a 10-second deadline. Generation has a 10-minute deadline.
 - Hancho uses the model’s default chat settings and accepts Ollama
   `think: false`. Ollama `/api/generate` is text only. Hosted tools, images,
-  raw templates, custom sampling, structured text output, embeddings and model management are outside
-  this release. Clients cannot load a path, download weights, keep a model
-  alive or switch models.
+  raw templates, custom sampling, general structured output, embeddings and
+  model management are outside this release. Clients cannot load a path,
+  download weights, keep a model alive or switch models.
 
 ## Troubleshooting
 
@@ -314,17 +342,22 @@ For tool-capable models the SDKs also check a weather lookup for Paris,
 stream assembly and a client-supplied result.
 The test uses temporary keys and opens no app windows.
 
-To repeat the Codex CLI test, use a directory that already contains the
+To repeat the Codex desktop protocol and CLI test, use a directory that already contains the
 catalog file `Qwen3.5-2B-Q4_K_M.gguf`. Quit any other copy of that model
 before starting this separate test process. Put `codex` on your path or set
-`HANCHO_CODEX` to its executable.
+`HANCHO_CODEX` and `HANCHO_CODEX_DESKTOP` to the CLI and desktop app-server
+executables. Each defaults to `codex`.
 
 ```sh
 HANCHO_TEST_DIR="/absolute/path/to/models" mise exec -- scripts/with-build.sh \
   cargo test --locked --release api::tests::codex_cli -- --ignored --exact --nocapture
 ```
 
-The test serves the model on a temporary port and uses the sample profile
-with a temporary key, Codex home and workspace. The first shell read reveals
-a random filename and the second reveals a random code. The test checks both
-command outputs, the exact final answer and three requests on one model load.
+The test installs the provider and profile in a temporary home with a pinned
+cloud model, then edits preferences in both files. A temporary command supplies
+the test credential in place of Keychain. The CLI uses the profile while the
+cloud default is still selected. The desktop app-server then switches the
+default to Hancho and discovers the loaded model. Each client reads a file
+that reveals a random filename, then reads that file to get a fresh code.
+The test checks each command, both exact answers, six requests on one model
+load and preservation of the desktop selection.
