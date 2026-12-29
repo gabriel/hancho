@@ -42,3 +42,13 @@ Monitor the combined push to #39 with the UI test fixes, retention refinements a
 ## Delegated final screenshot checks
 
 Recheck the final head of PR #39 after replacing the homepage image with the sharper lossless capture from the passing Mac mini run. Follow both checks to completion, coordinate before edits, fix any failures, and report the SHA and run URL. Do not merge.
+
+## Merge request
+
+> merge all prs
+
+> Include all open Hancho PRs and their dependencies
+
+### Delegated checks for each revision
+
+> Monitor gabriel/hancho #39 in /Users/local/projects/merge-hancho-39 through all updated PR checks. Verify the tested head and report the run link and results. Coordinate before editing. Fix related failures, commit, push to the PR branch and recheck. No merges, deployments, local app launches or GUI tests.
