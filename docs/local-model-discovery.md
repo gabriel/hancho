@@ -143,8 +143,13 @@ hardware-aware order within its recent, installed and available choices.
 
 ## Reading the memory estimate
 
+In **List**, **Est. RAM** stays visible beside **Download** even in narrow
+windows. Click the heading for the smallest estimates first, then click
+again for the largest. **Download** shows the file size on disk.
+
 **Est. RAM** combines resident weights and the KV cache at the reference
-window. Hover for the token count. **Likely fits**, **Runnable** and the
+window. Hover for the token count and cache details. If the cache estimate
+is unavailable, the column shows weights alone. **Likely fits**, **Runnable** and the
 shortlist use the budget shown beside the Mac's installed RAM.
 Hancho caps it at 75% of installed RAM,
 reserves 2 GiB of available system memory and leaves at least 4 GiB or a

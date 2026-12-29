@@ -841,6 +841,23 @@ import XCTest
         try await capture(window, name: "sort-speed-reversed-narrow")
         try checkSpeedOrder(speeds.values.sorted())
         XCTAssertLessThanOrEqual(content.fittingSize.width, 860)
+        window.setContentSize(NSSize(width: 1034, height: 520))
+
+        // The idle list estimates standard cache plus resident weights, excluding disk-backed shards.
+        let estimates = Dictionary(uniqueKeysWithValues: current.map {
+            ($0.name, $0.residentWeightBytes + ($0.kvCacheEstimate?.standardBytes ?? 0))
+        })
+        func visibleEstimates() throws -> [UInt64] {
+            try (0..<list.numberOfRows).map { try XCTUnwrap(estimates[modelName(at: $0, in: list)]) }
+        }
+        try choose("Est. RAM")
+        try await capture(window, name: "sort-ram")
+        XCTAssertEqual(try visibleEstimates(), estimates.values.sorted())
+        window.setContentSize(NSSize(width: 860, height: 400))
+        try choose("Est. RAM")
+        try await capture(window, name: "sort-ram-reversed-narrow")
+        XCTAssertEqual(try visibleEstimates(), estimates.values.sorted(by: >))
+        XCTAssertLessThanOrEqual(content.fittingSize.width, 860)
         window.setContentSize(NSSize(width: 1180, height: 620))
 
         let counts = try Dictionary(uniqueKeysWithValues: current.map {
