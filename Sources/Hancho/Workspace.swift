@@ -7,10 +7,8 @@ import OSLog
 @MainActor @Observable
 final class Workspace {
     struct Reply {
-        let project: Int64
         let chat: Int64
         let turn: Int64
-        let title: String
         var loading: Double?
         var text = ""
     }
@@ -24,9 +22,8 @@ final class Workspace {
     let importer = HuggingFaceImport()
     private(set) var history: ChatHistory
     private(set) var reply: Reply?
-    private var failures: [Int64: String] = [:]
+    private(set) var currentError: String?
     var storageError: String?
-    var editor: ProjectDraft?
     var renamingChat: Chat?
     var deletingChat: Chat?
 
@@ -73,12 +70,11 @@ final class Workspace {
         catalog = runtime.initialCatalog
         self.readPressure = readPressure
         self.modelStorage = modelStorage
-        history = try db.history()
+        history = try db.change { try db.pruneArchive(now: .now) }
         files = try db.localFiles().map(LocalModel.init(file:))
         contextFits = try db.contextFits()
         recentIDs = try db.recentModels()
         refreshModels()
-        if history.projects.isEmpty { newProject() }
     }
 
     var busy: Bool { task != nil || lookupTask != nil || shuttingDown }
@@ -94,9 +90,9 @@ final class Workspace {
     }
 
     var canSend: Bool {
-        !busy && history.chat?.model != nil && !history.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !busy && history.chat.model != nil && !history.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
-    var currentError: String? { history.chat.flatMap { failures[$0.id] } }
+    var canReplaceChat: Bool { reply == nil && !shuttingDown }
 
     @discardableResult
     func refreshCatalog(manual: Bool = false) async -> String? {
@@ -117,87 +113,51 @@ final class Workspace {
         }
     }
 
-    func newProject() {
-        let suggested = recentIDs.first(where: installed.contains) ?? models.first(where: { installed.contains($0.id) })?.id
-        editor = ProjectDraft(name: history.projects.isEmpty ? "First Project" : "", model: suggested)
-    }
-
-    func editProject(_ id: Int64) {
-        guard let project = history.projects.first(where: { $0.id == id }) else { return }
-        editor = ProjectDraft(project: id, name: project.name, model: project.model)
-    }
-
-    func saveProject(_ draft: ProjectDraft, model: String?) {
-        guard draft.validate(against: history.projects) else { return }
-        do {
-            history = try db.change {
-                if let id = draft.project {
-                    try db.editProject(id, name: draft.trimmed, model: model)
-                    // An explicit change in Project Settings also applies to its open chat.
-                    if let model, let project = history.projects.first(where: { $0.id == id }),
-                       model != project.model, let chat = project.currentChat, chat != reply?.chat {
-                        try db.selectModel(model, chat: chat, project: id)
-                    }
-                } else {
-                    try db.createProject(draft.trimmed, model: model)
-                }
-                if let model { try db.recordSelection(model) }
-            }
-            editor = nil
-            recentIDs = try db.recentModels()
-        } catch {
-            draft.error = error.localizedDescription
-        }
-    }
-
-    func deleteProject(_ id: Int64) {
-        guard reply?.project != id else { return }
-        if change({ try db.deleteProject(id) }) { editor = nil }
-    }
-
-    func selectProject(_ id: Int64) {
-        guard id != history.project?.id, history.projects.contains(where: { $0.id == id }) else { return }
-        change { try db.selectProject(id) }
-    }
-
     func newChat() {
-        if let project = history.project { newChat(in: project.id) }
+        replaceChat()
     }
 
-    func newChat(in project: Int64) {
-        change {
-            if project != history.project?.id { try db.selectProject(project) }
-            try db.newChat(in: project)
+    func deleteChat(_ id: Int64) {
+        guard id == history.chat.id else { return }
+        replaceChat(delete: true)
+    }
+
+    @discardableResult
+    func restoreChat(_ id: Int64) -> Bool {
+        guard history.archived.contains(where: { $0.id == id }) else { return false }
+        return replaceChat(restoring: id)
+    }
+
+    @discardableResult
+    private func replaceChat(restoring id: Int64? = nil, delete: Bool = false) -> Bool {
+        guard canReplaceChat else { return false }
+        do {
+            history = try db.replaceChat(history.chat.id, restoring: id, delete: delete)
+            currentError = nil
+            return true
+        } catch {
+            storageError = error.localizedDescription
+            return false
         }
-    }
-
-    func selectChat(_ id: Int64) {
-        guard id != history.chat?.id, let project = history.project(containing: id),
-              project.chats.contains(where: { $0.id == id && !$0.archived }) else { return }
-        change {
-            if project.id != history.project?.id { try db.selectProject(project.id) }
-            try db.selectChat(id, in: project.id)
-        }
-    }
-
-    func showReply() {
-        if let reply { selectChat(reply.chat) }
     }
 
     func renameChat(_ id: Int64, title: String) {
-        guard history.project(containing: id) != nil, !title.isEmpty else { return }
+        guard id == history.chat.id, !title.isEmpty else { return }
         if change({ try db.renameChat(id, title: title) }) { renamingChat = nil }
     }
 
-    func updateChat(_ id: Int64, action: ChatHistoryAction) {
-        guard let project = history.project(containing: id), reply?.chat != id else { return }
-        if change({ try db.updateChat(id, in: project.id, action: action) }), action == .delete {
-            failures[id] = nil
-        }
+    func deleteArchivedChat(_ id: Int64) {
+        change { try db.deleteArchivedChat(id) }
+    }
+
+    func pruneArchive(now: Date = .now, retentionDays: Int? = nil) {
+        guard !shuttingDown else { return }
+        guard retentionDays != nil || history.expiredCount(after: history.retentionDays, now: now) > 0 else { return }
+        change { try db.pruneArchive(now: now, retentionDays: retentionDays) }
     }
 
     func editDraft(_ draft: String, chat: Int64) {
-        guard history.chat?.id == chat, draft != history.draft else { return }
+        guard history.chat.id == chat, draft != history.draft else { return }
         do {
             try db.saveDraft(draft, chat: chat)
             history.draft = draft
@@ -207,7 +167,8 @@ final class Workspace {
     }
 
     func selectModel(_ model: String) {
-        guard let chat = history.chat, let project = history.project, chat.id != reply?.chat else { return }
+        guard reply == nil else { return }
+        let chat = history.chat
         if model.hasPrefix("/") {
             guard URL(filePath: model).pathExtension.lowercased() == "gguf" else { return }
         } else {
@@ -215,25 +176,26 @@ final class Workspace {
         }
         guard chat.model != model else { return }
         if change({
-            try db.selectModel(model, chat: chat.id, project: project.id)
+            try db.selectModel(model, chat: chat.id)
             try db.recordSelection(model)
             recentIDs = try db.recentModels()
-        }) { failures[chat.id] = nil }
+        }) { currentError = nil }
     }
 
     var effort: ChatReasoningEffort {
-        history.chat?.effort ?? selectedModel?.guidance.defaultEffort ?? .none
+        history.chat.effort ?? selectedModel?.guidance.defaultEffort ?? .none
     }
 
     func setEffort(_ value: ChatReasoningEffort) {
-        guard let chat = history.chat, reply?.chat != chat.id, selectedModel?.guidance.efforts.contains(value) == true else { return }
-        change { try db.saveEffort(value, chat: chat.id) }
+        guard reply == nil, selectedModel?.guidance.efforts.contains(value) == true else { return }
+        change { try db.saveEffort(value, chat: history.chat.id) }
     }
 
     func send() {
-        guard canSend, let project = history.project, let chat = history.chat, let model = chat.model else { return }
+        let chat = history.chat
+        guard canSend, let model = chat.model else { return }
         if let reason = beginInference(model, operation: "Send") {
-            failures[chat.id] = reason
+            currentError = reason
             return
         }
         let draft = history.draft
@@ -244,8 +206,8 @@ final class Workspace {
             return
         }
 
-        failures[chat.id] = nil
-        reply = Reply(project: project.id, chat: chat.id, turn: turn.id, title: history.chat?.title ?? chat.title)
+        currentError = nil
+        reply = Reply(chat: chat.id, turn: turn.id)
         let request = ModelRequest(operation: .chat, directory: modelsDirectory.path, model: model, messages: messages,
                                    effort: chat.effort)
         task = Task { await generate(request, model: model, draft: draft) }
@@ -298,11 +260,11 @@ final class Workspace {
             if reply.text.isEmpty { restored = try db.restoreDraft(draft, chat: reply.chat, turn: reply.turn) }
             if !restored { try db.finish(reply.turn, response: reply.text, outcome: outcome, error: error) }
         }
-        if saved && restored { failures[reply.chat] = error }
+        if saved && restored { currentError = error }
     }
 
     func dismissError() {
-        if let chat = history.chat { failures[chat.id] = nil }
+        currentError = nil
     }
 
     func stop() { task?.cancel() }
