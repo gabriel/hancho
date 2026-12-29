@@ -257,6 +257,31 @@ also reached 32,768 tokens.
 | 3.00 | 32,000 |
 | 4.16 | 32,768 |
 
+### Growing a loaded 4K chat while idle
+
+The old 4K window stays allocated until the new window works. A separate
+replay used the same GGUF estimates, normal pressure, enough Metal space
+and a 64 MiB state copy. The idle fit leaves 3 GiB for the host.
+
+| Free and cached with 4K loaded (GiB) | Selected tokens |
+| ---: | ---: |
+| 3.25 | 4,096 |
+| 3.50 | 11,264 |
+| 3.75 | 20,480 |
+| 4.00 | 29,696 |
+| 4.16 | 32,768 |
+
+The state copy depends on the chat. At 4.16 GiB with a 256 MiB copy,
+the result drops to 28,672. At warning pressure optional growth waits.
+The production search matched an exhaustive comparison of the measured
+costs in 2,809 checks, including exact and one-byte-short budgets.
+
+With a one-layer Metal fixture, two low-memory samples supplied to the
+app reduced a 32,768-token window to 4,096 for a short chat and 16,384
+for an 11,027-token input. The next send reprocessed the saved messages.
+After the longer chat grew back to 32,768, it reused 11,109 of 11,221
+input tokens. A separate run with the first message edited reused zero.
+
 ### Checking generation at 32K
 
 On the 24 GiB M4 Pro during this test, Hancho's Metal path reported a

@@ -471,6 +471,61 @@ import XCTest
         await workspace.shutdown()
     }
 
+    func testIdleGrowthReusesTheShorterCheckpointOnlyWhenTheChatStillMatches() async throws {
+        for edited in [false, true] {
+            let root = try directory()
+            let model = root.appending(path: "checkpoint.gguf")
+            try TinyModel.write(to: model, contextLength: 65_536)
+            let runtime = try NativeRuntime()
+            try await runtime.run(ModelRequest(operation: .load, directory: root.path, model: model.path)) { _ in }
+            var window: UInt32?
+            try await runtime.run(ModelRequest(operation: .resize, grow: false)) { event in
+                XCTAssertEqual(event.type, .loaded)
+                window = event.modelMemory?.contextTokens
+            }
+            XCTAssertEqual(window, 4096)
+
+            // TinyModel writes a different assistant cue on replay. The live
+            // sequence won't match, but the prompt up to the cue still can.
+            var request = ModelRequest(operation: .chat, directory: root.path, model: model.path, messages: [
+                Message(role: .user, content: "Hello"), Message(role: .assistant, content: "OK"),
+                Message(role: .user, content: "What else?")
+            ])
+            var input: UInt64 = 0
+            try await runtime.run(request) { event in
+                XCTAssertNotEqual(event.type, .loading)
+                if event.type == .complete {
+                    XCTAssertEqual(event.text, "Again")
+                    input = try XCTUnwrap(event.usage?.inputTokens)
+                }
+            }
+            XCTAssertGreaterThan(input, 0)
+            // Native pressure and Metal limits remain live in the test host.
+            // If optional growth declines, the same prefix must still work.
+            try await runtime.run(ModelRequest(operation: .resize, grow: true)) { event in
+                XCTAssertEqual(event.type, .loaded)
+                let grown = try XCTUnwrap(event.modelMemory)
+                XCTAssertEqual(grown.previousContextTokens, window)
+                XCTAssertGreaterThan(grown.contextTokens, 4096)
+                XCTAssertGreaterThan(try XCTUnwrap(grown.fit?.transferBytes), 0)
+                window = grown.contextTokens
+            }
+            if edited { request.messages?[0] = Message(role: .user, content: "Changed") }
+            request.messages?.append(Message(role: .assistant, content: "Again"))
+            request.messages?.append(Message(role: .user, content: "More?"))
+            var cached: UInt64?
+            try await runtime.run(request) { event in
+                XCTAssertNotEqual(event.type, .loading)
+                if event.type == .loaded { XCTAssertEqual(event.modelMemory?.contextTokens, window) }
+                if event.type == .complete { cached = event.usage?.cachedInputTokens }
+            }
+            let reused = try XCTUnwrap(cached)
+            XCTAssertEqual(reused > 0, !edited)
+            XCTAssertLessThan(reused, input)
+            await runtime.shutdown()
+        }
+    }
+
     func testLongPromptRefitsOnceBeforeStreamingAndKeepsTheLargerWindowWarm() async throws {
         let root = try directory()
         let model = root.appending(path: "long.gguf")

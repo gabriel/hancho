@@ -132,7 +132,7 @@ import XCTest
 
         let smaller = try JSONDecoder().decode(ModelEvent.self, from: Data("""
             {"type":"loaded","modelMemory":{"weightBytes":13111281664,"contextBytes":120127488,
-              "computeBytes":125996544,"mappedBytes":0,"contextTokens":4096,"allocatedTokens":4096,
+              "computeBytes":134919168,"mappedBytes":0,"contextTokens":4096,"allocatedTokens":4096,
               "batchTokens":512,"microbatchTokens":128,"quantized":true,
               "previousContextTokens":32768,"previousBufferBytes":14206761984}}
             """.utf8))
@@ -142,7 +142,7 @@ import XCTest
             {"type":"loaded","modelMemory":{"weightBytes":13111281664,"contextBytes":931201024,
               "computeBytes":164279296,"mappedBytes":0,"contextTokens":32768,"allocatedTokens":32768,
               "batchTokens":512,"microbatchTokens":128,"quantized":true,
-              "previousContextTokens":4096,"previousBufferBytes":13357405696,"fit":{
+              "previousContextTokens":4096,"previousBufferBytes":13366328320,"fit":{
               "systemBytes":1095480320,"systemLimitBytes":1178431651,"metalBytes":1065064448,
               "metalLimitBytes":6733228032,"transferBytes":67108864,"contextTokens":32768,
               "microbatchTokens":128,"quantized":true,"pageable":false,"expandedMetal":false,
