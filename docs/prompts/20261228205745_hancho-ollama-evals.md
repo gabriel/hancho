@@ -15,3 +15,21 @@ downloading isn't a big action.. the real win is finding the best model that can
 ## Delegated PR monitoring
 
 Monitor the gabriel/hancho PR for codex/hancho-evals in /Users/local/projects/hancho-evals through the website and runner-ci Mac mini checks on the latest pushed head. Investigate and fix related failures, commit and push necessary fixes and monitor each new head through completion. Coordinate with me before editing. Follow AGENTS.md, leave the local desktop alone and do not merge or deploy. Report the tested SHA, check results, run link, test counts and any blockers. I have logged this prompt.
+
+## Homepage follow-up
+
+For Homepage...
+
+Find the best\* model that can run on your Mac. Soemthing bnlaha speed, latency, capabilities and headroom for your local tasks."
+
+something like t hat
+
+## Technical wording
+
+be more technical...
+
+"speed, latency, capabilities and memory headroom"
+
+## Delegated PR recheck
+
+Monitor the updated gabriel/hancho PR #51 on codex/hancho-evals in /Users/local/projects/hancho-evals. Verify the newest homepage copy commit passes both website and runner-ci Mac mini checks. Investigate and fix related failures, commit and push necessary fixes, and follow any new head through completion. Coordinate with me before editing. Follow AGENTS.md, avoid local app launches and GUI tests, and do not merge or deploy. Report the tested SHA, checks, test counts and run URL. This prompt is already logged.
