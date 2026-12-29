@@ -1,8 +1,8 @@
 # Building Hancho with SwiftDepot
 
-Hancho installs [SwiftDepot](https://github.com/gabriel/swiftdepot) through
+Hancho installs [SwiftDepot](https://github.com/gabriel/swift-depot) through
 mise. The [tool pin](../mise.toml) specifies the version and SHA-256 of the
-[Apple Silicon archive](https://github.com/gabriel/swiftdepot/releases/tag/v0.1.0).
+[Apple Silicon archive](https://github.com/gabriel/swift-depot/releases/tag/v0.1.0).
 Run `mise install` after a pin change and check the CLI with
 `mise exec -- swiftdepot --version`. Cargo still builds Hancho's native runtime.
 
@@ -35,8 +35,8 @@ All locked Xcode invocations keep `-onlyUsePackageVersionsFromResolvedFile`.
 The [restore script](../scripts/swiftdepot_restore.py) runs the installed CLI
 with `--json` under the checkout's build lock. SwiftDepot verifies pinned Git
 revisions and binary artifacts and uses Xcode to validate new package graphs.
-See [SwiftDepot's JSON interface](https://github.com/gabriel/swiftdepot/tree/v0.1.0#json-interface)
-for the schema and the [CLI README](https://github.com/gabriel/swiftdepot/tree/v0.1.0)
+See [SwiftDepot's JSON interface](https://github.com/gabriel/swift-depot/tree/v0.1.0#json-interface)
+for the schema and the [CLI README](https://github.com/gabriel/swift-depot/tree/v0.1.0)
 for standalone Swift packages and restore limitations.
 
 Hancho validates schema version 1, the private package directory and the

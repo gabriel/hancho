@@ -6,7 +6,7 @@ import subprocess
 import tomllib
 
 tools = tomllib.loads(Path("mise.toml").read_text())["tools"]
-swiftdepot = tools["github:gabriel/swiftdepot"]
+swiftdepot = tools["github:gabriel/swift-depot"]
 version = swiftdepot["version"]
 if (not re.fullmatch(r"\d+\.\d+\.\d+", version)
         or not re.fullmatch("sha256:[a-f0-9]{64}", swiftdepot.get("checksum", ""))):

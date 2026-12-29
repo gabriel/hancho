@@ -4,7 +4,7 @@ rust = { version = "1.100.0", profile = "minimal", components = ["rustfmt", "cli
 cmake = "4.4.2"
 xcodegen = "2.46.0"
 
-[tools."github:gabriel/swiftdepot"]
+[tools."github:gabriel/swift-depot"]
 version = "0.1.0"
 checksum = "sha256:1b9736c2971cf31094fe84f485f60a2c869101b0c94e0737880be7517fa2f677"
 

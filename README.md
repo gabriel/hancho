@@ -290,7 +290,7 @@ Reopen any separately imported GGUF you want to use.
 
 ### Debug builds with SwiftDepot
 
-`mise install` downloads the pinned [SwiftDepot CLI](https://github.com/gabriel/swiftdepot)
+`mise install` downloads the pinned [SwiftDepot CLI](https://github.com/gabriel/swift-depot)
 for Apple Silicon and checks its SHA-256. `mise setup`, `mise build`,
 `mise dev-open` and Debug test builds share SwiftDepot's private package
 directory for this worktree. After the first Xcode build, Hancho can reuse
