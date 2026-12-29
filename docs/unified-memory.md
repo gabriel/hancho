@@ -32,7 +32,7 @@ The readings refresh about once per second while the popover is open.
 **Context used** counts the input and output of the last call. Reused
 tokens count as input. The next reply also needs room in the window.
 For prompt reuse, swap activity, Metal allocations and other diagnostics,
-open **All Usage** in the [menu bar](menu-bar.md).
+open **Details** in the [menu bar](menu-bar.md).
 
 To decide which apps to quit, sort Activity Monitor’s Memory tab by memory use.
 An app’s footprint can include [compressed or swapped data](https://developer.apple.com/documentation/xcode/analyzing-the-memory-usage-of-your-metal-app),
@@ -188,7 +188,7 @@ another app taking that space can delay growth, even with 3.50 GiB of
 additional pageable app memory.
 
 **Details** reports whether the window grew or shrank while idle.
-The menu bar’s **All Usage** view shows the change in buffer space.
+The menu bar’s **Details** view shows the change in buffer space.
 Other apps and macOS can use released space immediately, so the change
 in free memory may differ. A shrink frees the old cache first. Hancho
 retains the chat and draft and rebuilds the prompt on the next send.

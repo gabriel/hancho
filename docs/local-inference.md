@@ -39,7 +39,7 @@ history, different thinking settings and new chats can require a fresh prefill.
 Cold starts that read most of the weights from storage took about 20–24
 seconds. Reopening with the file in the macOS cache took about 1.4 seconds.
 Subsequent messages keep the model loaded. See **Model Status** for memory
-and **All Usage** in the menu bar for prompt reuse. Select the model in
+and **Details** in the menu bar for prompt reuse. Select the model in
 **Model Status** for timings and the active cache mode.
 
 In a separate ten-turn chat in the desktop app, the last reply reused

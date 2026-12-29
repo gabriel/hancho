@@ -41,6 +41,14 @@ import XCTest
 }
 
 @MainActor final class MemoryMenuTests: XCTestCase {
+    func testSavedMenuTabsUseCurrentTitles() throws {
+        let decoder = JSONDecoder()
+        let overview = try decoder.decode(MemoryOptions.Tab.self, from: Data(#""Priority""#.utf8))
+        let details = try decoder.decode(MemoryOptions.Tab.self, from: Data(#""All Usage""#.utf8))
+        XCTAssertEqual(overview.title, "Overview")
+        XCTAssertEqual(details.title, "Details")
+    }
+
     func testTrendInspectionUsesElapsedTimeAcrossRefreshIntervals() {
         let start = Date()
         let points = [0.0, 1, 2, 12, 42].map { MemorySample.Point(date: start.addingTimeInterval($0), free: 10) }
@@ -443,23 +451,23 @@ extension ChatWindowTests {
         XCTAssertTrue(panel.isVisible)
         let screen = try XCTUnwrap(panel.screen)
         XCTAssertTrue(screen.visibleFrame.contains(panel.frame), "Initial panel frame \(panel.frame)")
-        XCTAssertEqual(menu.tab, .priority)
+        XCTAssertEqual(menu.tab, .overview)
         try await capture(panel, name: "menu-idle")
         let model = try Fixture.glimmer()
         XCTAssertNil(workspace.beginInference(model.id, operation: "Load"))
         workspace.status = model
         workspace.finishInference()
         try await waitFor("Model load updates the status item") { button.toolTip?.contains("Muse Glimmer") == true }
-        try await capture(panel, name: "menu-priority")
+        try await capture(panel, name: "menu-overview")
         XCTAssertLessThanOrEqual(panel.frame.height, menu.panelLimit)
         XCTAssertTrue(screen.visibleFrame.contains(panel.frame), "Resized panel frame \(panel.frame)")
         let picture = try XCTUnwrap(menu.shareImage(card: nil, theme: .dark))
         XCTAssertEqual(picture.width, Int(MemoryPanel.width * 2))
 
-        // Click All Usage and Customize in the actual borderless panel.
+        // Click Details and Customize in the actual borderless panel.
         try click(NSPoint(x: 260, y: panel.frame.height - 26), in: panel)
-        try await waitFor("All Usage opens") { menu.tab == .all }
-        try await capture(panel, name: "menu-all")
+        try await waitFor("Details opens") { menu.tab == .details }
+        try await capture(panel, name: "menu-details")
         try click(NSPoint(x: 229, y: panel.frame.height - 102), in: panel)
         try await waitFor("Clicking toggles all limits to Used") { menu.board.options.amount == .used }
         XCTAssertEqual(menu.board.rows.first(where: { $0.id == .ram })?.value, "28 GiB")
@@ -494,7 +502,7 @@ extension ChatWindowTests {
         XCTAssertTrue(menu.customizing)
         try press("\r", code: 36)
         XCTAssertFalse(menu.customizing)
-        try await capture(panel, name: "menu-all-light")
+        try await capture(panel, name: "menu-details-light")
         XCTAssertNotNil(menu.shareImage(card: menu.board.cards.first { $0.id == .model }, theme: .light))
         menu.expanded.insert(.system)
         menu.refresh()
@@ -513,7 +521,7 @@ extension ChatWindowTests {
         let path = root.appending(path: "Muse Glimmer 1.5 30B.gguf").path
         XCTAssertNil(workspace.beginInference(path, operation: "Load"))
         workspace.finishInference(try XCTUnwrap(try Fixture.rejection().error))
-        menu.tab = .priority
+        menu.tab = .overview
         try await waitFor("Both deficits are displayed") {
             menu.board.rows.contains { $0.id == .metalShortfall } && menu.board.sample.model == nil
         }
@@ -524,9 +532,9 @@ extension ChatWindowTests {
         try press("\u{1b}", code: 53)
         XCTAssertNil(menu.panel)
         XCTAssertFalse(panel.isVisible)
-        preferences.options.initialTab = .all
+        preferences.options.initialTab = .details
         button.performClick(nil)
-        XCTAssertEqual(menu.tab, .all)
+        XCTAssertEqual(menu.tab, .details)
         XCTAssertFalse(menu.customizing)
         preferences.options.enabled = false
         try await waitFor("Turning off the menu removes the status item") { menu.item == nil && menu.panel == nil }

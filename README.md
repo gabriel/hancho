@@ -124,7 +124,7 @@ readings are available even with no model loaded.
 For a loaded model, **Details** breaks its memory down into weights,
 conversation cache and working space. Select the model for batch sizes,
 cache precision, time to first visible text and output tokens per second.
-For swap activity, GPU limits and prompt reuse, open **All Usage** in the
+For swap activity, GPU limits and prompt reuse, open **Details** in the
 [menu bar](#memory-in-the-menu-bar).
 
 If a load fails, the summary keeps the model name and any measured shortfall
@@ -204,10 +204,10 @@ inference in the app process. [Cargo.toml](Cargo.toml) pins the version of
 
 ## Memory in the menu bar
 
-Click the memory chip in the macOS menu bar to see **Priority** or **All Usage**.
+Click the memory chip in the macOS menu bar to see **Overview** or **Details**.
 The default readings are free and cached memory, loaded model buffers and the
 current context window. The last two appear when a model is loaded.
-Open **All Usage → Customize** to choose readings and drag them into order.
+Open **Details → Customize** to choose readings and drag them into order.
 Use **⌘Z** to undo a layout change. Right-click a reading to hide it.
 
 Open **Memory Settings** from the gear or press **⌘,** in the panel. Choose
