@@ -2,21 +2,18 @@ import Foundation
 import FritzChatCore
 import FritzState
 
-struct Project: Identifiable, Equatable {
-    let id: Int64
-    let name: String
-    let chats: [Chat]
-    let currentChat: Int64?
-    let model: String?
-}
-
 struct Chat: Identifiable, Equatable {
     let id: Int64
     let title: String
     let model: String?
     let effort: ChatReasoningEffort?
-    let updated: Date
-    let archived: Bool
+}
+
+struct ArchivedChat: Identifiable, Equatable {
+    let id: Int64
+    let title: String
+    let model: String?
+    let archivedAt: Date
 }
 
 struct Turn: Identifiable, Equatable {
@@ -35,14 +32,15 @@ struct Turn: Identifiable, Equatable {
 }
 
 struct ChatHistory {
-    let projects: [Project]
-    let project: Project?
-    let chat: Chat?
+    let chat: Chat
     var draft: String
     let turns: [Turn]
+    let archived: [ArchivedChat]
+    let retentionDays: Int
 
-    func project(containing chat: Int64) -> Project? {
-        projects.first { project in project.chats.contains { $0.id == chat } }
+    func expiredCount(after days: Int, now: Date) -> Int {
+        let cutoff = now.addingTimeInterval(-Double(days) * 86_400)
+        return archived.filter { $0.archivedAt < cutoff }.count
     }
 }
 
@@ -51,86 +49,65 @@ struct ModelContextFits {
     var quantized: UInt32?
 }
 
-/// The sidebar needs titles across projects. Only the open chat loads its full draft and transcript.
+/// Only the active chat loads its draft and transcript. Archive rows are summaries.
 /// An unfinished turn is recoverable even if the process exits during inference.
 struct ChatDatabase {
     private let db: StateDatabase
 
     init(url: URL) throws {
         db = try StateDatabase(url: url, migrations: ["""
-            CREATE TABLE projects (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-                selected INTEGER NOT NULL DEFAULT 0, current_chat INTEGER, model TEXT
-            );
             CREATE TABLE chats (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, project INTEGER NOT NULL REFERENCES projects ON DELETE CASCADE,
-                title TEXT, draft TEXT NOT NULL DEFAULT '', model TEXT
+                id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, draft TEXT NOT NULL DEFAULT '',
+                model TEXT, effort TEXT, archived_at INTEGER
             );
-            CREATE INDEX project_chats ON chats(project, id);
+            CREATE UNIQUE INDEX active_chat ON chats((1)) WHERE archived_at IS NULL;
+            CREATE INDEX archive_dates ON chats(archived_at);
+            INSERT INTO chats DEFAULT VALUES;
+            CREATE TABLE chat_settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                retention_days INTEGER NOT NULL CHECK (retention_days BETWEEN 1 AND 3650)
+            );
+            INSERT INTO chat_settings VALUES (1, 30);
             CREATE TABLE turns (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,
                 prompt TEXT NOT NULL, response TEXT NOT NULL DEFAULT '', outcome TEXT NOT NULL DEFAULT 'interrupted',
                 error TEXT
             );
             CREATE INDEX chat_turns ON turns(chat, id);
-            """, """
-            ALTER TABLE chats ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
-            ALTER TABLE chats ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
-            ALTER TABLE chats ADD COLUMN effort TEXT;
-            UPDATE chats SET updated_at = unixepoch();
-            CREATE TRIGGER chat_updated AFTER UPDATE OF title, draft, model, effort ON chats
-                BEGIN UPDATE chats SET updated_at = unixepoch() WHERE id = NEW.id; END;
             CREATE TABLE local_files (
                 path TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL,
                 context INTEGER NOT NULL, repository TEXT
             );
             CREATE TABLE model_settings (
-                id TEXT PRIMARY KEY NOT NULL, quantized INTEGER NOT NULL DEFAULT 0,
+                id TEXT PRIMARY KEY NOT NULL,
                 standard_fit INTEGER, quantized_fit INTEGER, last_used INTEGER
             );
             """], schema: [
-                "projects": ["id", "name", "selected", "current_chat", "model"],
-                "chats": ["id", "project", "title", "draft", "model", "archived", "updated_at", "effort"],
+                "chats": ["id", "title", "draft", "model", "effort", "archived_at"],
+                "chat_settings": ["id", "retention_days"],
                 "local_files": ["path", "name", "size", "context", "repository"],
-                "model_settings": ["id", "quantized", "standard_fit", "quantized_fit", "last_used"],
+                "model_settings": ["id", "standard_fit", "quantized_fit", "last_used"],
                 "turns": ["id", "chat", "prompt", "response", "outcome", "error"],
             ])
     }
 
     func history() throws -> ChatHistory {
-        let chatRows = try db.query("""
-            SELECT id, project, title, CASE WHEN title IS NULL THEN substr(draft, 1, 70) END AS preview,
-                   model, effort, archived, updated_at
-            FROM chats ORDER BY updated_at DESC, id DESC
-            """)
-        let chats = try Dictionary(grouping: chatRows) { try $0.id("project") }.mapValues { rows in
-            try rows.map { row in
-                let preview = (row["preview"]?.string ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
-                return Chat(id: try row.id(), title: row["title"]?.string ?? (preview.isEmpty ? "New Chat" : preview),
-                            model: row["model"]?.string,
-                            effort: row["effort"]?.string.flatMap(ChatReasoningEffort.init(rawValue:)),
-                            updated: Date(timeIntervalSince1970: Double(row["updated_at"]?.integer ?? 0)),
-                            archived: row["archived"]?.integer == 1)
+        guard let row = try db.query("SELECT id, title, draft, model, effort FROM chats WHERE archived_at IS NULL").first,
+              let days = try db.query("SELECT retention_days FROM chat_settings").first?["retention_days"]?.integer else {
+            throw StateDatabaseError("Couldn’t open the current chat.")
+        }
+        let draft = try row.text("draft")
+        let chat = Chat(id: try row.id(), title: row["title"]?.string ?? Self.preview(draft),
+                        model: row["model"]?.string,
+                        effort: row["effort"]?.string.flatMap(ChatReasoningEffort.init(rawValue:)))
+        let archived = try db.query("""
+            SELECT id, title, CASE WHEN title IS NULL THEN substr(draft, 1, 70) END AS preview, model, archived_at
+            FROM chats WHERE archived_at IS NOT NULL ORDER BY archived_at DESC, id DESC
+            """).map { row in
+                ArchivedChat(id: try row.id(), title: row["title"]?.string ?? Self.preview(row["preview"]?.string ?? ""),
+                             model: row["model"]?.string,
+                             archivedAt: Date(timeIntervalSince1970: Double(try row.id("archived_at"))))
             }
-        }
-        let rows = try db.query("SELECT id, name, selected, current_chat, model FROM projects ORDER BY id")
-        let projects = try rows.map { row in
-            let id = try row.id()
-            return Project(id: id, name: try row.text("name"), chats: chats[id] ?? [],
-                           currentChat: row["current_chat"]?.integer, model: row["model"]?.string)
-        }
-        let selected = rows.firstIndex { $0["selected"]?.integer == 1 }
-        let project = selected.map { projects[$0] } ?? projects.first
-        guard let project else {
-            return ChatHistory(projects: [], project: nil, chat: nil, draft: "", turns: [])
-        }
-        if project.currentChat == nil && !project.chats.contains(where: { !$0.archived }) {
-            return ChatHistory(projects: projects, project: project, chat: nil, draft: "", turns: [])
-        }
-        guard let chat = project.chats.first(where: { $0.id == project.currentChat && !$0.archived }) else {
-            throw StateDatabaseError("This project has no chat.")
-        }
-        let draft = try db.query("SELECT draft FROM chats WHERE id = ?", [.integer(chat.id)]).first?.text("draft") ?? ""
         let turns = try db.query("SELECT * FROM turns WHERE chat = ? ORDER BY id", [.integer(chat.id)]).map { row in
             guard let outcome = Turn.Outcome(rawValue: try row.text("outcome")) else {
                 throw StateDatabaseError("This chat contains an unsupported response.")
@@ -138,7 +115,12 @@ struct ChatDatabase {
             return Turn(id: try row.id(), prompt: try row.text("prompt"), response: try row.text("response"),
                         outcome: outcome, error: row["error"]?.string)
         }
-        return ChatHistory(projects: projects, project: project, chat: chat, draft: draft, turns: turns)
+        return ChatHistory(chat: chat, draft: draft, turns: turns, archived: archived, retentionDays: Int(days))
+    }
+
+    private static func preview(_ text: String) -> String {
+        let preview = text.prefix(70).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return preview.isEmpty ? "New Chat" : preview
     }
 
     func change(_ edit: () throws -> Void) throws -> ChatHistory {
@@ -148,75 +130,60 @@ struct ChatDatabase {
         }
     }
 
-    func createProject(_ name: String, model: String? = nil) throws {
-        let row = try db.query("INSERT INTO projects(name, model) VALUES (?, ?) RETURNING id",
-                               [.text(name), model.map(SQLValue.text) ?? .null])
-        guard let id = try row.first?.id() else { throw StateDatabaseError("Could not create this project.") }
-        try selectProject(id)
-        try newChat(in: id)
-    }
-
-    func selectProject(_ id: Int64) throws {
-        try db.execute("UPDATE projects SET selected = (id = ?)", [.integer(id)])
-    }
-
-    func editProject(_ id: Int64, name: String, model: String?) throws {
-        try db.execute("UPDATE projects SET name = ?, model = ? WHERE id = ?",
-                       [.text(name), model.map(SQLValue.text) ?? .null, .integer(id)])
-    }
-
-    func deleteProject(_ id: Int64) throws {
-        try db.execute("DELETE FROM projects WHERE id = ?", [.integer(id)])
-    }
-
-    func newChat(in project: Int64) throws {
-        let rows = try db.query("INSERT INTO chats(project, model, updated_at) SELECT id, model, unixepoch() FROM projects WHERE id = ? RETURNING id",
-                                [.integer(project)])
-        guard let id = try rows.first?.id() else { throw StateDatabaseError("Could not create this chat.") }
-        try selectChat(id, in: project)
-    }
-
-    func selectChat(_ id: Int64, in project: Int64) throws {
-        try db.execute("""
-            UPDATE projects SET current_chat = ? WHERE id = ? AND EXISTS (
-                SELECT 1 FROM chats WHERE id = ? AND project = ? AND archived = 0
-            )
-            """, [.integer(id), .integer(project), .integer(id), .integer(project)])
+    /// Swap chats in the same transaction as loading the replacement. A missing
+    /// restore target or an unreadable transcript rolls the entire swap back.
+    func replaceChat(_ current: Int64, restoring target: Int64? = nil, delete: Bool = false,
+                     now: Date = .now) throws -> ChatHistory {
+        try change {
+            let timestamp = SQLValue.integer(Int64(now.timeIntervalSince1970))
+            guard let old = try db.query("""
+                UPDATE chats SET archived_at = ? WHERE id = ? AND archived_at IS NULL
+                RETURNING model, effort
+                """, [timestamp, .integer(current)]).first else {
+                throw StateDatabaseError("The current chat changed.")
+            }
+            if let target {
+                guard target != current, try db.query("""
+                    UPDATE chats SET archived_at = NULL WHERE id = ? AND archived_at IS NOT NULL RETURNING id
+                    """, [.integer(target)]).first != nil else {
+                    throw StateDatabaseError("This chat is no longer in the archive.")
+                }
+            } else {
+                try db.execute("INSERT INTO chats(model, effort) VALUES (?, ?)",
+                               [old["model"] ?? .null, old["effort"] ?? .null])
+            }
+            if delete {
+                try deleteArchivedChat(current)
+            } else {
+                // Do not accumulate empty rows when repeatedly starting fresh.
+                try db.execute("""
+                    DELETE FROM chats WHERE id = ? AND title IS NULL AND draft = ''
+                    AND NOT EXISTS (SELECT 1 FROM turns WHERE chat = chats.id)
+                    """, [.integer(current)])
+            }
+        }
     }
 
     func renameChat(_ id: Int64, title: String) throws {
-        try db.execute("UPDATE chats SET title = ? WHERE id = ?", [.text(title), .integer(id)])
+        try db.execute("UPDATE chats SET title = ? WHERE id = ? AND archived_at IS NULL", [.text(title), .integer(id)])
     }
 
-    func updateChat(_ id: Int64, in project: Int64, action: ChatHistoryAction) throws {
-        let change = switch action {
-        case .archive: "UPDATE chats SET archived = 1"
-        case .restore: "UPDATE chats SET archived = 0"
-        case .delete: "DELETE FROM chats"
-        }
-        try db.execute("\(change) WHERE id = ? AND project = ?", [.integer(id), .integer(project)])
-        if action == .restore {
-            try db.execute("""
-                UPDATE projects SET current_chat = ? WHERE id = ? AND current_chat IS NULL
-                """, [.integer(id), .integer(project)])
-            return
-        }
-        guard try db.query("SELECT id FROM projects WHERE id = ? AND current_chat = ?",
-                           [.integer(project), .integer(id)]).first != nil else { return }
-        if let next = try db.query("SELECT id FROM chats WHERE project = ? AND archived = 0 ORDER BY updated_at DESC, id DESC LIMIT 1",
-                                   [.integer(project)]).first?.id() {
-            try selectChat(next, in: project)
-        } else if action == .archive {
-            try newChat(in: project)
-        } else {
-            try db.execute("UPDATE projects SET current_chat = NULL WHERE id = ?", [.integer(project)])
-        }
+    func deleteArchivedChat(_ id: Int64) throws {
+        try db.execute("DELETE FROM chats WHERE id = ? AND archived_at IS NOT NULL", [.integer(id)])
     }
 
-    func selectModel(_ model: String, chat: Int64, project: Int64) throws {
-        try db.execute("UPDATE chats SET model = ?, effort = NULL WHERE id = ? AND project = ?",
-                       [.text(model), .integer(chat), .integer(project)])
-        try db.execute("UPDATE projects SET model = ? WHERE id = ?", [.text(model), .integer(project)])
+    func pruneArchive(now: Date, retentionDays: Int? = nil) throws {
+        if let retentionDays {
+            try db.execute("UPDATE chat_settings SET retention_days = ?", [.integer(Int64(retentionDays))])
+        }
+        try db.execute("""
+            DELETE FROM chats WHERE archived_at < ? - (SELECT retention_days * 86400 FROM chat_settings)
+            """, [.real(now.timeIntervalSince1970)])
+    }
+
+    func selectModel(_ model: String, chat: Int64) throws {
+        try db.execute("UPDATE chats SET model = ?, effort = NULL WHERE id = ?",
+                       [.text(model), .integer(chat)])
     }
 
     func saveEffort(_ effort: ChatReasoningEffort, chat: Int64) throws {
@@ -260,8 +227,7 @@ struct ChatDatabase {
         }
     }
 
-    // The legacy quantized flag is intentionally ignored. A previous load
-    // describes what fit then and must never force the next cache mode.
+    // Past measurements inform the catalog. Each load chooses its own cache mode.
     func contextFits() throws -> [String: ModelContextFits] {
         var result: [String: ModelContextFits] = [:]
         for row in try db.query("SELECT id, standard_fit, quantized_fit FROM model_settings") {

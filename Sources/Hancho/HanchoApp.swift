@@ -34,38 +34,45 @@ struct HanchoApp: App {
                 CheckForUpdatesCommand(updater: delegate.updater)
             }
             if case .success(let workspace) = delegate.workspace {
-                ChatWorkspaceCommands(
-                    canStartChat: workspace.history.project != nil && workspace.editor == nil,
-                    canCreateProject: workspace.editor == nil, canStop: workspace.reply != nil,
-                    newChat: workspace.newChat, newProject: workspace.newProject, stop: workspace.stop,
-                    chatActions: {
-                        Divider()
-                        let canEdit = workspace.editor == nil && workspace.history.chat != nil
-                        Button("Rename Chat…") {
-                            openWindow(id: "main")
-                            workspace.renamingChat = workspace.history.chat
-                        }
-                        .disabled(!canEdit)
-                        Button("Delete Chat…", role: .destructive) {
-                            openWindow(id: "main")
-                            workspace.deletingChat = workspace.history.chat
-                        }
-                        .disabled(!canEdit || workspace.reply?.chat == workspace.history.chat?.id)
-                    }, modelActions: {
-                        Button("Open GGUF…") {
-                            openWindow(id: "local-models")
-                            workspace.chooseFile()
-                        }
-                        .keyboardShortcut("o")
-                        .disabled(workspace.busy)
+                CommandGroup(replacing: .newItem) {
+                    Button("New Chat") {
+                        openWindow(id: "main")
+                        workspace.newChat()
                     }
-                )
+                    .keyboardShortcut("n")
+                    .disabled(!workspace.canReplaceChat)
+                }
+                CommandMenu("Chat") {
+                    Button("Show Chat") { openWindow(id: "main") }.keyboardShortcut("1")
+                    Button("Stop Response", action: workspace.stop)
+                        .keyboardShortcut(".")
+                        .disabled(workspace.reply == nil)
+                    Divider()
+                    Button("Rename Chat…") {
+                        openWindow(id: "main")
+                        workspace.renamingChat = workspace.history.chat
+                    }
+                    Button("Delete Chat…", role: .destructive) {
+                        openWindow(id: "main")
+                        workspace.deletingChat = workspace.history.chat
+                    }
+                    .disabled(!workspace.canReplaceChat)
+                }
+                CommandMenu("Models") {
+                    Button("Local Models…") { openWindow(id: "local-models") }
+                    Button("Open GGUF…") {
+                        openWindow(id: "local-models")
+                        workspace.chooseFile()
+                    }
+                    .keyboardShortcut("o")
+                    .disabled(workspace.busy)
+                }
             }
         }
         Settings {
             HanchoSettings(updater: delegate.updater, workspace: try? delegate.workspace.get())
         }
-        .defaultSize(width: 500, height: 380)
+        .defaultSize(width: 720, height: 500)
         .windowResizability(.contentMinSize)
         .fritzWindowStyle()
 
@@ -84,6 +91,7 @@ struct HanchoApp: App {
     let updater = AppUpdater(updateChannel: UpdatePreferences.initialChannel())
     let workspace: Result<Workspace, Error>
     private var shuttingDown = false
+    private var archiveCleanup: Task<Void, Never>?
 
     override init() {
         workspace = Result {
@@ -91,13 +99,10 @@ struct HanchoApp: App {
             let storage = ModelStorage(override: environment["HANCHO_MODELS_DIR"].map { URL(filePath: $0) })
             let dataID = Bundle.main.object(forInfoDictionaryKey: "HanchoDataIdentifier") as? String
                 ?? Bundle.main.bundleIdentifier ?? "dev.fritz.Hancho"
-            let database: URL
-            if let directory = environment["HANCHO_DATA_DIR"] {
-                database = URL(filePath: directory).appending(path: "\(dataID).sqlite")
-            } else {
-                database = try PreviousChats.database(in: .applicationSupportDirectory, bundleID: dataID)
-            }
-            let catalog = database.deletingLastPathComponent().appending(path: "\(dataID)-model-catalog-v1.signed")
+            let directory = environment["HANCHO_DATA_DIR"].map { URL(filePath: $0) }
+                ?? URL.applicationSupportDirectory.appending(path: "Hancho")
+            let database = directory.appending(path: "\(dataID)-chat.sqlite")
+            let catalog = directory.appending(path: "\(dataID)-model-catalog-v1.signed")
             return try Workspace(database: database, modelStorage: storage, runtime: NativeRuntime(catalogURL: catalog))
         }
         super.init()
@@ -105,12 +110,25 @@ struct HanchoApp: App {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         FritzSheetTermination.install()
+        guard case .success(let workspace) = workspace else { return }
+        archiveCleanup = Task {
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(3600)) }
+                catch { return }
+                workspace.pruneArchive()
+            }
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if case .success(let workspace) = workspace { workspace.pruneArchive() }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard case .success(let workspace) = workspace else { return .terminateNow }
         guard !shuttingDown else { return .terminateCancel }
         shuttingDown = true
+        archiveCleanup?.cancel()
         Task {
             await workspace.shutdown()
             sender.reply(toApplicationShouldTerminate: true)

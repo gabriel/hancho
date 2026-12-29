@@ -11,7 +11,7 @@ struct ConversationView: View {
     @State private var isChoosing = false
     @State private var setup: SetupRequest?
 
-    private var isResponding: Bool { workspace.reply?.chat == chat.id }
+    private var isResponding: Bool { workspace.reply != nil }
 
     var body: some View {
         if #available(macOS 26, *) {
@@ -30,14 +30,9 @@ struct ConversationView: View {
                 ChatErrorMessage(content: error, onDismiss: workspace.dismissError)
             }
         } composer: {
-            if let reply = workspace.reply, !isResponding {
-                FritzButton(action: workspace.showReply) {
-                    Label("Responding in \(reply.title)", systemImage: "bubble.left").lineLimit(1)
-                }
-            }
             ChatComposer(
                 draft: Binding(get: { workspace.history.draft }, set: { workspace.editDraft($0, chat: chat.id) }),
-                placeholder: workspace.history.turns.isEmpty ? "Ask Hancho anything" : "Ask for follow-up changes",
+                placeholder: workspace.history.turns.isEmpty ? "Ask a question" : "Ask a follow-up",
                 canSend: workspace.canSend, isResponding: isResponding, isFocused: $focused,
                 background: FritzWindowStyle.chatInputBackground, cornerRadius: FritzWindowStyle.cornerRadius,
                 send: { workspace.send() }, stop: workspace.stop
@@ -87,7 +82,7 @@ struct ConversationView: View {
                 LocalModelPicker(workspace: workspace, selection: chat.model, showsRecents: true) { model in
                     isChoosing = false
                     if workspace.installed.contains(model.id) { workspace.selectModel(model.id) }
-                    else { setup = SetupRequest(model: model, target: .chat(chat.id)) }
+                    else { setup = SetupRequest(model: model, target: chat.id) }
                 } configure: {
                     isChoosing = false
                     openWindow(id: "local-models")

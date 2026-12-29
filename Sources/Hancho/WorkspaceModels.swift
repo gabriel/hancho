@@ -44,23 +44,13 @@ struct ModelStorage {
 
 extension Workspace {
     /// Preserve the intended selection while a separate model window is open.
-    enum ModelTarget: Equatable {
-        case project(UUID)
-        case chat(Int64)
-    }
+    typealias ModelTarget = Int64
 
-    var modelTarget: ModelTarget? {
-        if let editor { return .project(editor.id) }
-        if let chat = history.chat, chat.id != reply?.chat { return .chat(chat.id) }
-        return nil
-    }
+    var modelTarget: ModelTarget? { reply == nil ? history.chat.id : nil }
 
     func use(_ model: LocalModel, for target: ModelTarget?) {
         guard let target, target == modelTarget, installed.contains(model.id) else { return }
-        switch target {
-        case .project: editor?.model = model.id
-        case .chat: selectModel(model.id)
-        }
+        selectModel(model.id)
     }
 
     var models: [LocalModel] { files + catalog.models }
@@ -73,7 +63,7 @@ extension Workspace {
         return ranked.picks + ranked.remaining
     }
 
-    var selectedModel: LocalModel? { models.first { $0.id == history.chat?.model } }
+    var selectedModel: LocalModel? { models.first { $0.id == history.chat.model } }
 
     func modelName(_ id: String) -> String {
         if let model = models.first(where: { $0.id == id }) { return model.name }
