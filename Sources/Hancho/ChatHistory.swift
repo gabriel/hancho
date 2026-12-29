@@ -255,7 +255,7 @@ struct ChatDatabase {
     }
 
     func recentModels() throws -> [String] {
-        try db.query("SELECT id FROM model_settings WHERE last_used IS NOT NULL ORDER BY last_used DESC LIMIT 6")
+        try db.query("SELECT id FROM model_settings WHERE last_used IS NOT NULL ORDER BY last_used DESC")
             .map { try $0.text("id") }
     }
 
