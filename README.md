@@ -64,7 +64,8 @@ Choose **Families** to browse by family and major version. For example,
 expand **Qwen → 4.x** to see the Qwen4 builds. Collapse a version or the
 whole family. Click the filter icon beside a family to compare its versions.
 **All Families** restores the previous view. Shuffle reveals another matching file
-in an open family or version. **Runnable** filters by the memory budget at the reference context.
+in an open family or version. **Runnable** includes builds estimated to fit the
+current memory budget with a shorter chat window or 8-bit cache.
 Choose **For This Mac** for up to three compatible picks from different
 families that passed three chat checks.
 
@@ -335,7 +336,7 @@ A sibling checkout is unnecessary.
 | `swift-settings-ui` | Native macOS Settings sidebar, forms and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/5509b979196900ca5fae6fa4758bece2008f045d/Sources).
+Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/52714d7b963be12ff4610a3ce3fb4063c5095a07/Sources).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 
