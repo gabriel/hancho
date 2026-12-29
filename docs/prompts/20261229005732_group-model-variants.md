@@ -19,3 +19,7 @@ The screenshot showed eight Muse Glimmer 1.5 30B files with a shared popularity 
 ## Delegated merge verification
 
 > Recheck your same PR after the merge request was logged. Monitor all automatic checks on the new head through completion. Fix any regressions from this change and monitor any updated head. Coordinate before edits. Report the final SHA and run link. Do not merge, release or launch locally.
+
+## Delegated final dependency check
+
+> Monitor Hancho #58 again after updating the pin to the merged Fritz commit. Check every job on the new head, fix any regressions caused by the change, and monitor any further updates. Coordinate before edits. Report the final SHA and run link. Do not merge, release or launch locally.
