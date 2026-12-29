@@ -37,7 +37,8 @@ struct LocalModelPicker: View {
                 details: model.pickerDetails(speed: GenerationSpeed(model))
             )
         }
-        let recent = workspace.recentIDs.compactMap { id in choices.first { $0.id == id } }
+        // Keep the short Recent section independent of the full Installed history.
+        let recent = workspace.recentIDs.prefix(6).compactMap { id in choices.first { $0.id == id } }
         ModelPickerContent(
             models: choices, recentModels: recent, selectedModelID: selection, runningModelID: workspace.status?.id,
             selectModel: { select($0.value) }, configureLocalModels: configure, showsRecents: showsRecents
