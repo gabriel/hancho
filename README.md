@@ -249,7 +249,7 @@ app. Before switching checkouts or running local tests, quit Hancho Debug or run
 the signed XCTest host and restore the previous app when they finish.
 
 `mise build` stages and signs `dist/Hancho.app` without touching the shared app.
-Debug builds use [SwiftDepot](tools/swiftdepot/README.md) by default. Run
+Debug builds use [SwiftDepot](docs/swiftdepot.md) by default. Run
 `mise build-xcode` to use Xcode for both package resolution and compilation.
 `CONFIGURATION=release mise build` makes an optimized local build with Xcode.
 Use the mise commands for coordinated launches. Direct Xcode launches and older
@@ -290,11 +290,13 @@ Reopen any separately imported GGUF you want to use.
 
 ### Debug builds with SwiftDepot
 
-`mise setup`, `mise build`, `mise dev-open` and Debug test builds share
-SwiftDepot's private package directory for this worktree. After the first
-Xcode build, SwiftDepot can reuse compiled Swift packages and the Rust runtime
-across worktrees. It compiles Swift edits directly and signs the app on every
-build. Xcode still compiles the test host.
+`mise install` downloads the pinned [SwiftDepot CLI](https://github.com/gabriel/swiftdepot)
+for Apple Silicon and checks its SHA-256. `mise setup`, `mise build`,
+`mise dev-open` and Debug test builds share SwiftDepot's private package
+directory for this worktree. After the first Xcode build, Hancho can reuse
+compiled Swift packages and the Rust runtime across worktrees. It compiles
+Swift edits directly and signs the app on every build. Xcode still compiles
+the test host.
 
 Set `HANCHO_SWIFT_PM=xcode` to opt out for any of those commands, for example
 `HANCHO_SWIFT_PM=xcode mise dev-open`. To opt out for the whole shell, run

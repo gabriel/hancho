@@ -16,6 +16,7 @@ import tempfile
 import time
 
 from libraries import RESOLVED
+from swiftdepot_restore import read_report, restore as restore_packages
 
 
 def timed(args):
@@ -53,11 +54,9 @@ def measure(manager, root, locked, build, warm):
             restore, _ = timed([*xcode, "-resolvePackageDependencies"])
             packages = derived / "SourcePackages"
         else:
-            restore, path = timed([
-                "scripts/swiftdepot.sh", "--scratch", derived / "Packages",
-                *(["--offline"] if warm else []), "xcode", "Hancho.xcodeproj", "--scheme", "Hancho",
-            ])
-            packages = Path(path.strip())
+            start = time.perf_counter()
+            packages = restore_packages(derived, offline=warm)
+            restore = time.perf_counter() - start
             xcode.extend(["-clonedSourcePackagesDirPath", packages])
         verify(packages, locked)
         result = {"restore": restore}
@@ -159,8 +158,7 @@ def signed_samples(manager, checkout, storage, locked, warm):
             if manager == "xcode":
                 packages = root / "DerivedData/SourcePackages"
             else:
-                (state,) = (root / "DerivedData-swiftdepot/Packages").glob("*/workspace-state.json")
-                packages = state.parent
+                packages, _ = read_report(root / "DerivedData-swiftdepot")
             verify(packages, locked, checkout / RESOLVED)
             report = (app / "Contents/Resources/Libraries.txt").read_text()
             if any(pin["state"]["revision"][:12] not in report for pin in json.loads(locked)["pins"]):

@@ -13,6 +13,7 @@ import sys
 import tempfile
 
 from libraries import RESOLVED
+from swiftdepot_restore import read_report
 
 
 PROJECT = Path("Hancho.xcodeproj")
@@ -106,14 +107,16 @@ def swift_inputs():
     return {str(s.absolute()): digest(s) for s in sorted(SOURCES.rglob("*.swift"))}
 
 
-def build_key(cache, packages, tools, sdk, sources):
-    # The graph ID includes project, lock, toolchain and architecture. Its
-    # receipt covers the actual checkouts and verified remote binary contents.
+def build_key(derived, tools, sdk, sources):
+    # The public fingerprint includes the graph and verified source and
+    # artifact contents, independent of the private workspace location.
+    _, fingerprint = read_report(derived)
     files = [
         PROJECT / "project.pbxproj", PROJECT / "xcshareddata", RESOLVED,
         Path("project.yml"), Path("Resources"), Path("native"), BRIDGE,
         Path("Cargo.toml"), Path("Cargo.lock"), Path("mise.toml"),
-        Path("scripts/build-runtime.sh"), Path("scripts/build-app.sh"), Path(__file__),
+        Path("scripts/build-runtime.sh"), Path("scripts/build-app.sh"),
+        Path("scripts/swiftdepot_restore.py"), Path(__file__),
     ]
     for parent in (Path.cwd(), *Path.cwd().parents):
         files.extend(p for p in (parent / ".cargo/config", parent / ".cargo/config.toml") if p.exists())
@@ -125,7 +128,7 @@ def build_key(cache, packages, tools, sdk, sources):
                or k in ("CC", "CXX", "CFLAGS", "CPPFLAGS", "CXXFLAGS", "LDFLAGS", "RUSTC",
                         "CARGO_ENCODED_RUSTFLAGS", "MACOSX_DEPLOYMENT_TARGET", "RUSTUP_TOOLCHAIN")}
     options.pop("CARGO_TARGET_DIR", None)
-    return key([packages.name, digest(cache / "graphs" / f"{packages.name}.json"),
+    return key([fingerprint,
                 str(tools), str(sdk), platform.machine(), options,
                 subprocess.check_output(["rustc", "-Vv"], text=True),
                 str(llama), digest(llama), sorted(str(Path(p).relative_to(Path.cwd())) for p in sources),
@@ -228,11 +231,10 @@ def build(command):
         return product
 
     cache = Path(os.environ["HANCHO_SWIFTDEPOT_CACHE"]).resolve()
-    packages = Path(os.environ["HANCHO_SOURCE_PACKAGES"])
     tools = Path(subprocess.check_output(["xcrun", "--find", "swiftc"], text=True).strip()).parent
     sdk = Path(subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip())
     sources = swift_inputs()
-    layer = build_key(cache, packages, tools, sdk, sources)
+    layer = build_key(derived, tools, sdk, sources)
     entry = cache / "HanchoDebug" / layer
     entry.parent.mkdir(parents=True, exist_ok=True)
     if not entry.exists():
@@ -243,7 +245,7 @@ def build(command):
                 profile("xcode")
                 run(command)
                 profile("publish-dependencies")
-                if swift_inputs() != sources or build_key(cache, packages, tools, sdk, sources) != layer:
+                if swift_inputs() != sources or build_key(derived, tools, sdk, sources) != layer:
                     raise SystemExit("swiftdepot: build inputs changed while Xcode was running")
                 seed(derived, product, entry, sources)
                 return product
@@ -278,7 +280,7 @@ def build(command):
         run(["/bin/cp", "-cRp", template, new])
         (new / EXECUTABLE).unlink()
         link(tools, sdk, modules, scratch, objects, manifest["link"], new / EXECUTABLE)
-        if swift_inputs() != sources or build_key(cache, packages, tools, sdk, sources) != layer:
+        if swift_inputs() != sources or build_key(derived, tools, sdk, sources) != layer:
             raise SystemExit("swiftdepot: inputs changed during the build")
         record = Path(temp) / "latest.json"
         record.write_text(json.dumps({"sources": key(sources), "app": digest(new)}))
