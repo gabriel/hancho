@@ -74,6 +74,10 @@ struct LocalAPISettings: View {
                         CopySetting(title: "Model ID", value: id)
                         Text("\(status.name) · \(memory.contextTokens.formatted()) tokens")
                             .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                        Text(api.toolCalling
+                             ? "Tool calling available. The connected app runs the tools."
+                             : "This model has no supported tool template.")
+                            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
                     LabeledContent(workspace.status?.title ?? "No model loaded") {

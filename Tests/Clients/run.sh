@@ -13,8 +13,9 @@ fi
 export HANCHO_TEST_DIR="$temp"
 if [[ $# == 0 ]]; then
   export HANCHO_TEST_GGUF="$temp/fixture.gguf"
+  export HANCHO_TEST_TOOL_FIXTURE=1
   cat Tests/HanchoTests/TinyModel.swift > "$temp/fixture.swift"
-  echo 'try TinyModel.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))' >> "$temp/fixture.swift"
+  echo 'try TinyModel.write(to: URL(fileURLWithPath: CommandLine.arguments[1]), contextLength: 4096, toolCalling: true)' >> "$temp/fixture.swift"
   xcrun swift "$temp/fixture.swift" "$HANCHO_TEST_GGUF"
 else
   export HANCHO_TEST_GGUF="$1"

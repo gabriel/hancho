@@ -93,6 +93,7 @@ final class LocalAPI {
     var error: String?
     var modelID: String?
     var generation: UInt64?
+    var toolCalling = false
 
     var host: String { "http://127.0.0.1:\(port)" }
     var baseURL: String { "\(host)/v1" }

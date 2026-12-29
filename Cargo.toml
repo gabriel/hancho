@@ -15,10 +15,13 @@ crate-type = ["staticlib"]
 anyhow = "1"
 fritz-gguf = { git = "https://github.com/gabriel/fritz.git", rev = "0f78befcc0f6075ad9760f9c9aab2363ac3adcec", features = ["chat-catalog"] }
 futures-util = { version = "0.3", default-features = false }
+getrandom = "0.4"
 hex = "0.4"
 http-body-util = "0.1"
 hyper = { version = "1.13", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+# Tool schemas are client data. Never enable file or HTTP reference resolution.
+jsonschema = { version = "0.46", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"

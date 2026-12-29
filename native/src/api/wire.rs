@@ -1,5 +1,8 @@
-//! Formatting happens on the HTTP runtime. The model worker emits only text and counts.
-use super::{Error, ModelInfo, Protocol};
+//! The HTTP runtime formats validated model output for the requesting client.
+use super::{
+    Error, ModelInfo, Protocol,
+    tools::{Call, Tools},
+};
 use hyper::StatusCode;
 use serde_json::{Value, json};
 use std::time::Instant;
@@ -45,8 +48,12 @@ impl ModelInfo {
     }
 
     pub fn show(&self) -> Value {
+        let mut capabilities = vec!["completion"];
+        if self.tools {
+            capabilities.push("tools");
+        }
         json!({
-            "details":self.details(), "capabilities":["completion"],
+            "details":self.details(), "capabilities":capabilities,
             "model_info":{
                 "general.architecture":self.architecture,
                 format!("{}.context_length", self.architecture):self.maximum
@@ -58,9 +65,38 @@ impl ModelInfo {
 #[derive(Debug)]
 pub(super) struct Completion {
     pub text: String,
+    pub calls: Vec<Call>,
+    pub legacy: bool,
     pub input: u64,
     pub output: u64,
     pub truncated: bool,
+}
+
+impl Completion {
+    pub fn from_native(response: &Value, tools: &Tools) -> Result<Self, Error> {
+        Ok(Self {
+            text: response["content"].as_str().unwrap_or_default().into(),
+            calls: tools.calls(response)?,
+            legacy: tools.legacy,
+            input: response["input_tokens"].as_u64().unwrap_or_default(),
+            output: response["output_tokens"].as_u64().unwrap_or_default(),
+            truncated: response["truncated"] == true,
+        })
+    }
+}
+
+impl Call {
+    fn openai(&self) -> Value {
+        json!({"id":self.id,"type":"function","function":{
+            "name":self.name,"arguments":self.arguments.to_string()
+        }})
+    }
+
+    fn ollama(&self, index: usize) -> Value {
+        json!({"id":self.id,"type":"function","function":{
+            "index":index,"name":self.name,"arguments":self.arguments
+        }})
+    }
 }
 
 pub(super) enum Event {
@@ -78,6 +114,7 @@ pub(super) struct Reply {
     pub created: OffsetDateTime,
     pub started: Instant,
     pub sent_role: bool,
+    pub responses: Option<super::responses::Responses>,
 }
 
 impl Reply {
@@ -100,7 +137,17 @@ impl Reply {
         format!("data: {data}\n\n")
     }
 
+    fn delta(&self, delta: Value) -> String {
+        self.chunk(
+            json!([{"index":0,"delta":delta,"finish_reason":null}]),
+            None,
+        )
+    }
+
     pub fn encode(&mut self, event: Event) -> String {
+        if let Some(responses) = &mut self.responses {
+            return responses.encode(event, self.stream);
+        }
         if let Event::Failed(error) = event {
             let body = error.json(self.protocol);
             return match self.protocol {
@@ -108,6 +155,14 @@ impl Reply {
                 _ => format!("{body}\n"),
             };
         }
+        if self.protocol == Protocol::OpenAI {
+            self.openai(event)
+        } else {
+            self.ollama(event)
+        }
+    }
+
+    fn ollama(&self, event: Event) -> String {
         let (text, result) = match &event {
             Event::Delta(delta) => (delta.as_str(), None),
             Event::Complete(done) => (
@@ -116,57 +171,96 @@ impl Reply {
             ),
             Event::Failed(_) => unreachable!(),
         };
-        let reason = if result.is_some_and(|c| c.truncated) {
-            "length"
+        let mut row = json!({
+            "model":self.model,"created_at":timestamp(OffsetDateTime::now_utc()),"done":false
+        });
+        if self.protocol == Protocol::Chat {
+            row["message"] = json!({"role":"assistant","content":text});
         } else {
-            "stop"
-        };
-        let message = json!({"role":"assistant","content":text});
-        if self.protocol != Protocol::OpenAI {
-            let mut row = json!({
-                "model":self.model,"created_at":timestamp(OffsetDateTime::now_utc()),"done":result.is_some()
-            });
-            if self.protocol == Protocol::Chat {
-                row["message"] = message;
-            } else {
-                row["response"] = json!(text);
-            }
-            if let Some(done) = result {
-                row["done_reason"] = json!(reason);
-                row["prompt_eval_count"] = json!(done.input);
-                row["eval_count"] = json!(done.output);
-                row["total_duration"] = json!(self.started.elapsed().as_nanos() as u64);
-            }
-            return format!("{row}\n");
+            row["response"] = json!(text);
         }
         let mut body = String::new();
+        if let Some(done) = result {
+            if !done.calls.is_empty() {
+                row["message"]["tool_calls"] = Value::Array(
+                    done.calls
+                        .iter()
+                        .enumerate()
+                        .map(|(i, c)| c.ollama(i))
+                        .collect(),
+                );
+                if self.stream {
+                    // Ollama clients accumulate whole calls before the final metrics row.
+                    body = format!("{row}\n");
+                    row["message"] = json!({"role":"assistant","content":""});
+                }
+            }
+            row["done"] = json!(true);
+            row["done_reason"] = json!(if done.truncated { "length" } else { "stop" });
+            row["prompt_eval_count"] = json!(done.input);
+            row["eval_count"] = json!(done.output);
+            row["total_duration"] = json!(self.started.elapsed().as_nanos() as u64);
+        }
+        format!("{body}{row}\n")
+    }
+
+    fn openai(&mut self, event: Event) -> String {
+        let mut body = String::new();
         if self.stream && !self.sent_role {
-            body += &self.chunk(
-                json!([{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]),
-                None,
-            );
+            body += &self.delta(json!({"role":"assistant"}));
             self.sent_role = true;
         }
-        if let Some(done) = result {
-            let usage = json!({"prompt_tokens":done.input,"completion_tokens":done.output,
-                               "total_tokens":done.input + done.output});
-            if !self.stream {
-                return json!({
-                    "id":self.id,"object":"chat.completion","model":self.model,"created":self.created.unix_timestamp(),
-                    "choices":[{"index":0,"message":message,"finish_reason":reason}],"usage":usage
-                }).to_string();
+        let done = match event {
+            Event::Delta(text) => {
+                body += &self.delta(json!({"content":text}));
+                return body;
             }
-            body += &self.chunk(json!([{"index":0,"delta":{},"finish_reason":reason}]), None);
-            if self.usage {
-                body += &self.chunk(json!([]), Some(usage));
-            }
-            body += "data: [DONE]\n\n";
+            Event::Complete(done) => done,
+            Event::Failed(_) => unreachable!(),
+        };
+        let reason = if done.truncated {
+            "length"
+        } else if done.calls.is_empty() {
+            "stop"
+        } else if done.legacy {
+            "function_call"
         } else {
-            body += &self.chunk(
-                json!([{"index":0,"delta":{"content":text},"finish_reason":null}]),
-                None,
-            );
+            "tool_calls"
+        };
+        let usage = json!({"prompt_tokens":done.input,"completion_tokens":done.output,
+                           "total_tokens":done.input + done.output});
+        if !self.stream {
+            let mut message = json!({"role":"assistant","content":done.text});
+            if !done.calls.is_empty() {
+                if done.text.is_empty() {
+                    message["content"] = Value::Null;
+                }
+                if done.legacy {
+                    message["function_call"] = done.calls[0].openai()["function"].take();
+                } else {
+                    message["tool_calls"] =
+                        Value::Array(done.calls.iter().map(Call::openai).collect());
+                }
+            }
+            return json!({
+                "id":self.id,"object":"chat.completion","model":self.model,"created":self.created.unix_timestamp(),
+                "choices":[{"index":0,"message":message,"finish_reason":reason}],"usage":usage
+            }).to_string();
         }
+        for (index, call) in done.calls.iter().enumerate() {
+            let mut value = call.openai();
+            body += &self.delta(if done.legacy {
+                json!({"function_call":value["function"]})
+            } else {
+                value["index"] = json!(index);
+                json!({"tool_calls":[value]})
+            });
+        }
+        body += &self.chunk(json!([{"index":0,"delta":{},"finish_reason":reason}]), None);
+        if self.usage {
+            body += &self.chunk(json!([]), Some(usage));
+        }
+        body += "data: [DONE]\n\n";
         body
     }
 }

@@ -1,8 +1,11 @@
 //! Local HTTP clients cannot access the session or specify a model path.
 //! The app admits jobs on the same serial queue that owns interactive chat.
 mod input;
+mod messages;
 mod queue;
+mod responses;
 mod server;
+mod tools;
 mod wire;
 
 use crate::{Loaded, Session};
@@ -88,6 +91,7 @@ pub(crate) struct ModelInfo {
     architecture: String,
     maximum: usize,
     context: usize,
+    pub tools: bool,
     bytes: u64,
     modified: OffsetDateTime,
 }
@@ -99,7 +103,7 @@ impl ModelInfo {
         path: &Path,
         architecture: String,
         maximum: usize,
-        context: usize,
+        model: &fritz_gguf::native::Model,
     ) -> Self {
         let id = if Path::new(id).is_absolute() {
             // A per-installation random namespace makes the same import stable
@@ -122,7 +126,8 @@ impl ModelInfo {
             generation: session.generation,
             architecture,
             maximum,
-            context,
+            context: model.context_size,
+            tools: model.has_tool_template,
             bytes: metadata.map_or(0, |m| m.len()),
             modified: modified.into(),
         }
@@ -144,10 +149,15 @@ impl Session {
         };
         let mut request = loaded.settings.clone();
         request["limit"] = json!(job.input.limit.unwrap_or_else(|| loaded.default_limit()));
-        request["messages"] = serde_json::to_value(std::mem::take(&mut job.input.messages))?;
+        request["messages"] = Value::Array(std::mem::take(&mut job.input.messages));
         request["reuse_prompt"] = json!(false);
+        if job.input.disable_thinking {
+            request["disable_thinking"] = json!(true);
+        }
+        job.input.tools.apply(&mut request);
         let delta = |event: Value| {
             if job.input.stream
+                && !job.input.tools.constrained()
                 && let Some(text) = event["text"].as_str()
             {
                 job.send(Event::Delta(text.into()));
@@ -162,7 +172,7 @@ impl Session {
             }
             result = loaded.model.timed_chat(request, &delta) => result,
         };
-        let (response, timing) = match result {
+        let (mut response, timing) = match result {
             Ok(value) => value,
             Err(error) => {
                 let public = if let Some(overflow) = error.downcast_ref::<ContextOverflow>() {
@@ -185,17 +195,24 @@ impl Session {
                 bail!("Local API generation failed.")
             }
         };
-        let done = Completion {
-            text: response["content"].as_str().unwrap_or_default().to_owned(),
-            input: response["input_tokens"].as_u64().unwrap_or_default(),
-            output: response["output_tokens"].as_u64().unwrap_or_default(),
-            truncated: response["truncated"] == true,
-        };
-        // Swift only receives counters. API prompts and text never enter the chat UI.
+        // Swift only receives counters. API prompts, calls and results never enter the chat UI.
         emit(json!({"type":"complete","timing":timing,"usage":{
-            "inputTokens":done.input,"cachedInputTokens":response["cached_input_tokens"],"outputTokens":done.output
+            "inputTokens":response["input_tokens"],"cachedInputTokens":response["cached_input_tokens"],"outputTokens":response["output_tokens"]
         }}));
-        job.send(Event::Complete(done));
+        let done = job
+            .input
+            .tools
+            .normalize(&mut response)
+            .and_then(|()| Completion::from_native(&response, &job.input.tools));
+        match done {
+            Ok(done) => {
+                if job.input.stream && job.input.tools.constrained() && !done.text.is_empty() {
+                    job.send(Event::Delta(done.text.clone()));
+                }
+                job.send(Event::Complete(done));
+            }
+            Err(error) => job.send(Event::Failed(error)),
+        }
         Ok(())
     }
 }

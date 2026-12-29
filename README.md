@@ -147,16 +147,18 @@ for the memory budgets and Qwen4 results.
 
 Chat runs locally. Explicit model searches on Hugging Face, imports and downloads
 require a network connection. Replies cannot automatically load image attachments.
-A link you click can open in your browser. Hancho has no account setup,
-agent, tools or orchestration.
+A link you click can open in your browser. Hancho has no account setup or
+built-in agent. The Local API can return function calls to a connected app.
+Only that app can decide whether to run them.
 
 ## Use the running model from another app
 
 Open **Settings → Local API** and turn on **Enable on this Mac**. Load a
 model, create a key for each client and copy the model ID. OpenAI Chat
-Completions clients use `http://127.0.0.1:11437/v1` by default. Ollama clients
+Completions and stateless Responses clients use `http://127.0.0.1:11437/v1` by default. Ollama clients
 use `http://127.0.0.1:11437` and must support a bearer header. Both share one
-in-process model with chat. API messages stay out of chat history.
+in-process model with chat. API messages stay out of chat history. Settings
+shows whether the loaded model supports [client-side tool calling](docs/local-api.md#call-functions-from-a-client).
 
 The listener is off by default. Closing the window leaves it running until
 you turn it off or quit Hancho. See the [connection guide and compatibility

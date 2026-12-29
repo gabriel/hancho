@@ -1,6 +1,7 @@
 use super::{
     Error, Hub, Protocol,
     input::{Generation, Show},
+    responses::Responses,
     wire::{Event, Reply},
 };
 use futures_util::stream;
@@ -53,7 +54,10 @@ pub(super) struct Server {
 
 impl Server {
     pub fn start(hub: Arc<Hub>, port: u16, signal: Signal) -> io::Result<(Self, u16)> {
-        let runtime = Builder::new_current_thread().enable_all().build()?;
+        let runtime = Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(2)
+            .build()?;
         let socket = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
         socket.set_nonblocking(true)?;
         let listener = {
@@ -216,7 +220,10 @@ async fn route(
         (&Method::GET, "/api/tags" | "/api/ps") => Ok(json(json!({
             "models":model.iter().map(|m| m.ollama(path == "/api/ps")).collect::<Vec<_>>()
         }))),
-        (&Method::POST, "/v1/chat/completions" | "/api/chat" | "/api/generate" | "/api/show") => {
+        (
+            &Method::POST,
+            "/v1/chat/completions" | "/v1/responses" | "/api/chat" | "/api/generate" | "/api/show",
+        ) => {
             let mime = headers
                 .get(CONTENT_TYPE)
                 .and_then(|s| s.to_str().ok())
@@ -265,14 +272,25 @@ async fn route(
                     .ok_or_else(Error::missing)?;
                 return Ok(json(model.show()));
             }
-            let input = Generation::parse(protocol, &bytes)?;
+            // Compiling client schemas must not stall discovery, disconnect
+            // handling or an unrelated stream on the HTTP event loop.
+            let responses_api = path == "/v1/responses";
+            let (input, responses) = tokio::task::spawn_blocking(move || {
+                if responses_api {
+                    Responses::parse(&bytes).map(|(input, responses)| (input, Some(responses)))
+                } else {
+                    Generation::parse(protocol, &bytes).map(|input| (input, None))
+                }
+            })
+            .await
+            .map_err(|_| Error::bad("Could not validate the request."))??;
             let generation = model.ok_or_else(Error::missing)?.generation;
-            generate(hub, client, generation, protocol, input).await
+            generate(hub, client, generation, protocol, input, responses).await
         }
         _ => Err(Error::new(
             StatusCode::NOT_FOUND,
             "unknown_endpoint",
-            "Use /v1/chat/completions, /api/chat or /api/generate for text generation.",
+            "Use /v1/chat/completions, /v1/responses, /api/chat or /api/generate.",
         )),
     }
 }
@@ -283,6 +301,7 @@ async fn generate(
     generation: u64,
     protocol: Protocol,
     input: Generation,
+    responses: Option<Responses>,
 ) -> Result<HttpResponse, Error> {
     let started = Instant::now();
     let created = OffsetDateTime::now_utc();
@@ -295,6 +314,7 @@ async fn generate(
         created,
         started,
         sent_role: false,
+        responses,
     };
     let mut call = hub.submit(client, generation, input)?;
     call.wait().await?;

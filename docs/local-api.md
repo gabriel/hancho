@@ -1,6 +1,6 @@
 # Local API
 
-Use the model already running in Hancho from OpenAI Chat Completions and
+Use the model already running in Hancho from OpenAI Chat Completions, Responses and
 Ollama clients on the same Mac. Both clients can stay connected to the same
 service. Hancho runs one generation at a time on the same model as chat.
 
@@ -23,7 +23,7 @@ service. Hancho runs one generation at a time on the same model as chat.
 
 | Client | Default address | Text generation |
 | --- | --- | --- |
-| OpenAI | `http://127.0.0.1:11437/v1` | `POST /v1/chat/completions` |
+| OpenAI | `http://127.0.0.1:11437/v1` | `POST /v1/chat/completions` and `POST /v1/responses` |
 | Ollama | `http://127.0.0.1:11437` | `POST /api/chat` and `POST /api/generate` |
 
 The server listens only on IPv4 loopback. Use the exact address from
@@ -76,31 +76,148 @@ or archive. Switching between clients can discard the chat’s cached prompt,
 so the next turn may spend more time processing input. The model weights
 stay resident.
 
+## Call functions from a client
+
+Check **Settings → Local API → Connection** or look for `tools` in
+`local.show(model).capabilities`. The running GGUF needs a supported tool
+template. Hancho passes function descriptions to that template and returns
+the model’s proposed calls. It never runs a function or opens a connection
+on its behalf. Your client chooses which requests to authorize, runs them
+and sends back the results. Treat generated arguments as untrusted input.
+
+The following examples use the clients and model above. The sample client
+allows one read-only lookup and answers from an in-memory table.
+
+```python
+import json
+
+weather = {
+    "name": "get_weather",
+    "description": "Look up current weather for one city.",
+    "strict": True,
+    "parameters": {
+        "type": "object",
+        "properties": {"city": {"type": "string"}},
+        "required": ["city"],
+        "additionalProperties": False,
+    },
+}
+tools = [{"type": "function", "function": weather}]
+question = [{"role": "user", "content": "Use get_weather for Paris."}]
+
+def lookup(name, arguments):
+    if name != "get_weather" or arguments != {"city": "Paris"}:
+        return "Lookup unavailable."
+    return "Sunny, 18 °C."
+```
+
+With [OpenAI Chat Completions](https://developers.openai.com/api/docs/guides/function-calling),
+keep the assistant message and match each result by ID. Arguments are JSON strings.
+
+```python
+answer = ai.chat.completions.create(model=model, messages=question, tools=tools)
+message = answer.choices[0].message
+if message.tool_calls:
+    history = question + [message]
+    for call in message.tool_calls:
+        fn = call.function
+        result = lookup(fn.name, json.loads(fn.arguments))
+        history.append({"role": "tool", "tool_call_id": call.id, "content": result})
+    message = ai.chat.completions.create(model=model, messages=history).choices[0].message
+print(message.content)
+```
+
+With [Ollama chat](https://docs.ollama.com/capabilities/tool-calling), use
+argument objects and return `tool_name`. Keep results in call order when names repeat.
+
+```python
+message = local.chat(model=model, messages=question, tools=tools).message
+if message.tool_calls:
+    history = question + [message]
+    for call in message.tool_calls:
+        fn = call.function
+        result = lookup(fn.name, fn.arguments)
+        history.append({"role": "tool", "tool_name": fn.name, "content": result})
+    message = local.chat(model=model, messages=history).message
+print(message.content)
+```
+
+With [OpenAI Responses](https://developers.openai.com/api/docs/guides/function-calling),
+put the function fields directly on the tool. Replay output items and return
+`call_id`. Hancho supports stateless requests only.
+
+```python
+reply = ai.responses.create(model=model, input=question, store=False,
+                            tools=[{"type": "function", **weather}])
+outputs = [
+    {"type": "function_call_output", "call_id": item.call_id,
+     "output": lookup(item.name, json.loads(item.arguments))}
+    for item in reply.output if item.type == "function_call"
+]
+if outputs:
+    reply = ai.responses.create(model=model, input=question + reply.output + outputs,
+                                store=False)
+print(reply.output_text)
+```
+
+For multiple rounds, include the tools again on each follow-up, supply all
+results and stop at a client-defined limit. Include failed lookups as results.
+After a disconnect, check for completed side effects before retrying.
+
+### Choices, schemas and streams
+
+- Send up to 128 function definitions. Use unique names of 1–64 ASCII letters,
+  digits, hyphens or underscores. Supply an object JSON Schema for arguments.
+  Omitting parameters describes a zero-argument function. Schema validation
+  runs offline and accepts nonrecursive local references such as `#/$defs/City`.
+  Allow up to 32 levels of nesting and 8,192 schema values across the selected
+  tools, counting referenced values each time they appear.
+- OpenAI supports `tool_choice` modes `auto`, `none`, `required`, a named
+  function or `allowed_tools`. To force a named function use
+  `{"type":"function","function":{"name":"get_weather"}}` in Chat Completions
+  or `{"type":"function","name":"get_weather"}` in Responses. Set
+  `parallel_tool_calls: false` to allow at most one call. Legacy Chat
+  Completions `functions` and `function_call` work separately from `tools`.
+- Hancho checks the entire batch against the selection and argument schemas,
+  including `strict` functions. Required calls, named choices and single-call
+  limits use constrained JSON generation with thinking off. These modes
+  buffer the response until validation finishes, including any text answer.
+  Other requests use the native template and can stream text immediately.
+- Calls are emitted once the entire batch is complete. Hancho never invents
+  a replacement call or returns a partial batch. Chat Completions sends indexed `delta.tool_calls` with
+  `finish_reason: "tool_calls"` in the following chunk. Ollama sends whole
+  calls in a `done: false` record before the final metrics. Responses emits
+  [output item and argument events](https://developers.openai.com/api/reference/resources/responses/streaming-events)
+  followed by `response.completed`. Wait for successful completion before
+  acting. Discard calls if the stream ends early or reports an error.
+
 ## Compatibility
 
 | Request | Result |
 | --- | --- |
 | `GET /v1/models`, `GET /v1/models/{id}` | The resident model only. The list is empty while unloaded. |
 | [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) | One JSON choice by default. `stream: true` sends SSE role and text deltas, a finish reason and `[DONE]`. `stream_options.include_usage: true` adds a usage chunk with empty choices. |
+| [OpenAI Responses](https://developers.openai.com/api/docs/guides/streaming-responses) | Text or explicit input items, optional instructions and function tools. JSON by default or SSE with `stream: true`. No stored responses, background work or `previous_response_id`. |
 | `GET /api/tags`, `POST /api/show`, [`GET /api/ps`](https://docs.ollama.com/api/ps) | The same ID. `show` accepts `model` and reports the architecture limit. `ps` reports the context actually loaded. |
 | [Ollama chat](https://docs.ollama.com/api/chat) and [generate](https://docs.ollama.com/api/generate) | NDJSON by default. `stream: false` returns one JSON object. Read `message.content` or `response` respectively. Final records include `done`, `done_reason`, token counts and total elapsed nanoseconds including queue time. |
 | `HEAD /`, `GET /api/version` | Authenticated probes. The version identifies Hancho. |
 
-- Supply the exact `model` ID. Chat accepts one optional leading `system`
-  message, then alternating `user` and `assistant` turns ending in `user`.
+- Supply the exact `model` ID. Chat accepts leading `system` text or OpenAI
+  `developer` instructions, then alternating `user` and `assistant` turns
+  ending in `user` or a complete set of tool results.
   Use text strings or, for OpenAI, arrays of text parts. For Ollama generate,
   provide `prompt` and optional `system` text. Templates vary by GGUF.
 - Set a positive output limit up to 32,768 tokens with `max_completion_tokens`,
-  legacy `max_tokens` or Ollama `options.num_predict`. The default is half
+  legacy `max_tokens`, Responses `max_output_tokens` or Ollama `options.num_predict`. The default is half
   the loaded context, capped at 2,048. The rendered prompt plus that allowance
   must fit. A context error reports both counts. Reduce the output allowance
   or shorten the prompt. No automatic refit or truncation of input occurs.
 - JSON bodies are limited to 1 MiB, headers to 16 KiB and dialogue to
-  1,001 turns plus the system message. Header and body reads each have
+  1,002 messages including tool calls and results. Header and body reads each have
   a 10-second deadline. Generation has a 10-minute deadline.
-- Hancho uses the model’s default chat settings. Empty tool lists are
-  accepted. Tools, images, raw templates, custom sampling, reasoning controls,
-  structured output, Responses, embeddings and model management are outside
+- Hancho uses the model’s default chat settings and accepts Ollama
+  `think: false`. Ollama `/api/generate` is text only. Hosted tools, images,
+  raw templates, custom sampling, structured text output, embeddings and model management are outside
   this release. Clients cannot load a path, download weights, keep a model
   alive or switch models.
 
@@ -111,6 +228,10 @@ stay resident.
   Refresh the list and check the endpoint.
 - **400** indicates unsupported input or an oversized context. **413** means
   the body is too large. Send JSON with `Content-Type: application/json`.
+- **422** indicates that the model returned invalid arguments, an unavailable
+  function or a reply that violated the selected tool policy. After text has
+  streamed, the error appears inside the stream. A token limit produces
+  `length` or `response.incomplete`. Increase the output budget and retry.
 - **503** includes `Retry-After`. Up to four requests can wait, with at most
   two per client. Waiting expires after 30 seconds. A queued chat turn gets
   the next slot, then the scheduler favors a different client from the last
@@ -130,8 +251,10 @@ cache isolation, pressure handling, cancellation and model changes.
 With Node 24 or newer and npm installed, run
 `mise exec -- Tests/Clients/run.sh` for an opt-in native test. It installs the
 pinned official Python and Node SDKs in a temporary directory and uses the
-same tiny GGUF fixture. Both client processes run against one loopback
+tool-capable variant of the tiny GGUF fixture. Both client processes run against one loopback
 listener. The test checks the model object's identity, load count and API
 cache usage. Pass an absolute path to a local GGUF for an additional run
 with a model that answers the test prompt with the single token `OK`.
+For tool-capable models the SDKs also check a weather lookup for Paris,
+stream assembly and a client-supplied result.
 The test uses temporary keys and opens no app windows.
