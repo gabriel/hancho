@@ -190,6 +190,10 @@ impl Session {
             (selected.to_owned(), None)
         } else {
             let pin = self.catalog.find(id)?;
+            ensure!(
+                pin.installed(directory),
+                "This model is missing or incomplete. Download it in Local Models."
+            );
             (directory.join(&pin.file), Some(pin))
         };
         validate_file(&path)?;

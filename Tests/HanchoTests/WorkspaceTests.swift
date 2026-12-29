@@ -54,6 +54,79 @@ import XCTest
         XCTAssertThrowsError(try decode([row, small]))
     }
 
+    func testSplitCatalogDownloadNeedsBothCompleteFiles() throws {
+        let root = try directory()
+        let data = Data("""
+            {"models":[], "split_models":[
+              {"id":"pair","name":"Example","file":"first.gguf","family":"Example",
+               "size":5,"memory_gb":4,"context":4096,
+               "shards":[{"file":"first.gguf","size":2},{"file":"second.gguf","size":3}]}
+            ]}
+            """.utf8)
+        let model = try XCTUnwrap(NativeRuntime.Catalog.models(from: data).first)
+        try Data(count: 2).write(to: model.url(in: root))
+        XCTAssertFalse(model.isInstalled(in: root))
+        let companion = root.appending(path: "second.gguf")
+        try Data(count: 1).write(to: companion)
+        XCTAssertFalse(model.isInstalled(in: root))
+        try Data(count: 3).write(to: companion)
+        XCTAssertTrue(model.isInstalled(in: root))
+    }
+
+    func testQwen4BuildsKeepTheLookupTableOutOfResidentMemory() throws {
+        let models = try NativeRuntime().initialCatalog.models
+        let builds = models.filter { $0.repository == "unsloth/Qwen4-35B-A3B-GGUF" }
+        let examples: [(String, Int, UInt64)] = [
+            ("UD-IQ3_XXS", 24, 28_822_122_784),
+            ("UD-IQ4_XS", 32, 32_036_540_704),
+            ("UD-Q4_K_XL", 48, 36_616_810_784),
+        ]
+        for (quant, ram, size) in examples {
+            let model = try XCTUnwrap(builds.first { $0.quantization == quant })
+            XCTAssertEqual(model.displayName, "Qwen 4 35B")
+            XCTAssertEqual(model.memoryGB, ram)
+            XCTAssertEqual(model.size, size)
+            XCTAssertEqual(model.residentWeightBytes, size - 11_520_258_048)
+            XCTAssertNil(model.localEvaluation)
+            XCTAssertNil(model.hardwareVerifications)
+            XCTAssertEqual(model.comparison.score.artificialAnalysis?.model, "Qwen4 35B A3B (Xhigh)")
+            XCTAssertEqual(model.comparison.score.points, 24)
+        }
+    }
+
+    func testEstimatedSpeedUsesChipAndActiveResidentWeights() throws {
+        let models = try NativeRuntime().initialCatalog.models
+        let baseline = try XCTUnwrap(models.first { $0.id == "qwen4-35b-a3b-iq3_xxs" })
+        let small = try XCTUnwrap(models.first { $0.id == "qwen4-35b-a3b-ud-iq3_xxs" })
+        let large = try XCTUnwrap(models.first { $0.id == "qwen4-35b-a3b-ud-q4_k_xl" })
+        let pro = LocalModelHardware(memoryGB: 32, appleSilicon: true, chip: "Apple M2 Pro")
+        let newer = LocalModelHardware(memoryGB: 48, appleSilicon: true, chip: "Apple M4 Pro")
+        let reference = try XCTUnwrap(GenerationSpeed(baseline, on: pro))
+        XCTAssertTrue(reference.tokensPerSecond.contains(26))
+        XCTAssertTrue(reference.summary.contains("tokens/s on Apple M2 Pro"))
+        let speed = try XCTUnwrap(GenerationSpeed(small, on: newer))
+        let slower = try XCTUnwrap(GenerationSpeed(small, on: pro))
+        let heavier = try XCTUnwrap(GenerationSpeed(large, on: newer))
+        XCTAssertGreaterThan(speed.tokensPerSecond.lowerBound, slower.tokensPerSecond.lowerBound)
+        XCTAssertGreaterThan(speed.tokensPerSecond.lowerBound, heavier.tokensPerSecond.lowerBound)
+        // The download exceeds 24 GiB. Only the resident weights need to fit.
+        let compact = LocalModelHardware(memoryGB: 24, appleSilicon: true, chip: "Apple M4 Pro")
+        XCTAssertEqual(GenerationSpeed(small, on: compact)?.tokensPerSecond, speed.tokensPerSecond)
+        XCTAssertNil(GenerationSpeed(large, on: compact))
+        let dense = try XCTUnwrap(models.first { $0.id == "qwen3-8b-q4_k_m" })
+        XCTAssertTrue(try XCTUnwrap(GenerationSpeed(dense, on: newer)).tokensPerSecond.contains(35))
+    }
+
+    func testEstimatedSpeedNeedsKnownHardwareAndCatalogSpecs() throws {
+        let model = try XCTUnwrap(NativeRuntime().initialCatalog.models.first { $0.id == "qwen3-8b-q4_k_m" })
+        XCTAssertNil(GenerationSpeed(model, on: .init(memoryGB: 32, appleSilicon: true, chip: "Apple M10")))
+        XCTAssertNil(GenerationSpeed(model, on: .init(memoryGB: 32, appleSilicon: true, metalAvailable: false, chip: "Apple M2")))
+        XCTAssertNil(GenerationSpeed(model, on: .init(memoryGB: 32, appleSilicon: false, chip: "Apple M2")))
+        let file = LocalFile(path: "/" + model.file, name: model.name, size: model.size,
+                             context: model.contextTokens, repository: nil)
+        XCTAssertNil(GenerationSpeed(LocalModel(file: file), on: .init(memoryGB: 32, appleSilicon: true, chip: "Apple M2")))
+    }
+
     func testComposerPrefersCatalogDisplayNameAndSupportsOlderFeeds() throws {
         let data = Data("""
             {"models":[
@@ -135,8 +208,8 @@ import XCTest
         XCTAssertNil(source.fileSHA256)
         XCTAssertEqual(source.measurements.map(\.tokensPerSecond), [47.9, 55.8])
         XCTAssertTrue(source.measurements.allSatisfy { $0.file != model.file && $0.file != other.file })
-        XCTAssertEqual(comparison.score.points, 97.3)
-        XCTAssertEqual(other.comparison.score.points, 67.3)
+        XCTAssertEqual(comparison.score.points, 24)
+        XCTAssertEqual(other.comparison.score.points, 24)
         XCTAssertLessThan(model.residentWeightBytes, model.size)
         XCTAssertNotNil(model.kvCacheEstimate)
 
@@ -150,6 +223,7 @@ import XCTest
         XCTAssertEqual(imported.comparison.parametersB, comparison.parametersB)
         XCTAssertEqual(imported.comparison.activeParametersB, comparison.activeParametersB)
         XCTAssertEqual(imported.comparison.quantization, comparison.quantization)
+        XCTAssertNil(imported.comparison.score.artificialAnalysis)
         XCTAssertNil(imported.comparison.score.reference)
         XCTAssertNil(imported.comparison.score.benchmark)
         XCTAssertNil(imported.modelSHA256)
@@ -203,8 +277,9 @@ import XCTest
         let workspace = try Workspace(database: root.appending(path: "chat.sqlite"), modelStorage: storage(),
                                       runtime: NativeRuntime())
         XCTAssertEqual(workspace.modelsDirectory, root)
-        let first = try XCTUnwrap(workspace.models.first)
-        let second = try XCTUnwrap(workspace.models.last)
+        // Each folder gets one placeholder for a single-file download.
+        let first = try XCTUnwrap(workspace.models.first { $0.id == "qwen4-35b-a3b-iq1_m" })
+        let second = try XCTUnwrap(workspace.models.first { $0.id == "qwen4-35b-a3b-iq3_xxs" })
         let original = first.url(in: root)
         try Data().write(to: original)
         try Data().write(to: second.url(in: custom))

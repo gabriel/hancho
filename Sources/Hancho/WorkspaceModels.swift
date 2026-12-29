@@ -114,8 +114,7 @@ extension Workspace {
 
     func refreshModels() {
         installed = Set(models.compactMap { model in
-            let url = model.url(in: modelsDirectory)
-            return FileManager.default.isReadableFile(atPath: url.path) ? model.id : nil
+            model.isInstalled(in: modelsDirectory) ? model.id : nil
         })
     }
 

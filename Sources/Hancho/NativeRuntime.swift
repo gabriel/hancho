@@ -11,7 +11,7 @@ final class NativeRuntime: @unchecked Sendable {
         let release: NativeCatalogRelease?
         var version: Int { release?.version ?? Int(hancho_bundled_catalog_version()) }
 
-        private struct Feed: Decodable { let models: [LocalModel] }
+        private typealias Feed = NativeChatInventory<LocalModel>
 
         static func models(from data: Data) throws -> [LocalModel] {
             let models = try JSONDecoder().decode(Feed.self, from: data).models

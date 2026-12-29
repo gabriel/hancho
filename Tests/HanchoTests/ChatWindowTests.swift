@@ -568,6 +568,7 @@ import XCTest
             return list.delegate?.outlineView?(list, typeSelectStringFor: list.outlineTableColumn, item: item) == model.name
         })
         list.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        list.scrollRowToVisible(row + 1)
         try await capture(window, name: "compact-qwen4")
         let previous = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
         let cell = list.frameOfCell(atColumn: 0, row: row + 1)
@@ -721,7 +722,9 @@ import XCTest
     }
 
     func testCatalogSortMenuKeepsItsItemsDuringDownloadUpdates() async throws {
-        let (workspace, window, defaults) = try modelsWindow()
+        // The CI VM has a virtual GPU. Exercise both estimates and unavailable rows.
+        let mac = LocalModelHardware(memoryGB: 32, appleSilicon: true, chip: "Apple M2 Pro")
+        let (workspace, window, defaults) = try modelsWindow { GenerationSpeed($0, on: mac) }
         defer { close(window) }
         try await capture(window, name: "sort-default")
         let content = try XCTUnwrap(window.contentView)
@@ -730,7 +733,7 @@ import XCTest
         }
         let menu = try XCTUnwrap(sortButton().menu)
         XCTAssertEqual(try sortButton().title, "Score")
-        for column in ["Popularity", "Family", "Version", "Size", "Active", "Quant", "Variant"] {
+        for column in ["Est. tokens/s", "Popularity", "Family", "Version", "Size", "Active", "Quant", "Variant"] {
             XCTAssertNotNil(menu.item(withTitle: column))
         }
         func choose(_ title: String) throws {
@@ -789,6 +792,28 @@ import XCTest
             XCTAssertEqual(sorted.prefix(expected.count).compactMap(\.version), expected)
             XCTAssertTrue(sorted.dropFirst(expected.count).allSatisfy { $0.version == nil })
         }
+
+        let speeds = Dictionary(uniqueKeysWithValues: current.compactMap { model -> (String, Int)? in
+            guard let range = GenerationSpeed(model, on: mac)?.tokensPerSecond else { return nil }
+            return (model.name, range.lowerBound + range.upperBound)
+        })
+        XCTAssertGreaterThan(Set(speeds.values).count, 1)
+        XCTAssertLessThan(speeds.count, current.count)
+        func checkSpeedOrder(_ expected: [Int]) throws {
+            XCTAssertEqual(try sortButton().title, "Est. tokens/s")
+            let values = try (0..<list.numberOfRows).map { speeds[try modelName(at: $0, in: list)] }
+            XCTAssertEqual(values.prefix(expected.count).compactMap { $0 }, expected)
+            XCTAssertTrue(values.dropFirst(expected.count).allSatisfy { $0 == nil })
+        }
+        try choose("Est. tokens/s")
+        try await capture(window, name: "sort-speed")
+        try checkSpeedOrder(speeds.values.sorted(by: >))
+        window.setContentSize(NSSize(width: 860, height: 400))
+        try choose("Est. tokens/s")
+        try await capture(window, name: "sort-speed-reversed-narrow")
+        try checkSpeedOrder(speeds.values.sorted())
+        XCTAssertLessThanOrEqual(content.fittingSize.width, 860)
+        window.setContentSize(NSSize(width: 1180, height: 620))
 
         let counts = try Dictionary(uniqueKeysWithValues: current.map {
             ($0.name, try XCTUnwrap($0.modelSpecs?.huggingFaceDownloads?.allTime))
@@ -939,7 +964,9 @@ import XCTest
         await workspace.shutdown()
     }
 
-    private func modelsWindow() throws -> (Workspace, NSPanel, UserDefaults) {
+    private func modelsWindow(
+        estimateSpeed: @escaping (LocalModel) -> GenerationSpeed? = { GenerationSpeed($0) }
+    ) throws -> (Workspace, NSPanel, UserDefaults) {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let workspace = try Workspace(database: root.appending(path: "models.sqlite"),
@@ -950,7 +977,8 @@ import XCTest
         addTeardownBlock {
             UserDefaults(suiteName: root.lastPathComponent)?.removePersistentDomain(forName: root.lastPathComponent)
         }
-        let host = NSHostingController(rootView: LocalModelsView(workspace: workspace).defaultAppStorage(defaults))
+        let view = LocalModelsView(workspace: workspace, estimateSpeed: estimateSpeed)
+        let host = NSHostingController(rootView: view.defaultAppStorage(defaults))
         host.sizingOptions = []
         let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 620),
                              styleMask: [.titled, .resizable, .closable, .miniaturizable, .nonactivatingPanel],

@@ -3,6 +3,23 @@ import FritzChatUI
 import SwiftUI
 import UniformTypeIdentifiers
 
+private extension LocalModel {
+    func pickerDetails(speed: GenerationSpeed?) -> String {
+        guard let speed else { return guidance.details }
+        return ["Estimated speed · \(speed.summary)", guidance.details].filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    @MainActor @ViewBuilder var speedRow: some View {
+        if let speed = GenerationSpeed(self) {
+            GridRow {
+                Text("Estimated speed").foregroundStyle(.secondary)
+                Text(speed.summary).monospacedDigit()
+                    .help("Approximate output rate after loading, based on this Mac’s chip and the model’s active weights. Long prompts, reasoning and other apps can change the rate.")
+            }
+        }
+    }
+}
+
 struct LocalModelPicker: View {
     let workspace: Workspace
     let selection: String?
@@ -16,7 +33,8 @@ struct LocalModelPicker: View {
             return ModelPickerItem(
                 id: model.id, value: model, displayName: model.name, modelID: model.id,
                 provider: PickerProvider(id: "fritz", displayName: "Local", groupID: "fritz"),
-                badge: installed ? .installed : .setup, isInstalled: installed, details: model.guidance.details
+                badge: installed ? .installed : .setup, isInstalled: installed,
+                details: model.pickerDetails(speed: GenerationSpeed(model))
             )
         }
         let recent = workspace.recentIDs.compactMap { id in choices.first { $0.id == id } }
@@ -65,6 +83,8 @@ struct ModelSetup: View {
             }
         ) {
             ModelDirectoryLabel(workspace.modelsDirectory)
+        } status: {
+            model.speedRow
         }
     }
 
@@ -84,6 +104,7 @@ struct ModelSetup: View {
 
 struct LocalModelsView: View {
     @Bindable var workspace: Workspace
+    var estimateSpeed: (LocalModel) -> GenerationSpeed? = { GenerationSpeed($0) }
     @State private var selection: (id: String, target: Workspace.ModelTarget?)?
     @State private var importing = false
     @Environment(\.scenePhase) private var phase
@@ -93,13 +114,14 @@ struct LocalModelsView: View {
             let state = workspace.installState(model)
             let status = workspace.status.flatMap { $0.id == model.id ? $0 : nil }
             let fits = workspace.contextFits[model.id]
+            let speed = estimateSpeed(model)
             return LocalModelRow(
-                id: model.id, name: model.name, help: [model.id, model.guidance.details].joined(separator: "\n"),
+                id: model.id, name: model.name, help: [model.id, model.pickerDetails(speed: speed)].joined(separator: "\n"),
                 searchTerms: model.searchTerms, descriptor: model,
                 status: status?.title,
                 isRunning: status?.phase == .running || status?.phase == .loaded, installed: state == .installed,
                 cache: .init(active: status?.memory, standardFit: fits?.standard, quantizedFit: fits?.quantized),
-                download: model.isFile && state.isBusy ? nil : state
+                download: model.isFile && state.isBusy ? nil : state, estimatedTokensPerSecond: speed?.tokensPerSecond
             )
         }
     }
@@ -110,7 +132,7 @@ struct LocalModelsView: View {
                 // Keep the original chat while the model downloads.
                 guard selection?.id != id else { return }
                 selection = id.map { ($0, workspace.modelTarget) }
-            }), openFile: workspace.chooseFile,
+            }), showsEstimatedSpeed: true, openFile: workspace.chooseFile,
             importStatus: workspace.importState.downloadStatus, importModel: { importing = true },
             isRefreshingCatalog: workspace.checkingCatalog,
             refreshCatalog: { await workspace.refreshCatalog(manual: true) },
@@ -166,6 +188,8 @@ struct ModelStatusView: View {
             name: model.name, source: metadata?.downloadSource, status: active?.title ?? "Stopped",
             installedURL: metadata?.url(in: workspace.modelsDirectory), chatModel: active, isActive: active != nil,
             canToggle: workspace.canToggle(model.id), toggle: { workspace.toggle(model.id) }
-        )
+        ) {
+            if let metadata { metadata.speedRow }
+        }
     }
 }
