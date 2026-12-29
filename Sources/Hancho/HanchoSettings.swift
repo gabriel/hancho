@@ -28,10 +28,11 @@ enum UpdatePreferences {
 }
 
 struct HanchoSettings: View {
-    private enum Pane { case models, localAPI, archivedChats, updates }
+    private enum Pane { case models, localAPI, archivedChats, menuBar, updates }
     @State private var selection: Pane? = .models
     @ObservedObject var updater: AppUpdater
     let workspace: Workspace?
+    var menu: MemoryMenuController?
     @AppStorage(UpdatePreferences.key) private var channel = AppUpdateChannel.release.rawValue
 
     private var version: String {
@@ -48,10 +49,15 @@ struct HanchoSettings: View {
                 SettingsSidebarRow("Local API", systemImage: "network", color: .indigo, value: Pane.localAPI)
                 SettingsSidebarRow("Archived Chats", systemImage: "archivebox.fill", color: .orange, value: Pane.archivedChats)
             }
+            if menu != nil {
+                SettingsSidebarRow("Menu Bar", systemImage: "menubar.rectangle", color: .teal, value: Pane.menuBar)
+            }
             SettingsSidebarRow("Updates", systemImage: "arrow.down.circle.fill", color: .green, value: Pane.updates)
         } detail: {
             Group {
-                if let workspace, selection != .updates {
+                if let menu, selection == .menuBar {
+                    menuBar(menu)
+                } else if let workspace, selection != .updates {
                     if selection == .localAPI {
                         LocalAPISettings(workspace: workspace)
                     } else if selection == .archivedChats {
@@ -85,6 +91,26 @@ struct HanchoSettings: View {
                 } else {
                     Text("Hancho uses this folder for catalog models and Hugging Face imports. Existing files stay in place.")
                 }
+            }
+        }
+    }
+
+    private func menuBar(_ menu: MemoryMenuController) -> some View {
+        @Bindable var preferences = menu.preferences
+        return SettingsForm {
+            Section {
+                SettingsRow("Show memory in the menu bar") {
+                    Toggle("Show memory in the menu bar", isOn: $preferences.options.enabled)
+                        .labelsHidden().toggleStyle(.switch)
+                }
+                SettingsRow("Memory panel") {
+                    Button("Customize…") { menu.openPreferences() }
+                        .disabled(!preferences.options.enabled)
+                }
+            } header: {
+                Text("Menu Bar")
+            } footer: {
+                Text("Choose the readings you see, set a keyboard shortcut and manage memory alerts.")
             }
         }
     }

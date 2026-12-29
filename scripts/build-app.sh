@@ -177,7 +177,15 @@ fi
 
 profile libraries
 "${report[@]}" > "$stage/Hancho.app/Contents/Resources/Libraries.txt"
+# The optional terminal command reads Mach and Metal directly. It works
+# without running Hancho, installing Xcode or starting a background service.
+helper="$stage/Hancho.app/Contents/Helpers/hancho-memory"
+mkdir -p "$(dirname "$helper")"
+# Standalone swiftc defaults to the build Mac's OS version.
+minimum=$(plutil -extract LSMinimumSystemVersion raw "$info")
+xcrun swiftc -swift-version 6 -O -target "$(uname -m)-apple-macosx$minimum" scripts/memory.swift -o "$helper"
 profile sign
+codesign --force --identifier "$bundle_id.memory" "${options[@]}" "$helper"
 "$tool" sign-sparkle "$stage/Hancho.app" "${options[@]}"
 codesign --force "${options[@]}" "$stage/Hancho.app"
 profile verify

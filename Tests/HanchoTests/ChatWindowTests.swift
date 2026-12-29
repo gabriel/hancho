@@ -207,7 +207,12 @@ import XCTest
 
         workspace.editDraft("Help me plan a weekend in the mountains", chat: workspace.history.chat.id)
         workspace.newChat()
-        let settings = NSHostingController(rootView: HanchoSettings(updater: AppUpdater(), workspace: workspace))
+        let updater = AppUpdater()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: root.lastPathComponent))
+        defer { defaults.removePersistentDomain(forName: root.lastPathComponent) }
+        let menu = MemoryMenuController(workspace: workspace, updater: updater,
+                                        preferences: MemoryPreferences(defaults: defaults))
+        let settings = NSHostingController(rootView: HanchoSettings(updater: updater, workspace: workspace, menu: menu))
         let panel = NSWindow(contentViewController: settings)
         panel.isReleasedWhenClosed = false
         panel.setContentSize(NSSize(width: 720, height: 500))
@@ -216,7 +221,7 @@ import XCTest
         try await capture(panel, name: "settings-models")
         let split = try XCTUnwrap(find(NSSplitView.self, in: settings.view))
         let sidebar = try XCTUnwrap(find(NSTableView.self, in: try XCTUnwrap(split.arrangedSubviews.first)))
-        XCTAssertEqual(sidebar.numberOfRows, 4)
+        XCTAssertEqual(sidebar.numberOfRows, 5)
         sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
         try await capture(panel, name: "settings-api-off")
         XCTAssertEqual(sidebar.selectedRow, 1)
@@ -233,8 +238,12 @@ import XCTest
         workspace.deleteArchivedChat(try XCTUnwrap(workspace.history.archived.first?.id))
         try await capture(panel, name: "settings-archive-empty")
         sidebar.selectRowIndexes(IndexSet(integer: 3), byExtendingSelection: false)
-        try await capture(panel, name: "settings-updates")
+        try await capture(panel, name: "settings-menu-bar")
         XCTAssertEqual(sidebar.selectedRow, 3)
+        try assertMinimumSettingsLayout(settings.view)
+        sidebar.selectRowIndexes(IndexSet(integer: 4), byExtendingSelection: false)
+        try await capture(panel, name: "settings-updates")
+        XCTAssertEqual(sidebar.selectedRow, 4)
         await workspace.shutdown()
     }
 
@@ -959,7 +968,7 @@ import XCTest
         return (workspace, window, defaults)
     }
 
-    private func removeFixture(_ root: URL, afterClosing workspace: Workspace) {
+    func removeFixture(_ root: URL, afterClosing workspace: Workspace) {
         addTeardownBlock { @MainActor [weak workspace] in
             // SwiftUI can retain a closing row for the end of its animation.
             // Wait for the workspace to release SQLite before removing the file.
@@ -996,7 +1005,7 @@ import XCTest
         })
     }
 
-    private func click(_ point: NSPoint, in window: NSWindow) throws {
+    func click(_ point: NSPoint, in window: NSWindow) throws {
         func event(_ type: NSEvent.EventType) throws -> NSEvent {
             try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -1017,7 +1026,7 @@ import XCTest
 
     /// View-only bitmaps omit native glass and selection layers. Capture only
     /// this synthetic window in our process, excluding the desktop and other windows.
-    private func capture(_ window: NSWindow, name: String, afterDisclosure: Bool = false) async throws {
+    func capture(_ window: NSWindow, name: String, afterDisclosure: Bool = false) async throws {
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(160))
         window.layoutIfNeeded()
