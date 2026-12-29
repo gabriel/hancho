@@ -282,6 +282,28 @@ for an 11,027-token input. The next send reprocessed the saved messages.
 After the longer chat grew back to 32,768, it reused 11,109 of 11,221
 input tokens. A separate run with the first message edited reused zero.
 
+### Checking cache transfer on real models
+
+On a 24 GiB M4 Pro, a CPU diagnostic memory-mapped Muse Glimmer with
+weight repacking off, a Q8 cache and a 128-token microbatch. At 32,768
+tokens it predicted “Paris” for “The capital of France is”. The diagnostic
+asked the native runtime to shrink to 4,096, then replayed the first five
+tokens. When pressure returned to normal, the runtime copied 142,864 bytes
+of state and restored 32,768 tokens. It reused all five prefix tokens and
+predicted the identical next token (13796). The weights stayed loaded.
+This checks Muse’s cache on CPU. The app’s Metal load was 4,147 MiB short
+in a separate attempt on the same Mac.
+
+For the Metal path, a headless Hancho chat with Qwen 3.5 0.8B Q4_K_M
+answered “42” for 17 + 25. After two simulated low readings it shrank
+from 32,768 to 4,096, released 739.77 MiB of buffers and answered “84”
+when asked to double the answer. The live timer restored 32,768 within
+43 seconds of starting the test. The model reused 44 of 75 input tokens
+and answered “85” when asked to add one. The return to 32,768 added
+343 MiB because both resizes used a 128-token microbatch, down from 512
+at load. A second timed run reproduced all three answers and the resize.
+With sustained warning pressure a separate run stayed at 4,096.
+
 ### Checking generation at 32K
 
 On the 24 GiB M4 Pro during this test, Hancho's Metal path reported a
