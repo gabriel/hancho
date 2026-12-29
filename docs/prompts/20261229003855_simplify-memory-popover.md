@@ -13,3 +13,7 @@ The attached screenshot shows the idle toolbar popover with memory pressure, RAM
 ## Delegated GUI test fix
 
 > Please use the existing click helper as proposed, keeping the same offset from the top for collapse. Keep the Models toolbar assertion and height, collapse, and scroll checks. Use darkAqua for the idle test window to match the request screenshot. Update only Tests/HanchoTests/ChatWindowTests.swift and include my pending prompt log change with your commit. Push and monitor all checks on the updated head. Coordinate before further edits.
+
+## Delegated sizing verification
+
+> Monitor gabriel/hancho #55 again after the popover sizing fix. Follow all checks on the new head with GitHub CLI. Work in /Users/local/projects/hancho. Coordinate before edits, fix related failures, commit and push fixes, and recheck. Do not merge, deploy, launch apps, or run GUI tests locally. Clean up processes you start and report the SHA, results and links. This prompt is logged.
