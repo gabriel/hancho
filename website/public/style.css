@@ -92,18 +92,21 @@ h1 em { font-size: 1.1em; font-weight: 505; }
 .tour .wrap { display: grid; align-items: center; grid-template-columns: 34% 60%; gap: 6%; padding-block: var(--space); }
 .tour h2 { font-size: clamp(2.25rem, 4vw, 3.6rem); }
 .tour em { color: #ffac80; }
-fieldset { border: 0; padding: 0; margin-top: 2.3rem; min-width: 0; }
-.tour label { position: relative; display: block; border-left: 2px solid #406169; padding: 1.2rem 0 1.2rem 1.55rem; }
+fieldset { border: 0; padding: 0; margin-top: 1.5rem; min-width: 0; }
+.tour label { position: relative; display: block; border-left: 2px solid #406169; padding: .85rem 0 .85rem 1.55rem; }
 .tour label:has(:checked) { border-color: #ff8553; }
 .tour a:focus-visible, .tour label:has(:focus-visible) { outline: 2px solid #ffd2ae; outline-offset: 4px; }
 .tour strong { display: block; margin-bottom: .32rem; font-size: clamp(1.25rem, 1.7vw, 1.58rem); letter-spacing: -.04em; color: #fffaea; }
 .tour label:has(:checked) strong, .tour label:hover strong { color: #ffac80; }
 .tour span { color: #d1dfdd; font-size: clamp(1rem, 1.17vw, 1.1rem); text-wrap: pretty; }
-.windows { display: grid; place-items: center; aspect-ratio: 1800 / 1344; }
-.windows a { grid-area: 1/1; width: 100%; cursor: zoom-in; border-radius: 1.25rem; }
+.windows { display: grid; place-items: center; }
+.windows a { visibility: hidden; grid-area: 1/1; width: 100%; cursor: zoom-in; border-radius: 1.25rem; }
 .windows img { display: block; width: 100%; height: auto; filter: drop-shadow(0 18px 24px #001d2380); }
-.tour:has([value="chat"]:checked) .windows a:first-child,
-.tour:has([value="models"]:checked) .windows a:last-child { visibility: hidden; }
+#menu-bar-preview { max-width: min(25rem, 85%); }
+.tour:has([value="models"]:checked) #models-preview,
+.tour:has([value="families"]:checked) #families-preview,
+.tour:has([value="chat"]:checked) #chat-preview,
+.tour:has([value="menu-bar"]:checked) #menu-bar-preview { visibility: visible; }
 
 /* Local inference */
 .benefits { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.5rem 5%; padding-block: var(--space); }
@@ -135,7 +138,7 @@ footer nav { font-size: .94rem; }
   .intro p { max-width: 45vw; }
   .actions { margin-top: 1.5rem; }
   .tour .wrap { grid-template-columns: 39% 57%; gap: 4%; }
-  .tour label { padding: 1rem 0 1rem 1rem; }
+  .tour label { padding: .7rem 0 .7rem 1rem; }
   fieldset { margin-top: 1.25rem; }
   .start .wrap { grid-template-columns: 42% 52%; gap: 6%; }
 }
@@ -150,7 +153,10 @@ footer nav { font-size: .94rem; }
   .intro p { max-width: min(26em, 85%); }
   h1 { font-size: clamp(2.6rem, 9.45vw, 4rem); }
   .tour .wrap, .start .wrap { display: block; }
-  .tour label { padding: .8rem 0 .8rem 1.2rem; }
+  .tour fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem 1rem; }
+  .tour label { padding: .35rem 0 .35rem .8rem; }
+  .tour strong { font-size: 1.1rem; }
+  .tour span { display: block; font-size: .93rem; line-height: 1.4; }
   .tour .windows { margin-top: 1.75rem; }
   .tour h2 { font-size: 2.65rem; }
   .start .setup { margin-top: 3.5rem; }

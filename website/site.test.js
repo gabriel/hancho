@@ -19,6 +19,24 @@ test("links point to published files, downloads or the shared catalog", () => {
   }
 });
 
+test("each app tour choice has a distinct full-size screenshot", () => {
+  const { document } = parseHTML(read("index.html"));
+  const tour = document.querySelector("#app");
+  const choices = [...tour.querySelectorAll('input[type="radio"][name="window"]')];
+  assert.deepEqual(choices.map(input => input.value), ["models", "families", "chat", "menu-bar"]);
+  assert.equal(tour.querySelectorAll("input[checked]").length, 1);
+  assert.equal(tour.querySelectorAll("img").length, choices.length);
+  const images = new Set();
+  for (const input of choices) {
+    const link = document.getElementById(input.getAttribute("aria-controls"));
+    const image = link.querySelector("img");
+    assert.ok(image.alt.trim());
+    assert.equal(link.href, image.src);
+    images.add(image.src);
+  }
+  assert.equal(images.size, choices.length);
+});
+
 test("both buttons show the size of the actual beta and tolerate a missing download", async t => {
   const { document } = parseHTML(read("index.html"));
   assert.ok(document.querySelector('a[href="/catalog"]'));
