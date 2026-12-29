@@ -68,3 +68,13 @@ Could we replace use of xcodebuild with faster package compliation caches etc.
 ## Delegated monitoring after the build optimizations
 
 > Monitor the new PR #37 head on gabriel/hancho branch codex/hancho-swift-packages in /Users/local/projects/hancho-swift-packages after the signed-build optimizations. Verify head SHA, homepage, macOS, hosted launch and XCTest results, and screenshot artifact through completion. Diagnose and fix regressions from the change, commit and push any necessary fixes and monitor the new head again. Keep unrelated changes intact. Do not merge or publish. Do not launch apps or GUI tests locally. This prompt is logged in docs/prompts/20261228134238_opt-in-swift-packages.md.
+
+## Merge request
+
+> merge all prs
+
+> Include all open Hancho PRs and their dependencies
+
+### Delegated checks for each revision
+
+> Monitor gabriel/hancho #37 in /Users/local/projects/merge-hancho-37 through all updated PR checks. Verify the tested head and report the run link and results. Coordinate before editing. Fix related failures, commit, push to the PR branch and recheck. No merges, deployments, local app launches or GUI tests.
