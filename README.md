@@ -1,9 +1,10 @@
 # Hancho
 
-[Hancho](https://hancho.app) is a native macOS chat app for GGUF models. It shares its chat composer,
-transcript and Local Models interface with [Fritz](https://github.com/gabriel/fritz).
-Projects keep their own threads, drafts and model choices. One model runs
-inside the app using llama.cpp and Metal.
+[Hancho](https://hancho.app) is a native macOS catalog and runner for GGUF
+models. Compare models, download one that fits your Mac and try it in a
+single chat. One model runs inside the app using llama.cpp and Metal. Hancho
+shares its composer, transcript and Local Models interface with
+[Fritz](https://github.com/gabriel/fritz).
 
 ## Install
 
@@ -32,10 +33,10 @@ always requires your action.
 
 ## Start a chat
 
-1. Enter a project name and choose **Continue**.
-2. Choose a default model and select **Set Up Model…** to download it.
-   You can also choose **Create Without Model** and set one up later.
-3. Select **Use Model**, create the project and send a message.
+1. Choose **Browse Local Models…** or open **Models → Local Models…**.
+2. Select a model, choose **Download**, then **Use Model**. If you have a
+   GGUF already, open it with **Models → Open GGUF…** (⌘O).
+3. Type a message in the main window and press Return.
 
 In the model picker, type a search and press Return to select the first match.
 
@@ -43,7 +44,7 @@ Open **Models → Local Models…** to compare downloads. The highest
 [**Score**](docs/local-model-discovery.md#how-the-score-works) comes first.
 Expand a model for the source. Qwen4 35B A3B builds share the
 [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/models/qwen4-35b-a3b)
-at Xhigh. Other models use local benchmarks or estimates on a different scale.
+at Xhigh. Models without an index use local benchmarks or estimates on a different scale.
 
 Click [**Est. tokens/s**](docs/local-model-discovery.md#estimated-speed)
 to compare models by estimated output speed on this Mac. The fastest appear
@@ -77,14 +78,19 @@ In **Hancho → Settings → Models**, choose the folder for downloads and
 Hugging Face imports. Hancho looks for catalog models in that folder immediately.
 Existing files stay where they are. Choose **Reset** to return to `~/Models`.
 
-Expand a project folder in the sidebar to open a chat, or search by title
-across projects. Use **New Chat** (⌘N) in the current project or the compose
-button beside a folder to start one there. A spinner marks the chat that’s
-generating a reply.
+**New Chat** (⌘N) archives the conversation and its draft. The fresh chat
+keeps your model and reasoning level. Empty, untitled chats are skipped.
+While a response is running, let it finish or stop it with Command–Period before
+starting or restoring a chat. The **Chat** menu lets you rename or
+permanently delete the current chat.
 
-Right-click a folder for **Project Settings** or a chat to rename, archive or
-delete it. Deleting the last active chat leaves the project empty. Choose
-**New Chat** to start again or expand **Archived** to restore a chat.
+In **Hancho → Settings → Archived Chats**, search by title, restore a chat
+or delete it permanently. Restoring a chat archives the current one and
+brings back the saved messages, draft and model choice. Hancho permanently
+removes archived chats after **30 days** by default. Enter a different
+number of days and choose **Apply** to change this. The clock starts when
+the chat enters the archive. Cleanup runs on launch, when Hancho becomes
+active, when you open the archive and hourly while running.
 
 Use **Archived Models** in the Local Models toolbar or on the [catalog page](https://hancho.app/catalog)
 to find older versions. Installed models stay in the main list and chat picker
@@ -151,6 +157,25 @@ require a network connection. Replies cannot automatically load image attachment
 A link you click can open in your browser. Hancho has no model server, account
 setup, agent, tools or orchestration.
 
+## How Hancho runs a model
+
+The Swift app calls [Hancho’s Rust runtime](native/src/lib.rs) through a C
+interface. The runtime keeps one model loaded between messages and runs
+inference in the app process. [Cargo.toml](Cargo.toml) pins the version of
+[fritz-gguf](https://github.com/gabriel/fritz/tree/main/native) that Hancho uses.
+
+- **Inference.** Hancho links [llama.cpp b13559](https://github.com/ggml-org/llama.cpp/releases/tag/b13559)
+  (December 20, 2026) with CPU support and embedded Metal shaders for the GPU.
+- **Memory.** The runtime tries standard precision first. It can reduce the
+  physical batch from 512 to 128 tokens or use an 8-bit key/value (KV) cache
+  with Flash Attention to fit a longer conversation.
+- **Follow-ups.** When the next prompt starts with the same tokens, Hancho
+  reuses the cached work for both your messages and the model’s replies.
+  In [nine short follow-ups](docs/local-inference.md#follow-up-performance)
+  with Qwen4 35B-A3B IQ3_XXS on a 32 GiB M2 Pro, reply reuse cut median time
+  to first visible text from **448 ms to 327 ms** with standard precision
+  and thinking off.
+
 ## Build from source
 
 Use a Mac with macOS 15 or later, Metal, full Xcode with Swift 6.3 or later,
@@ -209,9 +234,22 @@ Debug builds use a database per checkout. Set `HANCHO_MODELS_DIR` and
 `HANCHO_DATA_DIR` before `mise dev-open` to use isolated directories. The model folder
 override takes precedence over Settings for that session.
 
-On first launch, Hancho takes a consistent snapshot of the previous app’s database.
-The original remains untouched. A debug build only imports a single unambiguous
-debug profile into the first checkout. A custom data directory skips the import.
+This version starts with a fresh `-chat.sqlite` database. Older databases
+stay on disk. Downloaded model files stay in their existing folder.
+Reopen any separately imported GGUF you want to use.
+
+### Try Swift Depot
+
+Run `mise build-depot` to build Hancho with [Swift Depot](tools/swift-depot/README.md).
+It restores locked dependencies into private worktree directories. After the
+first Xcode build, Debug builds reuse compiled Swift packages and the Rust
+runtime, compile Swift edits directly and sign the app on every build.
+The advisory GitHub update column can be five minutes old. Use
+`HANCHO_DEPOT_REFRESH=1 mise build-depot` to force a fresh lookup.
+
+Try `HANCHO_SWIFT_PM=depot mise setup` for restoration alone or
+`mise benchmark-depot -- --signed` for full builds and incremental edits.
+Ordinary `mise build`, betas and distribution builds stay on the Xcode path.
 
 ## Development
 
@@ -226,14 +264,14 @@ A sibling checkout is unnecessary.
 
 | Library | Responsibility |
 | --- | --- |
-| `FritzChatUI` | Project setup, project and chat sidebar, transcript, composer, model picker, Local Models window and dialogs |
+| `FritzChatUI` | Transcript, composer, model picker, Local Models window and dialogs |
 | `ModelCatalogTypes`, `ModelCatalogUpdates` and `model-catalog` | Model specifications, benchmark references, chat checks, hardware measurements, cache estimates, signed updates and the in-process chat selection |
 | `FritzChatCore` | Chat history, model metadata, hardware and reasoning options |
 | `FritzChatMarkdown` | Selectable Markdown rendering with offline attachment handling |
 | `FritzState` | SQLite connections, transactions and migrations |
 | `FritzUpdates` | Sparkle lifecycle and update policy |
 | `FritzUpdateUI` | Channel picker, automatic-check switch and menu command |
-| `swift-settings-ui` | Native macOS Settings form and rows |
+| `swift-settings-ui` | Native macOS Settings sidebar, forms and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
 Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/5f4489be8f09900ff544c5e1840714b078471bcb/Sources).

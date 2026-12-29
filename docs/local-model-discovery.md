@@ -104,7 +104,7 @@ base-model reference. It does not rate the individual files or change
 Hancho’s default High reasoning effort. Local checks and speed measurements
 remain separate. The index uses a different scale from the scores below.
 
-Other models use a capability score out of 100. Expand a row for
+Models without an index use a capability score out of 100. Expand a row for
 the evidence behind it. In short windows, choose **Benchmarks** to see the
 tested files and hardware. The details identify estimates and scores
 measured on this download. Speed, fit, release date and download state have

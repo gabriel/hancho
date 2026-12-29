@@ -129,7 +129,7 @@ struct LocalModelsView: View {
     var body: some View {
         LocalModelsCatalog(
             rows: rows, selection: Binding(get: { selection?.id }, set: { id in
-                // Keep the original chat or project while the model downloads.
+                // Keep the original chat while the model downloads.
                 guard selection?.id != id else { return }
                 selection = id.map { ($0, workspace.modelTarget) }
             }), showsEstimatedSpeed: true, openFile: workspace.chooseFile,

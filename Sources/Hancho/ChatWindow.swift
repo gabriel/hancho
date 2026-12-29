@@ -7,77 +7,65 @@ struct ChatWindow: View {
     @State private var selectedStatus: LocalModelStatus?
 
     var body: some View {
-        Group {
-            if let editor = workspace.editor, editor.project == nil {
-                ProjectEditor(workspace: workspace, draft: editor)
-                    .navigationTitle("")
-            } else {
-                NavigationSplitView {
-                    ProjectSidebar(workspace: workspace)
-                        .navigationSplitViewColumnWidth(min: 180, ideal: 250, max: 360)
-                } detail: {
-                    detail.navigationSplitViewColumnWidth(min: 320, ideal: ChatLayout.contentMaxWidth)
+        let chat = workspace.history.chat
+        ConversationView(workspace: workspace, chat: chat)
+            .id(chat.id)
+            .frame(minWidth: ChatLayout.minimumWindowWidth, maxWidth: .infinity, minHeight: 440, maxHeight: .infinity)
+            .overlay {
+                if chat.model == nil && workspace.history.turns.isEmpty && workspace.history.draft.isEmpty {
+                    ContentUnavailableView {
+                        Label("Try a Local Model", systemImage: "cpu")
+                    } description: {
+                        Text("Choose a model to start chatting on this Mac.")
+                    } actions: {
+                        Button("Browse Local Models…", action: openLocalModels)
+                    }
+                    .padding(.bottom, 96)
                 }
-                .navigationSplitViewStyle(.balanced)
-                .frame(minWidth: ChatLayout.minimumWindowWidth, minHeight: 440)
-                .sheet(item: $workspace.editor) { ProjectEditor(workspace: workspace, draft: $0) }
             }
-        }
-        .containerBackground(FritzWindowStyle.workspaceBackground, for: .window)
-        .sheet(item: $selectedStatus) { ModelStatusView(workspace: workspace, model: $0) }
-        .sheet(item: $workspace.renamingChat) { RenameChat(workspace: workspace, chat: $0) }
-        .alert("Delete Chat?", isPresented: Binding(
-            get: { workspace.deletingChat != nil }, set: { if !$0 { workspace.deletingChat = nil } }
-        ), presenting: workspace.deletingChat) { chat in
-            Button("Delete", role: .destructive) { workspace.updateChat(chat.id, action: .delete) }
-            Button("Cancel", role: .cancel) {}
-        } message: { chat in
-            Text("“\(chat.title)” and its chat history and draft will be permanently deleted.")
-        }
-        .alert("Hancho", isPresented: Binding(
-            get: { workspace.storageError != nil }, set: { if !$0 { workspace.storageError = nil } }
-        )) { Button("OK") {} } message: { Text(workspace.storageError ?? "") }
+            .navigationTitle("Hancho")
+            .toolbar { toolbar }
+            .containerBackground(FritzWindowStyle.workspaceBackground, for: .window)
+            .sheet(item: $selectedStatus) { ModelStatusView(workspace: workspace, model: $0) }
+            .sheet(item: $workspace.renamingChat) { RenameChat(workspace: workspace, chat: $0) }
+            .alert("Delete Chat?", isPresented: Binding(
+                get: { workspace.deletingChat != nil }, set: { if !$0 { workspace.deletingChat = nil } }
+            ), presenting: workspace.deletingChat) { chat in
+                Button("Delete", role: .destructive) { workspace.deleteChat(chat.id) }
+                Button("Cancel", role: .cancel) {}
+            } message: { chat in
+                Text("“\(chat.title)” and its chat history and draft will be permanently deleted.")
+            }
+            .alert("Hancho", isPresented: Binding(
+                get: { workspace.storageError != nil }, set: { if !$0 { workspace.storageError = nil } }
+            )) { Button("OK") {} } message: { Text(workspace.storageError ?? "") }
     }
 
-    private var detail: some View {
-        Group {
-            if let chat = workspace.history.chat {
-                ConversationView(workspace: workspace, chat: chat).id(chat.id)
-            } else if workspace.history.project != nil {
-                FritzButton(action: workspace.newChat) {
-                    Label("New Chat", systemImage: "square.and.pencil")
-                }
-            } else {
-                ChatNewProjectButton(create: workspace.newProject)
-            }
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button("New Chat", systemImage: "square.and.pencil", action: workspace.newChat)
+                .help("Archive this chat and start a new one (⌘N)")
+                .disabled(!workspace.canReplaceChat)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle(workspace.history.project?.name ?? "Hancho")
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button("New Chat", systemImage: "square.and.pencil", action: workspace.newChat)
-                    .help("New Chat (⌘N)")
-                    .disabled(workspace.history.project == nil)
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button("Models", systemImage: "cpu", action: openLocalModels)
-                    .labelStyle(.iconOnly)
-                    .help("Open Local Models")
-            }
-            if #available(macOS 26, *) {
-                ToolbarSpacer(.fixed, placement: .primaryAction)
-            }
-            ToolbarItem(placement: .primaryAction) {
-                ModelStatusButton(
-                    models: workspace.status.map { [$0] } ?? [], chatModel: workspace.status,
-                    modelWeights: workspace.status.flatMap { status in
-                        guard status.memory == nil else { return nil }
-                        return workspace.models.first { $0.id == status.id }?.residentWeightBytes
-                    },
-                    attempt: workspace.memoryAttempt, inProcess: true,
-                    selectModel: { selectedStatus = $0 }
-                )
-            }
+        ToolbarItem(placement: .primaryAction) {
+            Button("Models", systemImage: "cpu", action: openLocalModels)
+                .labelStyle(.iconOnly)
+                .help("Open Local Models")
+        }
+        if #available(macOS 26, *) {
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
+        ToolbarItem(placement: .primaryAction) {
+            ModelStatusButton(
+                models: workspace.status.map { [$0] } ?? [], chatModel: workspace.status,
+                modelWeights: workspace.status.flatMap { status in
+                    guard status.memory == nil else { return nil }
+                    return workspace.models.first { $0.id == status.id }?.residentWeightBytes
+                },
+                attempt: workspace.memoryAttempt, inProcess: true,
+                selectModel: { selectedStatus = $0 }
+            )
         }
     }
 
