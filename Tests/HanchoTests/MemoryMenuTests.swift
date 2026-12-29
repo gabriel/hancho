@@ -217,13 +217,11 @@ extension ChatWindowTests {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let defaults = try XCTUnwrap(UserDefaults(suiteName: root.lastPathComponent))
-        defer {
-            defaults.removePersistentDomain(forName: root.lastPathComponent)
-            try? FileManager.default.removeItem(at: root)
-        }
+        defer { defaults.removePersistentDomain(forName: root.lastPathComponent) }
         let workspace = try Workspace(database: root.appending(path: "menu.sqlite"),
                                       modelStorage: .init(override: root), runtime: NativeRuntime(),
                                       readPressure: { .normal })
+        removeFixture(root, afterClosing: workspace)
         let preferences = MemoryPreferences(defaults: defaults)
         preferences.options.theme = .dark
         var vm = Fixture.system
@@ -252,6 +250,8 @@ extension ChatWindowTests {
         button.performClick(nil)
         let panel = try XCTUnwrap(menu.panel)
         XCTAssertTrue(panel.isVisible)
+        let screen = try XCTUnwrap(panel.screen)
+        XCTAssertTrue(screen.visibleFrame.contains(panel.frame), "Initial panel frame \(panel.frame)")
         XCTAssertEqual(menu.tab, .priority)
         try await capture(panel, name: "menu-idle")
         let model = try Fixture.glimmer()
@@ -261,6 +261,7 @@ extension ChatWindowTests {
         try await waitFor("Model load updates the status item") { button.toolTip?.contains("Muse Glimmer") == true }
         try await capture(panel, name: "menu-priority")
         XCTAssertLessThanOrEqual(panel.frame.height, menu.panelLimit)
+        XCTAssertTrue(screen.visibleFrame.contains(panel.frame), "Resized panel frame \(panel.frame)")
         let picture = try XCTUnwrap(menu.shareImage(card: nil, theme: .dark))
         XCTAssertEqual(picture.width, Int(MemoryPanel.width * 2))
 

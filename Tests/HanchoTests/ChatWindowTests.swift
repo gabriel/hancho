@@ -984,7 +984,7 @@ import XCTest
         return (workspace, window, defaults)
     }
 
-    private func removeFixture(_ root: URL, afterClosing workspace: Workspace) {
+    func removeFixture(_ root: URL, afterClosing workspace: Workspace) {
         addTeardownBlock { @MainActor [weak workspace] in
             // SwiftUI can retain a closing row for the end of its animation.
             // Wait for the workspace to release SQLite before removing the file.

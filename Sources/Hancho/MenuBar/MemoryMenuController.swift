@@ -255,14 +255,18 @@ final class MemoryMenuController: NSObject {
     }
 
     func resize(to height: CGFloat) {
-        guard let panel, let button = item?.button, let window = button.window,
-              let screen = window.screen ?? NSScreen.main else { return }
+        guard let panel, let button = item?.button,
+              let screen = button.window?.screen ?? NSScreen.main else { return }
         let frame = screen.visibleFrame.insetBy(dx: 6, dy: 6)
-        let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
-        let top = min(frame.maxY, anchor.minY - 5)
-        panelLimit = min(580, max(240, top - frame.minY))
+        // AppKit can report an empty or offscreen button while attaching
+        // the status item. A shortcut can also open it while it is hidden.
+        let anchor = button.window?.convertToScreen(button.convert(button.bounds, to: nil)) ?? .zero
+        let attached = anchor.intersects(screen.frame) && anchor.maxY >= frame.maxY
+        let top = attached ? min(frame.maxY, anchor.minY - 5) : frame.maxY
+        panelLimit = min(580, top - frame.minY)
         let size = CGSize(width: MemoryPanel.width, height: min(panelLimit, ceil(height)))
-        let x = min(max(frame.minX, anchor.midX - size.width / 2), frame.maxX - size.width)
+        let center = attached ? anchor.midX : frame.maxX
+        let x = min(max(frame.minX, center - size.width / 2), frame.maxX - size.width)
         panel.setFrame(CGRect(origin: CGPoint(x: x.rounded(), y: top - size.height), size: size), display: true)
         panel.invalidateShadow()
     }
