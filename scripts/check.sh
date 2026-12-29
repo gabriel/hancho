@@ -8,3 +8,8 @@ if [[ "$(cargo tree --locked -p model-catalog --depth 0 --prefix none --format '
 fi
 cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
+
+depot=tools/swift-depot/Cargo.toml
+cargo fmt --manifest-path "$depot" --check
+cargo clippy --manifest-path "$depot" --locked --all-targets -- -D warnings
+cargo test --manifest-path "$depot" --locked

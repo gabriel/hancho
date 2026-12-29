@@ -7,6 +7,10 @@ fi
 
 app="$PWD/dist/Hancho.app"
 tool="$MACOS_RELEASE_ROOT/macos-release"
+profile() {
+  if [[ "${HANCHO_BUILD_PROFILE:-}" == 1 ]]; then echo "hancho-profile $1" >&2; fi
+}
+profile prepare
 bundle_id=dev.fritz.Hancho
 case "${CONFIGURATION:-debug}" in
   debug) config=Debug ;;
@@ -23,6 +27,18 @@ if [[ "${1:-}" == --quit ]]; then
   exec "$tool" debug-app quit
 fi
 
+# Experimental package state and build products stay out of native builds.
+# Beta resolution and distribution always use the release tool's standard paths.
+manager="${HANCHO_SWIFT_PM:-xcode}"
+if [[ -n "${HANCHO_BETA_LIBRARIES:-}" || "${1:-}" == --resolve || "${1:-}" == --distribution ]]; then
+  manager=xcode
+fi
+case "$manager" in
+  xcode) ;;
+  depot) export HANCHO_DERIVED_DATA="$HANCHO_DERIVED_DATA-depot" ;;
+  *) echo "HANCHO_SWIFT_PM must be xcode or depot" >&2; exit 1 ;;
+esac
+
 xcode=(xcodebuild -project Hancho.xcodeproj -scheme Hancho -configuration "$config"
        -derivedDataPath "$HANCHO_DERIVED_DATA" -destination "platform=macOS,arch=$(uname -m)")
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then xcode+=(-packageAuthorizationProvider netrc); fi
@@ -37,10 +53,24 @@ fi
 xcode+=(-onlyUsePackageVersionsFromResolvedFile HANCHO_BUILD_ACTIVE="$PWD"
         CARGO_TARGET_DIR="$CARGO_TARGET_DIR" HANCHO_BUNDLE_ID="$bundle_id" ONLY_ACTIVE_ARCH=YES)
 
+if [[ "${1:-}" == --setup ]]; then cargo fetch --locked; fi
+if [[ "$manager" == depot ]]; then
+  profile restore
+  HANCHO_SOURCE_PACKAGES="$(scripts/swift-depot.sh --scratch "$HANCHO_DERIVED_DATA/Packages" \
+    xcode Hancho.xcodeproj --scheme Hancho)"
+  xcode+=(-clonedSourcePackagesDirPath "$HANCHO_SOURCE_PACKAGES" -skipPackageUpdates
+          COMPILATION_CACHE_ENABLE_CACHING=YES
+          COMPILATION_CACHE_CAS_PATH="$HANCHO_DEPOT_CACHE/CompilationCache.noindex")
+  if [[ "${1:-}" == --setup ]]; then exit 0; fi
+else
+  HANCHO_SOURCE_PACKAGES="$HANCHO_DERIVED_DATA/SourcePackages"
+  if [[ "${1:-}" == --setup ]]; then exec "${xcode[@]}" -resolvePackageDependencies; fi
+fi
+export HANCHO_SOURCE_PACKAGES
+product="$HANCHO_DERIVED_DATA/Build/Products/$config/Hancho.app"
+report=(python3 -B scripts/libraries.py)
+
 case "${1:-}" in
-  --setup)
-    cargo fetch --locked
-    exec "${xcode[@]}" -resolvePackageDependencies ;;
   --build-tests|--test|--test-built)
     if [[ "$1" == --test ]]; then
       python3 -B -m unittest discover -s scripts -p 'test_*.py'
@@ -71,11 +101,20 @@ case "${1:-}" in
         CONFIGURATION_BUILD_DIR="${debug_app%/*}" test-without-building
     fi
     exit ;;
-  ""|--open|--distribution) "${xcode[@]}" -quiet CODE_SIGNING_ALLOWED=NO build ;;
+  ""|--open|--distribution)
+    xcode+=(-quiet CODE_SIGNING_ALLOWED=NO build)
+    if [[ "$manager" == depot && "$config" == Debug && "${HANCHO_DEPOT_BUILD:-}" != xcode ]]; then
+      profile depot
+      product="$(python3 -B scripts/depot_build.py "${xcode[@]}")"
+      report+=(--depot-debug)
+    else
+      profile xcode
+      "${xcode[@]}"
+    fi ;;
   *) echo "Unknown option: $1" >&2; exit 1 ;;
 esac
 
-product="$HANCHO_DERIVED_DATA/Build/Products/$config/Hancho.app"
+profile stage
 test -x "$product/Contents/MacOS/Hancho"
 test ! -d "$product/Contents/PlugIns"
 if [[ "${1:-}" == --open && "$config" == Release ]]; then
@@ -86,7 +125,7 @@ stage="$(mktemp -d "$PWD/dist/stage.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 ditto "$product" "$stage/Hancho.app"
 licenses="$stage/Hancho.app/Contents/Resources/Licenses"
-packages="$HANCHO_DERIVED_DATA/SourcePackages/checkouts"
+packages="$HANCHO_SOURCE_PACKAGES/checkouts"
 mkdir -p "$licenses"
 cp LICENSE "$licenses/AGPL-3.0.txt"
 shared="${HANCHO_BETA_LIBRARIES:-$packages}"
@@ -98,7 +137,7 @@ cp "$shared/swift-component-catalog/LICENSE" "$licenses/swift-component-catalog.
 for package in model-catalog textual swiftui-math swift-concurrency-extras swift-forms-ui swift-settings-ui; do
   cp "$packages/$package/LICENSE" "$licenses/$package.txt"
 done
-cp "$HANCHO_DERIVED_DATA/SourcePackages/artifacts/sparkle/Sparkle/LICENSE" "$licenses/Sparkle.txt"
+cp "$HANCHO_SOURCE_PACKAGES/artifacts/sparkle/Sparkle/LICENSE" "$licenses/Sparkle.txt"
 cp "$packages/textual/LICENSE-3rdparty.csv" "$licenses/"
 cp "$packages/swiftui-math/Sources/SwiftUIMath/mathFonts.bundle/LICENSE" "$licenses/math-fonts.txt"
 
@@ -136,10 +175,14 @@ if [[ "${1:-}" == --distribution ]]; then
   plutil -insert SURequireFeedBundleIdentifier -bool true "$info"
 fi
 
-python3 -B scripts/libraries.py > "$stage/Hancho.app/Contents/Resources/Libraries.txt"
+profile libraries
+"${report[@]}" > "$stage/Hancho.app/Contents/Resources/Libraries.txt"
+profile sign
 "$tool" sign-sparkle "$stage/Hancho.app" "${options[@]}"
 codesign --force "${options[@]}" "$stage/Hancho.app"
+profile verify
 codesign --verify --deep --strict "$stage/Hancho.app"
+profile publish
 if [[ -d "$app" ]]; then mv "$app" "$stage/previous.app"; fi
 mv "$stage/Hancho.app" "$app"
 if [[ -z "${HANCHO_BETA_LIBRARIES:-}" ]]; then

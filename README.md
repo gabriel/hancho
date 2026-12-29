@@ -224,6 +224,19 @@ On first launch, Hancho takes a consistent snapshot of the previous app’s data
 The original remains untouched. A debug build only imports a single unambiguous
 debug profile into the first checkout. A custom data directory skips the import.
 
+### Try Swift Depot
+
+Run `mise build-depot` to build Hancho with [Swift Depot](tools/swift-depot/README.md).
+It restores locked dependencies into private worktree directories. After the
+first Xcode build, Debug builds reuse compiled Swift packages and the Rust
+runtime, compile Swift edits directly and sign the app on every build.
+The advisory GitHub update column can be five minutes old. Use
+`HANCHO_DEPOT_REFRESH=1 mise build-depot` to force a fresh lookup.
+
+Try `HANCHO_SWIFT_PM=depot mise setup` for restoration alone or
+`mise benchmark-depot -- --signed` for full builds and incremental edits.
+Ordinary `mise build`, betas and distribution builds stay on the Xcode path.
+
 ## Development
 
 Hancho uses [Swift Component Catalog](https://github.com/gabriel/swift-component-catalog)
