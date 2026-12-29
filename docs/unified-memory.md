@@ -16,9 +16,13 @@ shortfall stays visible here.
 Choose **Show details** for a short explanation of the current pressure.
 The readings refresh about once per second while the popover is open.
 
-- **RAM in use** is the rest of installed RAM after subtracting the free
-  and cached amount shown above. The toolbar percentage excludes app
-  memory macOS would need to compress or move to disk.
+- **Hancho GPU memory (Metal)** shows how much memory Hancho has allocated
+  for GPU work. The interface can use some even when no model is loaded.
+  On Apple silicon the CPU and GPU share RAM, so adding this figure to
+  the model buffers would count some memory twice.
+- **Pageable app memory** estimates how much memory macOS could compress
+  or move to disk. Apps may still need that memory, so counting all of
+  it as free can overstate how much room you have for a model.
 - **Swap on disk** is disk space macOS uses to free up RAM. A nonzero
   amount can remain after pressure returns to normal.
 - **Model memory** breaks the allocated buffers into model weights,
@@ -29,6 +33,10 @@ The readings refresh about once per second while the popover is open.
 tokens count as input. The next reply also needs room in the window.
 For prompt reuse, swap activity, Metal allocations and other diagnostics,
 open **All Usage** in the [menu bar](menu-bar.md).
+
+To decide which apps to quit, sort Activity Monitor’s Memory tab by memory use.
+An app’s footprint can include [compressed or swapped data](https://developer.apple.com/documentation/xcode/analyzing-the-memory-usage-of-your-metal-app),
+so quitting it may free less RAM than the displayed amount.
 
 **Peak pressure** appears if the latest load or send reached warning or
 critical pressure, or the reading was unavailable. A failed load can

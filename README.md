@@ -114,13 +114,14 @@ takes precedence over a past test.
 
 Click the memory percentage in the toolbar to open **Model Status**.
 The percentage counts free RAM and caches macOS can reuse. **Show details**
-explains the current pressure and shows RAM in use and swap on disk across
-your Mac. Swap can stay in use even after pressure returns to normal.
+shows Hancho’s GPU memory, an estimate of app memory macOS can compress
+or move to disk, and how much disk space is in use for swap. These
+readings are available even with no model loaded.
 
 For a loaded model, **Show details** breaks its memory down into weights,
 conversation cache and working space. Select the model for batch sizes,
 cache precision, time to first visible text and output tokens per second.
-For swap activity, GPU memory and prompt reuse, open **All Usage** in the
+For swap activity, GPU limits and prompt reuse, open **All Usage** in the
 [menu bar](#memory-in-the-menu-bar).
 
 If a load fails, the summary keeps the model name and any measured shortfall

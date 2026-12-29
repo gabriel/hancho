@@ -27,3 +27,21 @@ The attached screenshot shows the idle toolbar popover with memory pressure, RAM
 ## Delegated checks for simpler details
 
 > Monitor gabriel/hancho #55 on the updated head for simpler memory details via GitHub CLI. Work in /Users/local/projects/hancho. Follow all automatic checks, diagnose failures, coordinate with me before editing, fix related failures, commit, push, and recheck any changed head. Do not merge, deploy, launch apps, or run GUI tests locally. Clean up your processes and report the tested SHA and run links. This prompt is logged.
+
+## User follow-up
+
+> are there other stats that are useful other than RAM in use which is just the opposite of free mem... what was metal
+
+> Show Hancho’s GPU memory (Metal) in both states
+
+## User follow-up
+
+> is there a metric for "memory used but can be released.. like not necessarily cached but can be paged out"
+>
+> and then maybe apps in use memory (memory we could regain by closing apps)
+
+> whatever is best
+
+## Delegated verification of the pageable estimate
+
+> Monitor the new head of gabriel/hancho #55 with the pageable memory estimate. Follow all checks through completion. Coordinate before editing, fix any related failures, commit, push and recheck as needed. No merging, deployments, app launches or local GUI tests. Clean up monitoring processes and report the tested SHA and run links. This prompt is logged.
