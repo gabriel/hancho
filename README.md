@@ -149,6 +149,25 @@ require a network connection. Replies cannot automatically load image attachment
 A link you click can open in your browser. Hancho has no model server, account
 setup, agent, tools or orchestration.
 
+## How Hancho runs a model
+
+The Swift app calls [Hancho’s Rust runtime](native/src/lib.rs) through a C
+interface. The runtime keeps one model loaded between messages and runs
+inference in the app process. [Cargo.toml](Cargo.toml) pins the version of
+[fritz-gguf](https://github.com/gabriel/fritz/tree/main/native) that Hancho uses.
+
+- **Inference.** Hancho links [llama.cpp b13559](https://github.com/ggml-org/llama.cpp/releases/tag/b13559)
+  (December 20, 2026) with CPU support and embedded Metal shaders for the GPU.
+- **Memory.** The runtime tries standard precision first. It can reduce the
+  physical batch from 512 to 128 tokens or use an 8-bit key/value (KV) cache
+  with Flash Attention to fit a longer conversation.
+- **Follow-ups.** When the next prompt starts with the same tokens, Hancho
+  reuses the cached work for both your messages and the model’s replies.
+  In [nine short follow-ups](docs/local-inference.md#follow-up-performance)
+  with Qwen4 35B-A3B IQ3_XXS on a 32 GiB M2 Pro, reply reuse cut median time
+  to first visible text from **448 ms to 327 ms** with standard precision
+  and thinking off.
+
 ## Build from source
 
 Use a Mac with macOS 15 or later, Metal, full Xcode with Swift 6.3 or later,
@@ -210,6 +229,19 @@ override takes precedence over Settings for that session.
 This version starts with a fresh `-chat.sqlite` database. Older databases
 stay on disk. Downloaded model files stay in their existing folder.
 Reopen any separately imported GGUF you want to use.
+
+### Try Swift Depot
+
+Run `mise build-depot` to build Hancho with [Swift Depot](tools/swift-depot/README.md).
+It restores locked dependencies into private worktree directories. After the
+first Xcode build, Debug builds reuse compiled Swift packages and the Rust
+runtime, compile Swift edits directly and sign the app on every build.
+The advisory GitHub update column can be five minutes old. Use
+`HANCHO_DEPOT_REFRESH=1 mise build-depot` to force a fresh lookup.
+
+Try `HANCHO_SWIFT_PM=depot mise setup` for restoration alone or
+`mise benchmark-depot -- --signed` for full builds and incremental edits.
+Ordinary `mise build`, betas and distribution builds stay on the Xcode path.
 
 ## Development
 

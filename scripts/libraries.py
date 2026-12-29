@@ -1,6 +1,7 @@
 """Report the GitHub sources actually selected by SwiftPM, Cargo and mise."""
 
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 from typing import NamedTuple
 
@@ -127,20 +129,51 @@ def check_beta_pin(item):
     return Update("")
 
 
-def report():
-    checkouts = Path(os.environ["HANCHO_DERIVED_DATA"]) / "SourcePackages/checkouts"
+def development_updates(pins, cache):
+    # Only cache the advisory GitHub column. Always read and verify local Git
+    # revisions, even on a hit. Beta signing has its own live, fail-closed path.
+    key = hashlib.sha256(json.dumps(pins, sort_keys=True).encode()).hexdigest()
+    path = cache / f"{key}.json"
+    if not os.getenv("HANCHO_DEPOT_REFRESH") and path.is_file():
+        try:
+            if 0 <= time.time() - path.stat().st_mtime < 300:
+                data = json.loads(path.read_bytes())
+                if isinstance(data, dict) and data.keys() == pins.keys() and all(
+                    isinstance(row, list) and len(row) == 3 and all(isinstance(v, str) for v in row)
+                    for row in data.values()
+                ):
+                    return {name: Update(*row) for name, row in data.items()}
+        except (OSError, ValueError):
+            pass
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        updates = dict(zip(pins, pool.map(out_of_date, pins.values())))
+    if all(update.label != "unknown" for update in updates.values()):
+        cache.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=cache) as temp:
+            new = Path(temp) / "updates"
+            new.write_text(json.dumps(updates))
+            new.replace(path)
+    return updates
+
+
+def report(update_cache=None):
+    default = Path(os.environ["HANCHO_DERIVED_DATA"]) / "SourcePackages"
+    checkouts = Path(os.getenv("HANCHO_SOURCE_PACKAGES", default)) / "checkouts"
     pins = swift_pins()
     local = os.getenv("HANCHO_BETA_LIBRARIES")
     if local:
         pins.update(json.loads((Path(local) / "pins.json").read_text()))
     else:
         pins["llama.cpp"] = {"location": LLAMA_URL, "state": {"revision": llama_revision()}}
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        if local:
-            # This report is written just before signing. Compare full revisions, even for tags.
-            updates = dict(zip(pins, pool.map(check_beta_pin, pins.items())))
-        else:
-            updates = dict(zip(pins, pool.map(out_of_date, pins.values())))
+    if update_cache and not local:
+        updates = development_updates(pins, update_cache)
+    else:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            if local:
+                # This report is written just before signing. Compare full revisions, even for tags.
+                updates = dict(zip(pins, pool.map(check_beta_pin, pins.items())))
+            else:
+                updates = dict(zip(pins, pool.map(out_of_date, pins.values())))
     rows = []
     for name, pin in sorted(pins.items()):
         state = pin["state"]
@@ -171,4 +204,4 @@ def report():
 
 
 if __name__ == "__main__":
-    report()
+    report(Path(os.environ["HANCHO_DEPOT_CACHE"]) / "updates" if sys.argv[1:] == ["--depot-debug"] else None)
