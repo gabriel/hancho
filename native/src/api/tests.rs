@@ -1,4 +1,5 @@
 use super::*;
+mod tool_calls;
 use input::Generation;
 use std::{
     io::{Read, Write},
@@ -17,6 +18,7 @@ fn sample() -> ModelInfo {
         architecture: "llama".into(),
         maximum: 8192,
         context: 1024,
+        tools: true,
         bytes: 987,
         modified: OffsetDateTime::now_utc(),
     }
@@ -301,6 +303,12 @@ async fn official_clients() {
         .unwrap();
     let loaded = Arc::downgrade(&session.loaded.as_ref().unwrap().model);
     let hub = session.hub.clone();
+    if env::var_os("HANCHO_TEST_TOOL_FIXTURE").is_some() {
+        assert_eq!(
+            hub.model().unwrap().show()["capabilities"],
+            json!(["completion", "tools"])
+        );
+    }
     for (id, key) in [(1, "HANCHO_TEST_OPENAI"), (2, "HANCHO_TEST_OLLAMA")] {
         hub.authorize(id, Sha256::digest(env::var(key).unwrap()).into());
     }
@@ -315,11 +323,14 @@ async fn official_clients() {
             .spawn()
             .unwrap()
     });
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + Duration::from_secs(180);
     while !clients.iter_mut().all(|c| c.try_wait().unwrap().is_some()) {
         if Instant::now() >= deadline {
             for client in &mut clients {
-                let _ = client.kill();
+                if client.try_wait().unwrap().is_none() {
+                    let _ = client.kill();
+                    let _ = client.wait();
+                }
             }
             panic!("SDK integration timed out");
         }

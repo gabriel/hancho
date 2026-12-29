@@ -24,9 +24,10 @@ import XCTest
         }
     }
 
-    private func select(_ workspace: Workspace, name: String = "private-name.gguf") async throws -> URL {
+    private func select(_ workspace: Workspace, name: String = "private-name.gguf",
+                        toolCalling: Bool = false) async throws -> URL {
         let url = workspace.modelsDirectory.appending(path: name)
-        try TinyModel.write(to: url)
+        try TinyModel.write(to: url, contextLength: toolCalling ? 4096 : 1024, toolCalling: toolCalling)
         workspace.openFile(url, for: workspace.modelTarget)
         try await wait { !workspace.busy }
         XCTAssertEqual(workspace.history.chat.model, url.path)
@@ -83,7 +84,13 @@ import XCTest
         }
         let show = try await request(api, "/api/show", ollama, body: ["model": id])
         XCTAssertTrue(show.contains(#""llama.context_length":1024"#))
+        XCTAssertFalse(api.toolCalling)
+        XCTAssertFalse(show.contains(#""tools""#))
         let messages = [["role": "user", "content": "Hello"]]
+        _ = try await request(api, "/api/chat", ollama, body: [
+            "model": id, "messages": messages,
+            "tools": [["type": "function", "function": ["name": "get_weather"]]]
+        ], status: 400)
         let buffered = try await request(api, "/v1/chat/completions", openai, body: [
             "model": id, "messages": messages, "max_completion_tokens": 10
         ])
@@ -139,6 +146,77 @@ import XCTest
         XCTAssertTrue(none.contains(#""models":[]"#))
         _ = try await request(api, "/api/generate", ollama, body: ["model": id, "prompt": "Hi"], status: 404)
         XCTAssertNil(workspace.status)
+    }
+
+    func testClientToolRoundTripsShareTheLoadedModelAndLeaveChatAlone() async throws {
+        let workspace = try open()
+        let api = workspace.api
+        let key = try await api.createKey(label: "Tools")
+        await api.enable()
+        let url = try await select(workspace, toolCalling: true)
+        workspace.toggle(url.path)
+        try await wait { !workspace.busy }
+        let id = try XCTUnwrap(api.modelID)
+        XCTAssertTrue(api.toolCalling)
+        try FileManager.default.moveItem(at: url, to: url.appendingPathExtension("away"))
+        let show = try await request(api, "/api/show", key, body: ["model": id])
+        XCTAssertTrue(show.contains(#""tools""#))
+        let parameters: [String: Any] = [
+            "type": "object", "properties": ["city": ["type": "string"]], "required": ["city"]
+        ]
+        let function: [String: Any] = ["name": "get_weather", "parameters": parameters]
+        let tools: [[String: Any]] = [["type": "function", "function": function]]
+        let question = ["role": "user", "content": "Weather?"]
+        let input: [String: Any] = ["model": id, "messages": [question], "tools": tools, "stream": false]
+        for (path, openAI) in [("/v1/chat/completions", true), ("/api/chat", false)] {
+            let text = try await request(api, path, key, body: input)
+            let json = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+            let choices = json?["choices"] as? [[String: Any]]
+            let container = openAI ? choices?.first : json
+            let message = try XCTUnwrap(container?["message"] as? [String: Any])
+            let calls = try XCTUnwrap(message["tool_calls"] as? [[String: Any]])
+            XCTAssertEqual(calls.count, 1)
+            let call = try XCTUnwrap(calls.first)
+            let invocation = try XCTUnwrap(call["function"] as? [String: Any])
+            XCTAssertEqual(invocation["name"] as? String, "get_weather")
+            var receipt = ["role": "tool", "content": "Sunny"]
+            if openAI {
+                XCTAssertEqual(container?["finish_reason"] as? String, "tool_calls")
+                XCTAssertEqual(invocation["arguments"] as? String, #"{"city":"Paris"}"#)
+                receipt["tool_call_id"] = try XCTUnwrap(call["id"] as? String)
+            } else {
+                XCTAssertEqual(invocation["arguments"] as? [String: String], ["city": "Paris"])
+                receipt["tool_name"] = "get_weather"
+            }
+            var next = input
+            next["messages"] = [question, message, receipt] as [[String: Any]]
+            let answer = try await request(api, path, key, body: next)
+            XCTAssertTrue(answer.contains(#""content":"OK""#))
+            XCTAssertFalse(answer.contains("tool_calls"))
+        }
+        var short = input
+        short["max_tokens"] = 1
+        let partial = try await request(api, "/v1/chat/completions", key, body: short)
+        XCTAssertTrue(partial.contains(#""finish_reason":"length""#))
+        XCTAssertFalse(partial.contains("tool_calls"))
+        var forced = input
+        forced["tool_choice"] = "required"
+        forced["parallel_tool_calls"] = false
+        forced["stream"] = true
+        let stream = try await request(api, "/v1/chat/completions", key, body: forced)
+        XCTAssertTrue(stream.contains(#""finish_reason":"tool_calls""#))
+        XCTAssertTrue(stream.contains(#""name":"get_weather""#))
+        XCTAssertTrue(stream.hasSuffix("data: [DONE]\n\n"))
+        forced["max_tokens"] = 1
+        let limited = try await request(api, "/v1/chat/completions", key, body: forced)
+        XCTAssertTrue(limited.contains(#""finish_reason":"length""#))
+        XCTAssertFalse(limited.contains("tool_calls") || limited.contains("get_weather"))
+        try await wait { !workspace.busy }
+        XCTAssertEqual(api.generation, 1)
+        XCTAssertEqual(workspace.status?.lastUsage?.cachedInputTokens, 0)
+        let history = try workspace.db.history()
+        XCTAssertTrue(history.turns.isEmpty)
+        XCTAssertTrue(history.archived.isEmpty)
     }
 
     func testKeysPortConflictAndPersistentIdentity() async throws {

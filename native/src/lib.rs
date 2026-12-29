@@ -1,4 +1,4 @@
-//! One app-owned model, no agent, provider connections, tools or routing.
+//! One app-owned model. The host never executes client tools.
 //! An optional, key-protected loopback service shares the resident model.
 mod api;
 
@@ -203,14 +203,7 @@ impl Session {
                 result => result?,
             };
             self.generation += 1;
-            let info = api::ModelInfo::new(
-                self,
-                id,
-                &path,
-                architecture,
-                model_limit,
-                model.context_size,
-            );
+            let info = api::ModelInfo::new(self, id, &path, architecture, model_limit, &model);
             self.hub.publish(Some(info.clone()));
             self.loaded = Some(Loaded {
                 path,
@@ -222,7 +215,8 @@ impl Session {
         }
         let loaded = self.loaded.as_ref().unwrap();
         emit(json!({"type":"loaded","modelMemory":loaded.model.memory,
-                    "modelID":loaded.info.id,"generation":loaded.info.generation}));
+                    "modelID":loaded.info.id,"generation":loaded.info.generation,
+                    "toolCalling":loaded.info.tools}));
         Ok(loaded)
     }
 

@@ -6,9 +6,31 @@ import Foundation
 /// and feed-forward weights leave the last embedding untouched. The output
 /// projection maps the two cues to “OK” / “Again”, then maps either to EOS.
 enum TinyModel {
-    static func write(to url: URL, contextLength: Int = 1024) throws {
-        let template = #"{% for m in messages %}{{ m.role + ': ' }}{% if m.role == 'assistant' %}A{% endif %}{{ m.content + '\n' }}{% endfor %}{% if add_generation_prompt %}{{ 'assistant: ' }}{% if messages|length > 1 %}B{% else %}A{% endif %}{% endif %}"#
-        let tokens = ["<unk>", "<s>", "</s>", "OK", "Again", "A", "B"] + (0...255).map {
+    static func write(to url: URL, contextLength: Int = 1024, toolCalling: Bool = false) throws {
+        let plain = #"{% for m in messages %}{{ m.role + ': ' }}{% if m.role == 'assistant' %}A{% endif %}{{ m.content + '\n' }}{% endfor %}{% if add_generation_prompt %}{{ 'assistant: ' }}{% if messages|length > 1 %}B{% else %}A{% endif %}{% endif %}"#
+        // C requests a native call. D requests the equivalent constrained JSON.
+        // A client-supplied result switches the final cue back to A.
+        let template = toolCalling ? #"""
+        {%- if tools %}{{ tools | tojson }}{% endif -%}
+        {%- for m in messages -%}
+        {{ m.role + ': ' }}{{ m.content or '' }}
+        {%- for call in m.tool_calls -%}
+        {{ '<tool_call>' }}{{ call.function | tojson }}{{ '</tool_call>' }}
+        {%- endfor -%}
+        {{ '\n' }}
+        {%- endfor -%}
+        {%- if add_generation_prompt -%}
+        {{ 'assistant: ' }}
+        {%- if messages[-1].role != 'user' %}A
+        {%- elif tools %}C
+        {%- elif messages[0].role == 'system' and 'get_weather' in messages[0].content %}D
+        {%- else %}A{% endif %}
+        {%- endif -%}
+        """# : plain
+        let call = #"<tool_call>{"name":"get_weather","arguments":{"city":"Paris"}}</tool_call>"#
+        let constrained = #"{"tool_calls":[{"get_weather":{"city":"Paris"}}]}"#
+        let extra = toolCalling ? ["C", call, "D", constrained] : []
+        let tokens = ["<unk>", "<s>", "</s>", "OK", "Again", "A", "B"] + extra + (0...255).map {
             String(format: "<0x%02X>", $0)
         }
         var metadata = Data()
@@ -37,7 +59,7 @@ enum TinyModel {
         key("tokenizer.ggml.token_type", 9)
         metadata.integer(UInt32(5))
         metadata.integer(UInt64(tokens.count))
-        for type in [2, 3, 3, 1, 1, 1, 1] + Array(repeating: 6, count: 256) {
+        for type in [2, 3, 3] + Array(repeating: 1, count: 4 + extra.count) + Array(repeating: 6, count: 256) {
             metadata.integer(UInt32(type))
         }
 
@@ -57,7 +79,15 @@ enum TinyModel {
         }
         tensor("token_embd", [64, tokens.count]) { values in
             for i in tokens.indices {
-                let channel = (i == 3 || i == 4) ? 2 : (i == 6 ? 1 : 0)
+                let channel = switch i {
+                case 3, 4: 2
+                case 6: 1
+                case 7 where toolCalling: 3
+                case 8 where toolCalling: 2
+                case 9 where toolCalling: 4
+                case 10 where toolCalling: 2
+                default: 0
+                }
                 values[i * 64 + channel] = 1
             }
         }
@@ -65,6 +95,10 @@ enum TinyModel {
             values[3 * 64] = 1
             values[4 * 64 + 1] = 1
             values[2 * 64 + 2] = 1
+            if toolCalling {
+                values[8 * 64 + 3] = 1
+                values[10 * 64 + 4] = 1
+            }
         }
         for name in ["output_norm", "blk.0.attn_norm", "blk.0.ffn_norm"] { tensor(name, [64]) }
         for name in ["attn_q", "attn_k", "attn_v", "attn_output"] { tensor("blk.0." + name, [64, 64]) }

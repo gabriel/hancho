@@ -118,15 +118,18 @@ impl Hub {
         if !state.clients.iter().any(|&(key, _)| key == client) {
             return Err(Error::unauthorized());
         }
-        if state
+        let model = state
             .model
             .as_ref()
-            .is_none_or(|m| m.generation != generation)
-        {
-            return Err(Error::stopped());
-        }
-        if state.model.as_ref().is_none_or(|m| m.id != input.model) {
+            .filter(|m| m.generation == generation)
+            .ok_or_else(Error::stopped)?;
+        if model.id != input.model {
             return Err(Error::missing());
+        }
+        if !model.tools && input.needs_tools() {
+            return Err(Error::bad(
+                "The loaded model has no supported tool template. Load a tool-capable model in Hancho.",
+            ));
         }
         if state.waiting.len() >= QUEUE_LIMIT
             || state

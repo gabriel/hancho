@@ -187,6 +187,7 @@ extension Workspace {
     func observeLoad(_ event: ModelEvent, model: String) {
         api.modelID = event.modelID
         api.generation = event.generation
+        api.toolCalling = event.toolCalling == true
         if event.type == .loading {
             status = LocalModelStatus(id: model, name: modelName(model), phase: .starting, loadProgress: event.fraction)
             return
@@ -266,6 +267,7 @@ extension Workspace {
                     status = nil
                     api.modelID = nil
                     api.generation = nil
+                    api.toolCalling = false
                 }
             } catch {
                 status?.phase = .loaded
