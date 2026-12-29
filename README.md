@@ -47,13 +47,14 @@ Expand a model for the source. Qwen4 35B A3B builds share the
 [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/models/qwen4-35b-a3b)
 at Xhigh. A dash means the shared catalog has no score for that model.
 
-Click [**Est. tokens/s**](docs/local-model-discovery.md#estimated-speed)
-to compare models by estimated output speed on this Mac. The fastest appear
-first. Click again for the slowest. **Model Status** also shows the measured
-speed of your last reply.
+Click [**Est. t/s**](docs/local-model-discovery.md#estimated-speed)
+to compare models by estimated output speed on this Mac. Hover over a
+value for the full range. The fastest appear first. Click again for the slowest.
+**Model Status** also shows the measured speed of your last reply.
 
 **Popularity** shows all-time Hugging Face downloads across each source
-repository. Click it for the most downloads first. **Download** sorts by file
+repository. Hover over a count such as **3.7M** for the exact total.
+Click it for the most downloads first. **Download** sorts by file
 size. You can also sort by total or active parameters, quantization or
 variant. Click a column again to reverse the order. For numeric version
 ordering, choose **Version** in the sort menu.
