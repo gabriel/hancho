@@ -10,8 +10,8 @@ Hancho remembers your sort and layout.
 In **List** and **Families**, expand a model with a variant count to see
 its files. Hancho groups builds with the same catalog display name and
 source repository. The parent shows shared details such as score and
-popularity once. Each file shows its quantization, estimated speed, memory
-fit and download status. Select a file to see its benchmarks and setup.
+popularity once. Each file shows its quantization, estimated speed,
+estimated RAM, memory fit and download status. Select a file to see its benchmarks and setup.
 Closing the group leaves active downloads running.
 
 Search and filters apply to individual files. A single matching file opens
@@ -22,10 +22,11 @@ file in each group of picks.
 
 ## Estimated speed
 
-**Est. tokens/s** shows the estimated range of output tokens per second on
-your Mac in **List** and **Families**. Click the heading or choose it from
-the sort menu to put the fastest models first. Click again for slowest first.
-Hancho compares the midpoint of each range and breaks ties by model name.
+**Est. t/s** shows one estimate of output tokens per second on your Mac
+in **List** and **Families**. Hover for the full range. For example, a range
+of 10–17 tokens per second has a midpoint of **13.5**. Click the heading or
+choose **Est. tokens/s** from the sort menu for fastest first. Click again
+for slowest first. Hancho breaks ties by model name.
 Models without an estimate show a dash and sort last in both directions.
 In narrow windows, use the sort menu to bring **Size** or **Active** into view.
 
@@ -54,10 +55,11 @@ speeds can fall outside it, especially on other sparse architectures.
 ## Popularity
 
 **Popularity** shows the number of [Hugging Face downloads](https://huggingface.co/docs/hub/models-download-stats)
-across the source repository since publication. Hover over a count for the
-repository name and snapshot date. Quantizations from the same repository
-share one total. Different publishers can have different totals for the
-same model. A dash means the count is unavailable.
+across the source repository since publication. Counts of 1,000 or more
+appear as **10.3K**, **3.7M** and so on. Hover for the exact count, repository
+name and snapshot date. Sorting uses the full count. Quantizations from
+the same repository share one total. Different publishers can have
+different totals for the same model. A dash means the count is unavailable.
 
 Click **Popularity** for the most downloads first and click again for
 the fewest. **Score** continues to rank capability and **Download** sorts
@@ -107,9 +109,10 @@ Choose **Quant** or **Variant** from the sort menu to sort by either part.
 In **Families**, choose **Size**, **Active**, **Context** or **Released**
 to see that column in place of **Est. RAM**.
 
-Versions stay in model names. Choose **Version** in the sort menu to put
-newer versions first, such as 3.10 before 3.9. Choose it again to reverse
-the order. The sort menu also includes fields hidden in a narrow window.
+**Family** and **Version** stay in the sort menu without separate columns.
+Choose **Version** to put newer versions first, such as 3.10 before 3.9.
+Choose it again to reverse the order. The sort menu also includes fields
+hidden in a narrow window.
 
 ## How the score works
 
@@ -160,10 +163,17 @@ recently come first. Models with no selection history follow in descending
 
 ## Reading the memory estimate
 
+In **List**, **Est. RAM** stays visible beside **Download** even in narrow
+windows. Click the heading for the smallest estimates first, then click
+again for the largest. **Download** shows the file size on disk.
+
 **Est. RAM** combines resident weights and the KV cache at the reference
-window. Hover for the token count. **Likely fits** and automatic picks use
-that window. **Runnable** also includes models estimated to fit with a shorter
-window or 8-bit cache. All three use the budget beside the Mac’s installed RAM.
+window. Hover for the token count and cache details. If the cache estimate
+is unavailable, the column shows weights alone.
+
+**Likely fits** and automatic picks use the reference window. **Runnable**
+also includes models estimated to fit with a shorter window or 8-bit cache.
+All three use the budget beside the Mac’s installed RAM.
 Hancho caps it at 75% of installed RAM,
 reserves 2 GiB of available system memory and leaves at least 4 GiB or a
 quarter of Metal's recommended working set free, whichever is larger. The

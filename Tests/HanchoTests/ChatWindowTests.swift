@@ -872,25 +872,39 @@ import XCTest
         })
         XCTAssertGreaterThan(Set(speeds.values).count, 1)
         XCTAssertLessThan(speeds.count, current.count)
-        func checkSpeedOrder(descending: Bool) throws {
-            XCTAssertEqual(try sortButton().title, "Est. tokens/s")
+        func checkOrder<Value: Comparable>(_ values: [String: Value], title: String, descending: Bool) throws {
+            XCTAssertEqual(try sortButton().title, title)
             let groups = try listings(in: list)
             XCTAssertEqual(groups.flatMap { $0 }.sorted(), current.map(\.name).sorted())
-            func check(_ values: [Int?]) {
+            func check(_ values: [Value?]) {
                 let known = values.compactMap { $0 }
                 XCTAssertEqual(known, descending ? known.sorted(by: >) : known.sorted())
                 XCTAssertTrue(values.dropFirst(known.count).allSatisfy { $0 == nil })
             }
-            for files in groups { check(files.map { speeds[$0] }) }
-            check(try groups.map { speeds[try XCTUnwrap($0.first)] })
+            for files in groups { check(files.map { values[$0] }) }
+            check(try groups.map { values[try XCTUnwrap($0.first)] })
         }
         try choose("Est. tokens/s")
         try await capture(window, name: "sort-speed")
-        try checkSpeedOrder(descending: true)
+        try checkOrder(speeds, title: "Est. tokens/s", descending: true)
         window.setContentSize(NSSize(width: 860, height: 400))
         try choose("Est. tokens/s")
         try await capture(window, name: "sort-speed-reversed-narrow")
-        try checkSpeedOrder(descending: false)
+        try checkOrder(speeds, title: "Est. tokens/s", descending: false)
+        XCTAssertLessThanOrEqual(content.fittingSize.width, 860)
+        window.setContentSize(NSSize(width: 1034, height: 520))
+
+        // The idle list estimates standard cache plus resident weights, excluding disk-backed shards.
+        let estimates = Dictionary(uniqueKeysWithValues: current.map {
+            ($0.name, $0.residentWeightBytes + ($0.kvCacheEstimate?.standardBytes ?? 0))
+        })
+        try choose("Est. RAM")
+        try await capture(window, name: "sort-ram")
+        try checkOrder(estimates, title: "Est. RAM", descending: false)
+        window.setContentSize(NSSize(width: 860, height: 400))
+        try choose("Est. RAM")
+        try await capture(window, name: "sort-ram-reversed-narrow")
+        try checkOrder(estimates, title: "Est. RAM", descending: true)
         XCTAssertLessThanOrEqual(content.fittingSize.width, 860)
         window.setContentSize(NSSize(width: 1180, height: 620))
 

@@ -48,13 +48,14 @@ Select a file to see the score source and download controls. Qwen4 35B A3B build
 [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/models/qwen4-35b-a3b)
 at Xhigh. A dash means the shared catalog has no score for that model.
 
-Click [**Est. tokens/s**](docs/local-model-discovery.md#estimated-speed)
-to compare models by estimated output speed on this Mac. The fastest appear
-first. Click again for the slowest. **Model Status** also shows the measured
-speed of your last reply.
+Click [**Est. t/s**](docs/local-model-discovery.md#estimated-speed)
+to compare models by estimated output speed on this Mac. Hover over a
+value for the full range. The fastest appear first. Click again for the slowest.
+**Model Status** also shows the measured speed of your last reply.
 
 **Popularity** shows all-time Hugging Face downloads across each source
-repository once per model. Click it for the most downloads first. **Download** sorts by file
+repository once per model. Hover over a count such as **3.7M** for the
+exact total. Click the heading for the most downloads first. **Download** sorts by file
 size. You can also sort by total or active parameters, quantization or
 variant. Click a column again to reverse the order. For numeric version
 ordering, choose **Version** in the sort menu.
@@ -335,7 +336,7 @@ A sibling checkout is unnecessary.
 | `swift-settings-ui` | Native macOS Settings sidebar, forms and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/1c846357d50029457354920cd459cc8ab6bc0189/Sources).
+Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/52714d7b963be12ff4610a3ce3fb4063c5095a07/Sources).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 
