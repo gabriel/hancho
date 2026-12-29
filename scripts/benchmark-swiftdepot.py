@@ -94,7 +94,7 @@ def signed_checkout():
 
 
 def profiled_build(checkout, manager, env):
-    task = "build" if manager == "xcode" else "build-swiftdepot"
+    task = "build-xcode" if manager == "xcode" else "build"
     start = time.perf_counter()
     phases = [("startup", start)]
     log = []
@@ -113,6 +113,8 @@ def profiled_build(checkout, manager, env):
         times[name] = times.get(name, 0) + finish - begin
     if not {"stage", "libraries", "sign", "verify", "publish"}.issubset(times):
         raise RuntimeError("Missing signed build phases")
+    if ("restore" in times) != (manager != "xcode"):
+        raise RuntimeError(f"Unexpected package manager for {manager}: {times}")
     return end - start, times
 
 

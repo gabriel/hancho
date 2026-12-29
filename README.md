@@ -249,7 +249,9 @@ app. Before switching checkouts or running local tests, quit Hancho Debug or run
 the signed XCTest host and restore the previous app when they finish.
 
 `mise build` stages and signs `dist/Hancho.app` without touching the shared app.
-`CONFIGURATION=release mise build` makes an optimized local build.
+Debug builds use [SwiftDepot](tools/swiftdepot/README.md) by default. Run
+`mise build-xcode` to use Xcode for both package resolution and compilation.
+`CONFIGURATION=release mise build` makes an optimized local build with Xcode.
 Use the mise commands for coordinated launches. Direct Xcode launches and older
 checkouts bypass the lock. If a hosted test is already running outside it, mise
 waits up to two minutes before reporting that Hancho Debug is busy. Source
@@ -286,18 +288,22 @@ This version starts with a fresh `-chat.sqlite` database. Older databases
 stay on disk. Downloaded model files stay in their existing folder.
 Reopen any separately imported GGUF you want to use.
 
-### Try SwiftDepot
+### Debug builds with SwiftDepot
 
-Run `mise build-swiftdepot` to build Hancho with [SwiftDepot](tools/swiftdepot/README.md).
-It restores locked dependencies into private worktree directories. After the
-first Xcode build, Debug builds reuse compiled Swift packages and the Rust
-runtime, compile Swift edits directly and sign the app on every build.
-The advisory GitHub update column can be five minutes old. Use
-`HANCHO_SWIFTDEPOT_REFRESH=1 mise build-swiftdepot` to force a fresh lookup.
+`mise setup`, `mise build`, `mise dev-open` and Debug test builds share
+SwiftDepot's private package directory for this worktree. After the first
+Xcode build, SwiftDepot can reuse compiled Swift packages and the Rust runtime
+across worktrees. It compiles Swift edits directly and signs the app on every
+build. Xcode still compiles the test host.
 
-Try `HANCHO_SWIFT_PM=swiftdepot mise setup` for restoration alone or
-`mise benchmark-swiftdepot -- --signed` for full builds and incremental edits.
-Ordinary `mise build`, betas and distribution builds stay on the Xcode path.
+Set `HANCHO_SWIFT_PM=xcode` to opt out for any of those commands, for example
+`HANCHO_SWIFT_PM=xcode mise dev-open`. To opt out for the whole shell, run
+`export HANCHO_SWIFT_PM=xcode`. Run `unset HANCHO_SWIFT_PM` to restore the
+default. Betas and distribution builds always use Xcode.
+
+The advisory GitHub update column can be five minutes old. Run
+`HANCHO_SWIFTDEPOT_REFRESH=1 mise build` to refresh it or
+`mise benchmark-swiftdepot -- --signed` to compare full builds and edits.
 
 ## Development
 
