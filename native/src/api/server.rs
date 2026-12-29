@@ -7,7 +7,7 @@ use futures_util::stream;
 use http_body_util::{BodyExt, Full, Limited, StreamBody, combinators::UnsyncBoxBody};
 use hyper::{
     Method, Request, Response, StatusCode,
-    body::{Bytes, Frame, Incoming},
+    body::{Body as _, Bytes, Frame, Incoming},
     header::{AUTHORIZATION, CONTENT_TYPE, HOST, ORIGIN},
     server::conn::http1,
     service::service_fn,
@@ -188,12 +188,15 @@ async fn route(
             "Use the loopback URL from Hancho in a native client.",
         ));
     }
-    let client = headers
+    let secret = headers
         .get(AUTHORIZATION)
         .filter(|_| headers.get_all(AUTHORIZATION).iter().count() == 1)
-        .and_then(|auth| auth.as_bytes().strip_prefix(b"Bearer "))
-        .and_then(|secret| hub.authenticate(secret))
+        .and_then(|auth| auth.to_str().ok())
+        .and_then(|text| text.split_once(' '))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("Bearer"))
+        .map(|(_, secret)| secret.as_bytes())
         .ok_or_else(Error::unauthorized)?;
+    let client = hub.authenticate(secret).ok_or_else(Error::unauthorized)?;
     let path = parts.uri.path();
     let model = hub.model();
     match (&parts.method, path) {
@@ -226,6 +229,16 @@ async fn route(
                     "Send application/json.",
                 ));
             }
+            let too_large = || {
+                Error::new(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "request_too_large",
+                    "Send at most 1 MiB of JSON.",
+                )
+            };
+            if body.size_hint().lower() > MAX_BODY as u64 {
+                return Err(too_large());
+            }
             let bytes = timeout(READ_LIMIT, Limited::new(body, MAX_BODY).collect())
                 .await
                 .map_err(|_| {
@@ -235,15 +248,12 @@ async fn route(
                         "Request body timed out.",
                     )
                 })?
-                .map_err(|_| {
-                    Error::new(
-                        StatusCode::PAYLOAD_TOO_LARGE,
-                        "request_too_large",
-                        "Send at most 1 MiB of JSON.",
-                    )
-                })?
+                .map_err(|_| too_large())?
                 .to_bytes();
             if path == "/api/show" {
+                if hub.authenticate(secret) != Some(client) {
+                    return Err(Error::unauthorized());
+                }
                 let show: Show =
                     serde_json::from_slice(&bytes).map_err(|_| Error::bad("Supply a model ID."))?;
                 if show.verbose {

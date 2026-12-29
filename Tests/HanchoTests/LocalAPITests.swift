@@ -263,4 +263,58 @@ import XCTest
         XCTAssertNil(workspace.status?.lastUsage)
         _ = try await request(api, "/api/generate", key, body: ["model": id, "prompt": "Private"], status: 404)
     }
+
+    func testStopIsBoundToOneTicketAndPressureIsCheckedBeforeDispatch() async throws {
+        var pressure: DispatchSource.MemoryPressureEvent? = .normal
+        let workspace = try open(pressure: { pressure })
+        let api = workspace.api
+        let key = try await api.createKey(label: "Local client")
+        let url = try await select(workspace)
+        workspace.toggle(url.path)
+        try await wait { !workspace.busy }
+        let id = try XCTUnwrap(api.modelID)
+        await api.enable()
+        api.signal.onChange = { [weak api] in api?.refreshQueue() }
+        func submit(status: Int) -> Task<String, Error> {
+            Task {
+                try await request(api, "/api/generate", key,
+                                  body: ["model": id, "prompt": "Hello", "stream": false], status: status)
+            }
+        }
+
+        let stopped = submit(status: 503)
+        try await wait { api.queued == 1 }
+        workspace.processAPIQueue()
+        let ticket = try XCTUnwrap(api.activeTicket)
+        workspace.stopAPIRequest(ticket)
+        _ = try await stopped.value
+        try await wait { !workspace.busy }
+        XCTAssertEqual(workspace.memoryAttempt?.outcome, "Stopped")
+        XCTAssertNil(workspace.status?.lastUsage)
+
+        let next = submit(status: 200)
+        try await wait { api.queued == 1 }
+        workspace.processAPIQueue()
+        XCTAssertNotEqual(api.activeTicket, ticket)
+        workspace.stopAPIRequest(ticket)
+        workspace.editDraft("Don’t send yet", chat: workspace.history.chat.id)
+        workspace.send()
+        workspace.stop()
+        let result = try await next.value
+        try await wait { !workspace.busy }
+        XCTAssertTrue(result.contains(#""response":"OK""#))
+        XCTAssertEqual(api.generation, 1)
+        XCTAssertEqual(workspace.history.draft, "Don’t send yet")
+        XCTAssertTrue(workspace.history.turns.isEmpty)
+
+        let blocked = submit(status: 503)
+        try await wait { api.queued == 1 }
+        pressure = nil
+        workspace.processAPIQueue()
+        _ = try await blocked.value
+        try await wait { !workspace.busy }
+        XCTAssertNil(workspace.status)
+        XCTAssertNil(api.modelID)
+        XCTAssertEqual(workspace.memoryAttempt?.outcome, "Pressure unavailable")
+    }
 }

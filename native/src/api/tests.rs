@@ -345,3 +345,56 @@ async fn official_clients() {
     ));
     assert_eq!(session.generation, 1);
 }
+
+#[test]
+fn request_limits_and_replacements_are_checked_before_admission() {
+    let hub = queue();
+    let (_server, port) = start(hub.clone());
+    let headers = format!(
+        "POST /api/chat HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {TOKEN}\r\nContent-Type: application/json\r\nExpect: 100-continue\r\n"
+    );
+    let mut large = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    large
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    write!(large, "{headers}Content-Length: 1048577\r\n\r\n").unwrap();
+    assert!(read(large).starts_with("HTTP/1.1 413"));
+
+    for status in [503, 401] {
+        let mut slow = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        slow.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        write!(slow, "{headers}Content-Length: {}\r\n\r\n", CHAT.len()).unwrap();
+        let mut interim = [0; 25];
+        slow.read_exact(&mut interim).unwrap();
+        assert_eq!(&interim, b"HTTP/1.1 100 Continue\r\n\r\n");
+        if status == 503 {
+            hub.publish(Some(ModelInfo {
+                generation: 2,
+                ..sample()
+            }));
+        } else {
+            hub.revoke(Some(1));
+        }
+        slow.write_all(CHAT.as_bytes()).unwrap();
+        assert!(read(slow).starts_with(&format!("HTTP/1.1 {status}")));
+        assert_eq!(hub.depth(), 0);
+    }
+}
+
+#[test]
+fn disconnect_after_first_text_cancels_inference() {
+    use std::io::{BufRead, BufReader};
+    let hub = queue();
+    let (_server, port) = start(hub.clone());
+    let mut reader = BufReader::new(send(port, "POST", "/api/chat", TOKEN, CHAT));
+    wait_for(|| hub.depth() == 1);
+    let ticket = hub.reserve().unwrap();
+    let job = hub.take(ticket.id).unwrap();
+    job.send(Event::Delta("first piece".into()));
+    let mut line = String::new();
+    while !line.contains("first piece") {
+        assert!(reader.read_line(&mut line).unwrap() > 0);
+    }
+    drop(reader);
+    wait_for(|| ticket.cancel.is_cancelled());
+}

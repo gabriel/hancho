@@ -29,10 +29,10 @@ struct ChatWindow: View {
             .sheet(item: $selectedStatus) { ModelStatusView(workspace: workspace, model: $0) }
             .sheet(item: $workspace.renamingChat) { RenameChat(workspace: workspace, chat: $0) }
             .alert("Switch the Shared Model?", isPresented: Binding(
-                get: { workspace.modelChange != nil }, set: { if !$0 { workspace.resolveChange(nil) } }
+                get: { workspace.modelChange != nil }, set: { if !$0 { workspace.modelChange = nil } }
             ), presenting: workspace.modelChange) { change in
                 Button("Switch Model") { workspace.resolveChange(change) }
-                Button("Cancel", role: .cancel) {}
+                Button("Cancel", role: .cancel) { workspace.resolveChange(nil) }
             } message: { change in
                 Text("Queued API requests will stop. Local clients will need the model ID for \(workspace.modelName(change.target)).")
             }

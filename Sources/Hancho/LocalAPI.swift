@@ -112,7 +112,7 @@ final class LocalAPI {
     }
 
     func setPort(_ value: UInt16) {
-        guard !running, !changing, value >= 1024 else { return }
+        guard !running, !changing, value >= 1024, value != port else { return }
         port = value
         defaults?.set(Int(port), forKey: "localAPIPort")
         error = nil
