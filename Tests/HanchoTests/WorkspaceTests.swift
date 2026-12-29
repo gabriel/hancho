@@ -335,6 +335,32 @@ import XCTest
         await workspace.shutdown()
     }
 
+    func testInstalledPickerUsesFullSelectionHistoryThenScore() throws {
+        let root = try directory()
+        let workspace = try open(root)
+        let models = workspace.pickerModels
+        let scored = models.compactMap { model in
+            model.modelSpecs?.catalogScore.map { (id: model.id, points: $0.points) }
+        }
+        let high = try XCTUnwrap(scored.max { $0.points < $1.points })
+        let low = try XCTUnwrap(scored.min { $0.points < $1.points })
+        XCTAssertGreaterThan(high.points, low.points)
+        let unscored = try XCTUnwrap(models.first { $0.modelSpecs?.catalogScore == nil })
+        workspace.installed = [low.id, unscored.id, high.id]
+        func installedIDs() -> [String] {
+            workspace.pickerModels.prefix(3).map(\.id)
+        }
+        XCTAssertEqual(installedIDs(), [high.id, low.id, unscored.id])
+
+        workspace.selectModel(unscored.id)
+        // A selection outside the short Recent list still outranks unused downloads.
+        for i in 0..<6 { try workspace.db.recordSelection("removed-\(i)") }
+        workspace.selectModel(low.id)
+        XCTAssertEqual(installedIDs(), [low.id, unscored.id, high.id])
+        workspace.selectModel(unscored.id)
+        XCTAssertEqual(installedIDs(), [unscored.id, low.id, high.id])
+    }
+
     func testArchivedModelReturnsToPickerWhileInstalled() throws {
         let directory = try directory()
         let workspace = try open(directory)

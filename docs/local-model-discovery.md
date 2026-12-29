@@ -5,6 +5,21 @@
 to reverse the order. Missing values stay at the end in either direction.
 Hancho remembers your sort and layout.
 
+## Compare quantizations
+
+In **List** and **Families**, expand a model with a variant count to see
+its files. Hancho groups builds with the same catalog display name and
+source repository. The parent shows shared details such as score and
+popularity once. Each file shows its quantization, estimated speed,
+estimated RAM, memory fit and download status. Select a file to see its benchmarks and setup.
+Closing the group leaves active downloads running.
+
+Search and filters apply to individual files. A single matching file opens
+directly. Sorting orders files within each group and places the group by
+its first file. For example, sorting by **Download** puts the model with
+the smallest matching file first. **For This Mac** marks the recommended
+file in each group of picks.
+
 ## Estimated speed
 
 **Est. t/s** shows one estimate of output tokens per second on your Mac
@@ -65,7 +80,7 @@ family, even when it’s collapsed. You can also
 choose a family from **All Families** in either layout or Control-click a
 model. Search, filters and **Archived Models** still apply within the
 selected family. Choose **All Families** or click the × to return to the
-previous layout and its saved groups. Shuffle picks only visible results.
+previous layout and its saved groups. Shuffle can reveal a variant in a closed model group within the visible results.
 Hiding a selected model closes its details and leaves any transfer running.
 
 [Unsloth’s Qwen4 35B A3B builds](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF)
@@ -89,10 +104,10 @@ counts the parameters used per token, including effective counts where
 published. **Download** sorts by file bytes. **Quant** identifies the
 quantization method and **Variant** its grade.
 
-**List** shows the build specs side by side. **Families** keeps them in
-the model name. Choose **Size**, **Active**, **Quant**, **Variant**,
-**Context** or **Released** from the sort menu to see that column in
-place of **Est. RAM**.
+The file label includes both method and grade, such as **UD-IQ3_XXS**.
+Choose **Quant** or **Variant** from the sort menu to sort by either part.
+In **Families**, choose **Size**, **Active**, **Context** or **Released**
+to see that column in place of **Est. RAM**.
 
 **Family** and **Version** stay in the sort menu without separate columns.
 Choose **Version** to put newer versions first, such as 3.10 before 3.9.
@@ -125,8 +140,10 @@ are attributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 ## For This Mac
 
 Choose **For This Mac** from the sort menu for a short list of compatible
-models with recorded chat results. The compact chat picker keeps this
-hardware-aware order within its recent, installed and available choices.
+models with recorded chat results. The chat picker uses this order for
+available downloads. Under **Installed**, the models you selected most
+recently come first. Models with no selection history follow in descending
+**Score** order, with unscored models last. Ties keep the **For This Mac** order.
 
 1. Apply the chosen search, filters and archive view. **Runnable** is optional.
    Installed or running archived weights stay in the main list.

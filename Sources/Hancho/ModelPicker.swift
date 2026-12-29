@@ -37,7 +37,8 @@ struct LocalModelPicker: View {
                 details: model.pickerDetails(speed: GenerationSpeed(model))
             )
         }
-        let recent = workspace.recentIDs.compactMap { id in choices.first { $0.id == id } }
+        // Keep the short Recent section independent of the full Installed history.
+        let recent = workspace.recentIDs.prefix(6).compactMap { id in choices.first { $0.id == id } }
         ModelPickerContent(
             models: choices, recentModels: recent, selectedModelID: selection, runningModelID: workspace.status?.id,
             selectModel: { select($0.value) }, configureLocalModels: configure, showsRecents: showsRecents
@@ -116,7 +117,8 @@ struct LocalModelsView: View {
             let fits = workspace.contextFits[model.id]
             let speed = estimateSpeed(model)
             return LocalModelRow(
-                id: model.id, name: model.name, help: [model.id, model.pickerDetails(speed: speed)].joined(separator: "\n"),
+                id: model.id, name: model.name, variantGroup: model.isFile ? nil : model.displayName,
+                help: [model.id, model.pickerDetails(speed: speed)].joined(separator: "\n"),
                 searchTerms: model.searchTerms, descriptor: model,
                 status: status?.title,
                 isRunning: status?.phase == .running || status?.phase == .loaded, installed: state == .installed,
