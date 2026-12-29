@@ -63,3 +63,11 @@ The screenshot shows the menu bar’s All Usage tab, with compact gauges, icon h
 ## Delegated verification after integrating the model list update
 
 > Monitor the updated PR after integrating the estimated RAM column. Follow all automatic checks with GitHub CLI. Coordinate before edits, fix related failures, commit, push and recheck. No merging, deployments, app launches or local GUI tests. Clean up your processes and return the tested SHA and run links. This prompt is logged.
+
+## User follow-up
+
+> In the window memory status button.. just show same UI as menubar (icon + percentage)
+
+## Delegated verification of the toolbar button
+
+> Monitor the updated PR for the icon and percentage toolbar button. Follow all automatic checks with GitHub CLI and recheck any updated head. Coordinate before edits, fix related failures, commit, push and recheck. No merging, deployments, app launches or local GUI tests. Clean up your processes and report the tested SHA and run links. This prompt is logged.

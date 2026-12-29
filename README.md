@@ -114,7 +114,8 @@ Mac’s installed RAM. It accounts for other apps and Metal and uses at most
 alone would exhaust the Mac’s maximum model budget. The current estimate
 takes precedence over a past test.
 
-Click the memory percentage in the toolbar to open **Model Status**.
+The memory chip in the chat toolbar shows the percentage of RAM that’s
+free or cached. Hover for model status or click to open **Model Status**.
 **Overview** shows free RAM and caches macOS can reuse. **Details**
 shows Hancho’s GPU memory, an estimate of app memory macOS can compress
 or move to disk, and how much disk space is in use for swap. These

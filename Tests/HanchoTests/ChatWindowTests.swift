@@ -17,6 +17,7 @@ import XCTest
         window.makeKeyAndOrderFront(nil)
         defer { close(window) }
         try await capture(window, name: "memory-toolbar")
+        try assertCompactMemoryButton(in: window)
 
         let items = try XCTUnwrap(window.toolbar?.visibleItems)
         XCTAssertTrue(items.contains { $0.label == "Models" })
@@ -108,6 +109,8 @@ import XCTest
         workspace.observeLoad(loaded, model: model)
         workspace.status?.lastUsage = LocalModelUsage(inputTokens: 2656, cachedInputTokens: 2614, outputTokens: 152)
         workspace.finishInference()
+        try await capture(window, name: "memory-toolbar-loaded")
+        try assertCompactMemoryButton(in: window)
         try await capture(popover, name: "memory-context-summary", afterDisclosure: true)
         let contextHeight = popover.frame.height
         try selectMemoryTab(.details, in: popover)
@@ -176,6 +179,12 @@ import XCTest
         XCTAssertNil(workspace.memoryAttempt?.failure)
         try await capture(popover, name: "memory-released", afterDisclosure: true)
         await workspace.shutdown()
+    }
+
+    private func assertCompactMemoryButton(in window: NSWindow, file: StaticString = #filePath, line: UInt = #line) throws {
+        let status = try XCTUnwrap(window.toolbar?.visibleItems?.last?.view, file: file, line: line)
+        // Allow room for three digits and toolbar padding, even with a long model name.
+        XCTAssertLessThan(status.bounds.width, 110, file: file, line: line)
     }
 
     private func assertMemoryDetailsFit(in popover: NSWindow, file: StaticString = #filePath, line: UInt = #line) throws {
