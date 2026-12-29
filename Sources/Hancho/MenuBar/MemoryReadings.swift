@@ -150,7 +150,16 @@ struct MemoryBoard {
     }
 
     var pinned: [MemoryReading] {
-        rows.filter { layout.pins.contains($0.id) && !$0.isPriority(options) }
+        rows.filter { layout.pins.contains($0.id) && !isOnPriority($0) }
+    }
+
+    /// Shortfalls accompany a failed attempt. They can be pinned independently
+    /// without duplicating the diagnostic or sending a second notification.
+    private func isOnPriority(_ row: MemoryReading) -> Bool {
+        if row.id == .systemShortfall || row.id == .metalShortfall {
+            return rows.contains { $0.id == .outcome && $0.isPriority(options) }
+        }
+        return row.isPriority(options)
     }
 
     var strip: [MemoryCard] {
@@ -158,7 +167,7 @@ struct MemoryBoard {
         return Array(cards.compactMap { card -> MemoryCard? in
             var result = card
             result.readings = card.readings.filter {
-                layout.pins.contains($0.id) && (!options.priorityOnly || $0.isPriority(options))
+                layout.pins.contains($0.id) && (!options.priorityOnly || isOnPriority($0))
             }
             return result.readings.isEmpty ? nil : result
         }.prefix(options.maxSources))

@@ -36,7 +36,7 @@ struct HanchoApp: App {
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesCommand(updater: delegate.updater)
                 if delegate.memoryMenu.preferences.options.enabled {
-                    Button("Show Memory in Menu Bar") { delegate.memoryMenu.toggle() }
+                    Button("Toggle Memory Panel") { delegate.memoryMenu.toggle() }
                 }
             }
             if case .success(let workspace) = delegate.workspace {

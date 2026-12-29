@@ -19,11 +19,13 @@ struct MemoryAlertTracker {
         var notices: [MemoryNotice] = []
         var next: [MemoryMetric: Set<MemoryAlert>] = [:]
         let options = board.options
-        for row in board.rows {
+        let rows = board.rows
+        let capacities = board.sample.capacities
+        for row in rows {
             var prior = active[row.id] ?? []
             var current = row.alerts
-            if let limit = board.sample.capacities[row.id] {
-                let left = 100 * (1 - Double(limit.used) / Double(limit.total))
+            if let limit = capacities[row.id] {
+                let left = 100 * Double(limit.total - min(limit.used, limit.total)) / Double(limit.total)
                 if current.contains(.critical) { current.insert(.warning) }
                 if left <= Double(options.warning + 2), prior.contains(.warning) { current.insert(.warning) }
                 if left <= Double(options.critical + 2), prior.contains(.critical) { current.insert(.critical) }
@@ -39,7 +41,7 @@ struct MemoryAlertTracker {
             }
         }
         active = next
-        pressure = board.rows.first { $0.id == .pressure }?.level ?? .regular
+        pressure = rows.first { $0.id == .pressure }?.level ?? .regular
         attempt = board.sample.attempt?.started
         return notices
     }

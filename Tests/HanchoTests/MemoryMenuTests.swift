@@ -228,6 +228,17 @@ import XCTest
         XCTAssertEqual(board.priority.first?.id, .outcome)
         XCTAssertFalse(board.cards.map(\.title).joined().contains("Glimmer"))
         XCTAssertFalse(board.cards.flatMap(\.details).map(\.value).joined().contains("Private"))
+        options.privacy = false
+        options.priorityOnly = true
+        var layout = MemoryLayoutChoice()
+        layout.pins = [.systemShortfall, .metalShortfall]
+        let pinned = MemoryBoard(sample: board.sample, options: options, layout: layout)
+        XCTAssertTrue(pinned.pinned.isEmpty)
+        XCTAssertEqual(pinned.strip.flatMap(\.readings).map(\.id), [.systemShortfall, .metalShortfall])
+        options.priority.remove(.failure)
+        let quiet = MemoryBoard(sample: board.sample, options: options, layout: layout)
+        XCTAssertTrue(quiet.strip.isEmpty)
+        XCTAssertEqual(quiet.pinned.map(\.id), [.systemShortfall, .metalShortfall])
     }
 
     func testAlertsFireOnceWithRecoveryAndIndependentPriority() {
@@ -253,6 +264,7 @@ import XCTest
         XCTAssertTrue(notices(29).isEmpty)
         XCTAssertEqual(notices(10), [.critical])
         XCTAssertTrue(notices(11).isEmpty)
+        XCTAssertTrue(notices(12).isEmpty)
         XCTAssertTrue(notices(9).isEmpty)
         XCTAssertTrue(notices(30).isEmpty)
         XCTAssertTrue(notices(50).isEmpty)
@@ -295,6 +307,57 @@ import XCTest
 }
 
 extension ChatWindowTests {
+    func testMenuFollowsARealGGUFReplyAndUnloadsTheResidentModel() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: root.lastPathComponent))
+        defer { defaults.removePersistentDomain(forName: root.lastPathComponent) }
+        let model = root.appending(path: "Menu integration.gguf")
+        try TinyModel.write(to: model)
+        let workspace = try Workspace(database: root.appending(path: "menu-live.sqlite"),
+                                      modelStorage: .init(override: root), runtime: NativeRuntime(),
+                                      readPressure: { .normal })
+        removeFixture(root, afterClosing: workspace)
+        workspace.saveProject(try XCTUnwrap(workspace.editor), model: nil)
+        let chat = try XCTUnwrap(workspace.history.chat)
+        let menu = MemoryMenuController(workspace: workspace, updater: AppUpdater(),
+                                        preferences: MemoryPreferences(defaults: defaults),
+                                        readSystem: { Fixture.system })
+        menu.start()
+        defer { menu.stop() }
+
+        func settle(_ condition: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(30)
+            while (workspace.busy || !condition()) && ContinuousClock.now < deadline {
+                if let message = workspace.storageError ?? workspace.currentError { return XCTFail(message) }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertFalse(workspace.busy)
+            XCTAssertTrue(condition())
+        }
+        workspace.openFile(model, for: workspace.modelTarget)
+        try await settle { workspace.selectedModel != nil }
+        workspace.editDraft("Hello", chat: chat.id)
+        workspace.send()
+        try await settle { menu.board.sample.model?.lastUsage?.outputTokens == 1 }
+        let memory = try XCTUnwrap(workspace.status?.memory)
+        XCTAssertEqual(menu.board.rows.first { $0.id == .buffers }?.value, MemoryReading.bytes(memory.bufferBytes))
+        XCTAssertEqual(menu.board.rows.first { $0.id == .window }?.compact, "1K")
+        workspace.editDraft("Another?", chat: chat.id)
+        workspace.send()
+        try await settle { (menu.board.sample.model?.lastUsage?.cachedInputTokens ?? 0) > 0 }
+        XCTAssertEqual(workspace.history.turns.map(\.response), ["OK", "Again"])
+        XCTAssertTrue(menu.board.rows.contains { $0.id == .reused && ($0.fraction ?? 0) > 0 })
+        menu.show()
+        let panel = try XCTUnwrap(menu.panel)
+        try await capture(panel, name: "menu-gguf")
+        try click(NSPoint(x: 210, y: 73), in: panel)
+        try await settle { workspace.status == nil && menu.board.sample.model == nil }
+        XCTAssertFalse(menu.board.rows.contains { $0.id == .buffers || $0.id == .usage })
+        menu.stop()
+        await workspace.shutdown()
+    }
+
     func testMemoryStatusItemPanelAndPreferences() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -351,12 +414,24 @@ extension ChatWindowTests {
         try click(NSPoint(x: 260, y: panel.frame.height - 26), in: panel)
         try await waitFor("All Usage opens") { menu.tab == .all }
         try await capture(panel, name: "menu-all")
+        try click(NSPoint(x: 229, y: panel.frame.height - 102), in: panel)
+        try await waitFor("Clicking toggles all limits to Used") { menu.board.options.amount == .used }
+        XCTAssertEqual(menu.board.rows.first(where: { $0.id == .ram })?.value, "28 GiB")
+        try click(NSPoint(x: 229, y: panel.frame.height - 102), in: panel)
+        try await waitFor("Clicking again restores Left") { menu.board.options.amount == .left }
         try click(NSPoint(x: 230, y: 24), in: panel)
         try await waitFor("Customize starts") { menu.customizing }
         try await capture(panel, name: "menu-customize")
-        preferences.togglePin(.ram)
+        try click(NSPoint(x: 32, y: panel.frame.height - 133), in: panel)
+        try await waitFor("Unchecking a reading removes it from the strip") {
+            !menu.board.strip.flatMap(\.readings).contains { $0.id == .ram }
+        }
         try press("z", code: 6, flags: .command)
         XCTAssertTrue(preferences.layout.pins.contains(.ram))
+        try click(NSPoint(x: 291, y: panel.frame.height - 65), in: panel)
+        try await waitFor("Customize opens Display directly") { menu.settings == .display }
+        try press("\u{1b}", code: 53)
+        XCTAssertTrue(menu.customizing)
         try press(",", code: 43, flags: .command)
         XCTAssertEqual(menu.settings, .general)
         try await capture(panel, name: "menu-general")

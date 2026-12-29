@@ -71,6 +71,7 @@ struct MemoryPriorityView: View {
                         ForEach(gaps) { row in
                             HStack { Text(row.label); Spacer(); Text(row.value).foregroundStyle(.red) }
                                 .help(row.help)
+                                .contextMenu { if let menu { row.actions(menu) } }
                         }
                         if gaps.count == 2 {
                             Text("These shortfalls overlap in unified memory.")
