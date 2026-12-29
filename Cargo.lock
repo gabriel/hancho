@@ -363,7 +363,7 @@ dependencies = [
 [[package]]
 name = "fritz-gguf"
 version = "0.1.1"
-source = "git+https://github.com/gabriel/fritz.git?rev=5276cf53f05ea3fbfc4347021f70fa4c420fbf64#5276cf53f05ea3fbfc4347021f70fa4c420fbf64"
+source = "git+https://github.com/gabriel/fritz.git?rev=414c492515646c49243fa539f759a12dea2203e1#414c492515646c49243fa539f759a12dea2203e1"
 dependencies = [
  "anyhow",
  "fs2",
@@ -964,7 +964,7 @@ dependencies = [
 [[package]]
 name = "model-catalog"
 version = "0.2.0"
-source = "git+https://github.com/gabriel/model-catalog.git?rev=7f32ed59f258a198535b57643de0691d8cb2b727#7f32ed59f258a198535b57643de0691d8cb2b727"
+source = "git+https://github.com/gabriel/model-catalog.git?rev=47fb4c3ef0d6fed82a1e302c0b4ac33fd081be86#47fb4c3ef0d6fed82a1e302c0b4ac33fd081be86"
 dependencies = [
  "ring",
  "rusqlite",
