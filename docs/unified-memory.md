@@ -8,19 +8,19 @@ or cached memory. File cache, other apps and swap changed between runs.
 
 ## Read Model Status
 
-Click the memory percentage in the toolbar to see memory pressure, how
+Click the memory percentage in the toolbar. **Summary** shows pressure, how
 much RAM is free or cached, and whether a local model is running. A loaded
 model also shows its buffers and context. If a load fails, any measured
 shortfall stays visible here.
 
-Choose **Show details** for a short explanation of the current pressure.
+Choose **Details** for a breakdown of memory use.
 The readings refresh about once per second while the popover is open.
 
 - **Hancho GPU memory (Metal)** shows how much memory Hancho has allocated
   for GPU work. The interface can use some even when no model is loaded.
   On Apple silicon the CPU and GPU share RAM, so adding this figure to
   the model buffers would count some memory twice.
-- **Pageable app memory** estimates how much memory macOS could compress
+- **Pageable apps** estimates how much memory macOS could compress
   or move to disk. Apps may still need that memory, so counting all of
   it as free can overstate how much room you have for a model.
 - **Swap on disk** is disk space macOS uses to free up RAM. A nonzero
@@ -187,7 +187,7 @@ is ready. Metal must have room under its ordinary budget. A warning or
 another app taking that space can delay growth, even with 3.50 GiB of
 additional pageable app memory.
 
-**Show details** reports whether the window grew or shrank while idle.
+**Details** reports whether the window grew or shrank while idle.
 The menu bar’s **All Usage** view shows the change in buffer space.
 Other apps and macOS can use released space immediately, so the change
 in free memory may differ. A shrink frees the old cache first. Hancho

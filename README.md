@@ -114,12 +114,12 @@ alone would exhaust the Mac’s maximum model budget. The current estimate
 takes precedence over a past test.
 
 Click the memory percentage in the toolbar to open **Model Status**.
-The percentage counts free RAM and caches macOS can reuse. **Show details**
+**Summary** shows free RAM and caches macOS can reuse. **Details**
 shows Hancho’s GPU memory, an estimate of app memory macOS can compress
 or move to disk, and how much disk space is in use for swap. These
 readings are available even with no model loaded.
 
-For a loaded model, **Show details** breaks its memory down into weights,
+For a loaded model, **Details** breaks its memory down into weights,
 conversation cache and working space. Select the model for batch sizes,
 cache precision, time to first visible text and output tokens per second.
 For swap activity, GPU limits and prompt reuse, open **All Usage** in the
@@ -144,7 +144,7 @@ when a model is loaded.
 Between replies, Hancho can shrink the window when memory runs low and
 grow it again when there’s room. It keeps the weights loaded. Shrinking
 clears the prompt cache, so the next reply processes the saved chat again.
-**Show details** reports whether the window grew or shrank.
+**Details** reports whether the window grew or shrank.
 [How idle resizing works](docs/unified-memory.md#when-the-window-changes-between-replies)
 explains when Hancho waits and how much space it leaves for macOS.
 

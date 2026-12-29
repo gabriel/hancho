@@ -1,3 +1,4 @@
+import FritzChatUI
 import FritzUpdates
 import ServiceManagement
 import SwiftUI
@@ -84,7 +85,7 @@ struct MemorySettingsView: View {
             VStack(alignment: .leading, spacing: 0) { content() }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 2)
-                .memoryCard()
+                .memoryUsageCard()
         }
     }
 
