@@ -43,7 +43,8 @@ In the model picker, type a search and press Return to select the first match.
 
 Open **Models → Local Models…** to compare downloads. The highest
 [**Score**](docs/local-model-discovery.md#how-the-score-works) comes first.
-Expand a model for the source. Qwen4 35B A3B builds share the
+Expand a model with multiple variants to compare its quantizations.
+Select a file to see the score source and download controls. Qwen4 35B A3B builds share the
 [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/models/qwen4-35b-a3b)
 at Xhigh. A dash means the shared catalog has no score for that model.
 
@@ -53,7 +54,7 @@ first. Click again for the slowest. **Model Status** also shows the measured
 speed of your last reply.
 
 **Popularity** shows all-time Hugging Face downloads across each source
-repository. Click it for the most downloads first. **Download** sorts by file
+repository once per model. Click it for the most downloads first. **Download** sorts by file
 size. You can also sort by total or active parameters, quantization or
 variant. Click a column again to reverse the order. For numeric version
 ordering, choose **Version** in the sort menu.
@@ -61,9 +62,9 @@ ordering, choose **Version** in the sort menu.
 Choose **Families** to browse by family and major version. For example,
 expand **Qwen → 4.x** to see the Qwen4 builds. Collapse a version or the
 whole family. Click the filter icon beside a family to compare its versions.
-**All Families** restores the previous view. Shuffle picks another visible
-result. **Runnable** includes models estimated to fit the current memory
-budget with a shorter chat window or 8-bit cache.
+**All Families** restores the previous view. Shuffle reveals another matching file
+in an open family or version. **Runnable** includes builds estimated to fit the
+current memory budget with a shorter chat window or 8-bit cache.
 Choose **For This Mac** for up to three compatible picks from different
 families that passed three chat checks.
 
@@ -334,7 +335,7 @@ A sibling checkout is unnecessary.
 | `swift-settings-ui` | Native macOS Settings sidebar, forms and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/5f4489be8f09900ff544c5e1840714b078471bcb/Sources).
+Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/1c846357d50029457354920cd459cc8ab6bc0189/Sources).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 

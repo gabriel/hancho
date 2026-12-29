@@ -5,6 +5,21 @@
 to reverse the order. Missing values stay at the end in either direction.
 Hancho remembers your sort and layout.
 
+## Compare quantizations
+
+In **List** and **Families**, expand a model with a variant count to see
+its files. Hancho groups builds with the same catalog display name and
+source repository. The parent shows shared details such as score and
+popularity once. Each file shows its quantization, estimated speed, memory
+fit and download status. Select a file to see its benchmarks and setup.
+Closing the group leaves active downloads running.
+
+Search and filters apply to individual files. A single matching file opens
+directly. Sorting orders files within each group and places the group by
+its first file. For example, sorting by **Download** puts the model with
+the smallest matching file first. **For This Mac** marks the recommended
+file in each group of picks.
+
 ## Estimated speed
 
 **Est. tokens/s** shows the estimated range of output tokens per second on
@@ -63,7 +78,7 @@ family, even when it’s collapsed. You can also
 choose a family from **All Families** in either layout or Control-click a
 model. Search, filters and **Archived Models** still apply within the
 selected family. Choose **All Families** or click the × to return to the
-previous layout and its saved groups. Shuffle picks only visible results.
+previous layout and its saved groups. Shuffle can reveal a variant in a closed model group within the visible results.
 Hiding a selected model closes its details and leaves any transfer running.
 
 [Unsloth’s Qwen4 35B A3B builds](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF)
@@ -87,10 +102,10 @@ counts the parameters used per token, including effective counts where
 published. **Download** sorts by file bytes. **Quant** identifies the
 quantization method and **Variant** its grade.
 
-**List** shows the build specs side by side. **Families** keeps them in
-the model name. Choose **Size**, **Active**, **Quant**, **Variant**,
-**Context** or **Released** from the sort menu to see that column in
-place of **Est. RAM**.
+The file label includes both method and grade, such as **UD-IQ3_XXS**.
+Choose **Quant** or **Variant** from the sort menu to sort by either part.
+In **Families**, choose **Size**, **Active**, **Context** or **Released**
+to see that column in place of **Est. RAM**.
 
 Versions stay in model names. Choose **Version** in the sort menu to put
 newer versions first, such as 3.10 before 3.9. Choose it again to reverse

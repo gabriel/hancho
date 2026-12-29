@@ -29,3 +29,7 @@ It hides models that can run with a shorter context or 8-bit cache
 ## Checks after integrating model grouping
 
 > Recheck gabriel/hancho #57 after integrating the model grouping changes in /Users/local/projects/hancho-runnable. Monitor the new head through all automatic checks. Coordinate before editing, fix change-related failures, commit, push and recheck. No merges, local launches or local tests. Report the SHA, results and blockers. This prompt is logged.
+
+## Hancho grouping integration
+
+> Recheck Hancho #57 after merging main with #58 in /Users/local/projects/hancho-runnable. Monitor every check on the new head through completion. Coordinate before edits, fix change-related failures, commit, push and recheck. No merges, local launches or local tests. Report SHA and results. This prompt is logged.
