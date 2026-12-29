@@ -9,3 +9,7 @@ The attached screenshot shows the idle toolbar popover with memory pressure, RAM
 ## Delegated PR monitoring
 
 > Monitor all automatic checks on gabriel/hancho branch codex/simplify-memory-popover using GitHub CLI. Work in /Users/local/projects/hancho. Diagnose any failures, coordinate with me before editing, fix related failures, commit and push fixes, and recheck updated heads. Do not merge, deploy, launch apps, or run GUI tests locally. Clean up processes you start. Report the tested SHA, results, and run links. This prompt is logged.
+
+## Delegated GUI test fix
+
+> Please use the existing click helper as proposed, keeping the same offset from the top for collapse. Keep the Models toolbar assertion and height, collapse, and scroll checks. Use darkAqua for the idle test window to match the request screenshot. Update only Tests/HanchoTests/ChatWindowTests.swift and include my pending prompt log change with your commit. Push and monitor all checks on the updated head. Coordinate before further edits.
