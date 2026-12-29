@@ -1,27 +1,32 @@
 # SwiftDepot
 
-SwiftDepot is an experimental Rust installer for locked Swift packages. It
-targets the repeated setup cost of building the same project in several Git
-worktrees. Hancho can try it without changing the Xcode project, the Swift
-manifests, the app's Rust dependency graph, or any pins.
+SwiftDepot is Hancho's default installer for locked Swift packages in Debug
+builds. The Rust CLI shares a cache across Git worktrees and uses the existing
+Xcode project, Swift manifests and pins.
 
-## Try it in Hancho
+## Build Hancho
 
 From the repo root after `mise install`, run any of these commands.
 
 ```sh
-mise build-swiftdepot
-HANCHO_SWIFT_PM=swiftdepot mise setup
-HANCHO_SWIFT_PM=swiftdepot mise build-tests
+mise setup
+mise build
+mise build-tests
 ```
 
-`mise build-swiftdepot` runs `HANCHO_SWIFT_PM=swiftdepot mise build`.
-It builds the `swiftdepot` CLI, restores dependencies and stages the signed
-`dist/Hancho.app` without opening it. The same environment variable works for
-local Release builds, development launches and local test builds. Omit it or
-set `HANCHO_SWIFT_PM=xcode` to return to the default. Beta library updates
-and distribution builds always take the native path. All locked Xcode
-invocations keep `-onlyUsePackageVersionsFromResolvedFile`.
+`mise build` builds the `swiftdepot` CLI as needed, restores dependencies and
+stages the signed `dist/Hancho.app` without opening it. Setup, development
+launches and Debug test builds use the same package directory.
+
+Run `mise build-xcode` or `HANCHO_SWIFT_PM=xcode mise build` to use Xcode
+for resolution and compilation. The environment variable also works with
+`mise setup`, `mise dev-open` and `mise build-tests`. Use the same setting for
+building and running the test host so both commands use the same DerivedData.
+
+Local Release builds default to Xcode. To request SwiftDepot restoration
+explicitly, use `mise build-swiftdepot` or `HANCHO_SWIFT_PM=swiftdepot`.
+Beta library updates and distribution builds always take the native path.
+All locked Xcode invocations keep `-onlyUsePackageVersionsFromResolvedFile`.
 
 ## What runs
 
@@ -80,14 +85,14 @@ object directory. Failed compiles and links stop the build.
 Every successful build still stages a separate app, embeds its checkout ID,
 copies licenses, checks Git revisions, signs Sparkle and the app, and verifies
 the signature. Only the advisory upstream update column can use a five-minute
-cache in Debug. Run `HANCHO_SWIFTDEPOT_REFRESH=1 mise build-swiftdepot` to
+cache in Debug. Run `HANCHO_SWIFTDEPOT_REFRESH=1 mise build` to
 refresh it. Beta builds always check live revisions before signing.
 
 This adapter implements Hancho's Debug settings and links the objects from
 Xcode's own link file list. Changes to the supported settings, frameworks
 or script phases select the Xcode path until the direct compiler arguments
 have been reviewed. SDK or toolchain overrides may also select Xcode.
-Use `HANCHO_SWIFTDEPOT_BUILD=xcode mise build-swiftdepot` to restore packages
+Use `HANCHO_SWIFTDEPOT_BUILD=xcode mise build` to restore packages
 with SwiftDepot and compile with Xcode. This is useful for debugger sessions
 that need the original dependency source paths. Tests, local Release and
 distribution builds keep Xcode compilation.
@@ -103,8 +108,8 @@ receipts, `CompilationCache.noindex`, advisory updates and `HanchoDebug`.
 The latter contains the compiled products and compiler-managed SDK module
 caches. A Debug entry is roughly 490 MiB before APFS block sharing.
 Worktree-specific files live under
-`worktrees/<checkout-key>/DerivedData-swiftdepot`, separate from the
-default DerivedData directory.
+`worktrees/<checkout-key>/DerivedData-swiftdepot`. Xcode-only builds use
+`worktrees/<checkout-key>/DerivedData`.
 
 An online restore can refetch evicted Git pins and ask SwiftPM to recover
 missing binary artifacts. If a digest differs, the installer leaves the
@@ -143,14 +148,15 @@ Use `--signed` for end-to-end app development. It creates disposable worktrees
 at the current commit, uses a separate build directory for each path and
 rotates their order. Each path gets one unmeasured warmup. There is no
 separate setup command. Each round measures a fresh build, a no-change repeat
-and two Swift edits. It compares `mise build`, the original SwiftDepot Xcode path
-(`swiftdepot+xcode`) and `mise build-swiftdepot`. It checks the signed bundle, app
+and two Swift edits. It compares `mise build-xcode` (`xcode`), SwiftDepot
+restoration with Xcode compilation (`swiftdepot+xcode`) and the default
+`mise build` (`swiftdepot`). It checks the signed bundle, app
 identity, pinned revisions, report and edited text in the executable. A
 measured SwiftDepot build must actually reuse the compiled dependencies. The
 benchmark leaves the current checkout and its staged app alone.
 
 The output includes elapsed seconds for each phase. For a single build, use
-`HANCHO_BUILD_PROFILE=1 mise build-swiftdepot` to emit phase markers. To isolate
+`HANCHO_BUILD_PROFILE=1 mise build` to emit phase markers. To isolate
 the effect of caching GitHub data, set `HANCHO_SWIFTDEPOT_REFRESH=1` on the
 benchmark command.
 

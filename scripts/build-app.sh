@@ -27,9 +27,11 @@ if [[ "${1:-}" == --quit ]]; then
   exec "$tool" debug-app quit
 fi
 
-# Experimental package state and build products stay out of native builds.
-# Beta resolution and distribution always use the release tool's standard paths.
-manager="${HANCHO_SWIFT_PM:-xcode}"
+# Setup, app builds and test hosts must select the same package directory.
+default_manager=xcode
+if [[ "$config" == Debug ]]; then default_manager=swiftdepot; fi
+manager="${HANCHO_SWIFT_PM:-$default_manager}"
+# Updates, beta dependencies and distribution always use native resolution.
 if [[ -n "${HANCHO_BETA_LIBRARIES:-}" || "${1:-}" == --resolve || "${1:-}" == --distribution ]]; then
   manager=xcode
 fi

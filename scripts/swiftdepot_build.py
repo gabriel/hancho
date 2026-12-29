@@ -141,12 +141,12 @@ def seed(derived, product, destination, sources):
     paths = shlex.split((objects / "Hancho.SwiftFileList").read_text())
     inputs = [str(p.parent.resolve() / p.name) for p in map(Path, paths)]
     if sorted(inputs) != sorted(sources) or len({Path(p).stem for p in sources}) != len(sources):
-        raise SystemExit("swiftdepot: Xcode source list changed. Regenerate the project or use mise build.")
+        raise SystemExit("swiftdepot: Xcode source list changed. Regenerate the project or use mise build-xcode.")
     links = [Path(line).resolve() for line in (objects / "Hancho.LinkFileList").read_text().splitlines()]
     packages = [p for p in links if p.parent == product.parent]
     if (not packages or {p.stem for p in links if p.parent == objects} != {Path(p).stem for p in sources}
             or any(p.suffix != ".o" or p.parent not in (objects, product.parent) for p in links)):
-        raise SystemExit("swiftdepot: unsupported Xcode link inputs. Use mise build.")
+        raise SystemExit("swiftdepot: unsupported Xcode link inputs. Use mise build-xcode.")
     with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
         staging = Path(temp) / "entry"
         modules = staging / "modules"

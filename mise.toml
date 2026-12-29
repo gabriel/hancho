@@ -27,7 +27,12 @@ description = "Resolve locked Cargo and Swift packages"
 run = "scripts/with-build.sh scripts/build-app.sh --setup"
 
 [tasks.build]
-description = "Build and sign dist/Hancho.app"
+description = "Build and sign dist/Hancho.app (SwiftDepot by default for Debug)"
+run = "scripts/with-build.sh scripts/build-app.sh"
+
+[tasks.build-xcode]
+description = "Resolve packages and build Hancho with Xcode only"
+env = { HANCHO_SWIFT_PM = "xcode" }
 run = "scripts/with-build.sh scripts/build-app.sh"
 
 [tasks.build-swiftdepot]
