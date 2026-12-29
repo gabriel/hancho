@@ -244,8 +244,9 @@ import XCTest
         let workspace = try Workspace(database: root.appending(path: "chat.sqlite"), modelStorage: storage(),
                                       runtime: NativeRuntime())
         XCTAssertEqual(workspace.modelsDirectory, root)
-        let first = try XCTUnwrap(workspace.models.first)
-        let second = try XCTUnwrap(workspace.models.last)
+        // Each folder gets one placeholder for a single-file download.
+        let first = try XCTUnwrap(workspace.models.first { $0.id == "qwen4-35b-a3b-iq1_m" })
+        let second = try XCTUnwrap(workspace.models.first { $0.id == "qwen4-35b-a3b-iq3_xxs" })
         let original = first.url(in: root)
         try Data().write(to: original)
         try Data().write(to: second.url(in: custom))
