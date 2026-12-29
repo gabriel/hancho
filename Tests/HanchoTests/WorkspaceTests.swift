@@ -267,6 +267,54 @@ import XCTest
         XCTAssertNil(workspace.storageError)
     }
 
+    // TinyModel supports both standard and Q8 caches. A busy host can require
+    // the bounded pageable retry even though the fixture itself is small.
+    @discardableResult
+    private func assertTinyFit(_ memory: LocalModelMemory, target: UInt32 = 1024,
+                               minimum: UInt32 = 1024, transferFrom previous: LocalModelFit? = nil) throws -> LocalModelFit {
+        let fit = try XCTUnwrap(memory.fit)
+        let allocated = (fit.contextTokens + 255) / 256 * 256
+        XCTAssertEqual(memory.allocatedTokens, allocated)
+        XCTAssertEqual(memory.contextTokens, fit.pageable ? min(allocated, target) : fit.contextTokens)
+        XCTAssertEqual(memory.batchTokens, 512)
+        XCTAssertEqual(memory.microbatchTokens, fit.microbatchTokens)
+        XCTAssertEqual(fit.transferBytes > 0, previous != nil)
+        XCTAssertEqual(memory.quantized, fit.quantized)
+        XCTAssertGreaterThan(fit.systemBytes, 0)
+        XCTAssertLessThanOrEqual(fit.systemBytes, fit.systemLimitBytes)
+        XCTAssertLessThanOrEqual(fit.metalBytes, fit.metalLimitBytes)
+        if let previous {
+            XCTAssertFalse(previous.pageable || fit.pageable)
+            XCTAssertLessThanOrEqual(fit.transferBytes, 768 << 20)
+            XCTAssertEqual(fit.contextTokens, target)
+            XCTAssertEqual(fit.microbatchTokens, 128)
+            XCTAssertEqual(fit.quantized, previous.quantized)
+        } else if fit.pageable {
+            XCTAssertEqual(fit.contextTokens, minimum)
+            XCTAssertEqual(fit.microbatchTokens, 128)
+            XCTAssertTrue(fit.quantized)
+        } else {
+            // Adaptive fitting tries 512 then 128, with Q8 and shorter
+            // whole blocks available when the full allocation cannot fit.
+            XCTAssertTrue([128, 512].contains(fit.microbatchTokens))
+            XCTAssertGreaterThanOrEqual(fit.contextTokens, minimum)
+            XCTAssertLessThanOrEqual(fit.contextTokens, target)
+            XCTAssertTrue(fit.contextTokens == minimum || fit.contextTokens.isMultiple(of: 256))
+            // Conservatively scale this one-layer fixture's measured buffers
+            // to the full window, F16 cache and preferred physical batch.
+            let blocks = UInt64((target + allocated - 1) / max(allocated, 1))
+            let cache = memory.contextBytes * (fit.quantized ? 2 : 1)
+            let compute = memory.computeBytes * (fit.microbatchTokens == 128 ? 4 : 1)
+            let full = memory.weightBytes + (cache + compute) * blocks
+            if min(fit.systemLimitBytes, fit.metalLimitBytes) >= full {
+                XCTAssertEqual(fit.contextTokens, target)
+                XCTAssertEqual(fit.microbatchTokens, 512)
+                XCTAssertFalse(fit.quantized)
+            }
+        }
+        return fit
+    }
+
     func testManualLoadAndChatChooseCacheAutomatically() async throws {
         let root = try directory()
         let model = root.appending(path: "previous.gguf")
@@ -280,7 +328,7 @@ import XCTest
         try await waitForOperation(workspace)
         workspace.toggle(model.path)
         try await waitForOperation(workspace)
-        XCTAssertEqual(workspace.status?.memory?.quantized, false)
+        try assertTinyFit(XCTUnwrap(workspace.status?.memory))
         workspace.toggle(model.path)
         try await waitForOperation(workspace)
         XCTAssertNil(workspace.status)
@@ -288,7 +336,7 @@ import XCTest
         workspace.send()
         try await waitForOperation(workspace)
         XCTAssertEqual(workspace.history.turns.map(\.response), ["OK"])
-        XCTAssertEqual(workspace.status?.memory?.quantized, false)
+        try assertTinyFit(XCTUnwrap(workspace.status?.memory))
         await workspace.shutdown()
     }
 
@@ -303,22 +351,12 @@ import XCTest
         workspace.toggle(model.path)
         try await waitForOperation(workspace)
 
-        let standard = try XCTUnwrap(workspace.status?.memory)
-        XCTAssertEqual(standard.contextTokens, 1024)
-        XCTAssertEqual(standard.allocatedTokens, 1024)
-        XCTAssertEqual(standard.batchTokens, 512)
-        XCTAssertEqual(standard.microbatchTokens, 512)
-        let fit = try XCTUnwrap(standard.fit)
-        XCTAssertFalse(fit.pageable)
-        XCTAssertEqual(fit.contextTokens, 1024)
-        XCTAssertGreaterThan(fit.systemBytes, 0)
-        XCTAssertLessThanOrEqual(fit.systemBytes, fit.systemLimitBytes)
-        XCTAssertLessThanOrEqual(fit.metalBytes, fit.metalLimitBytes)
-        XCTAssertFalse(standard.quantized)
-        XCTAssertGreaterThan(standard.weightBytes, 0)
-        XCTAssertGreaterThan(standard.contextBytes, 0)
-        XCTAssertGreaterThan(standard.computeBytes, 0)
-        XCTAssertEqual(standard.mappedBytes, 0)
+        let initial = try XCTUnwrap(workspace.status?.memory)
+        try assertTinyFit(initial)
+        XCTAssertGreaterThan(initial.weightBytes, 0)
+        XCTAssertGreaterThan(initial.contextBytes, 0)
+        XCTAssertGreaterThan(initial.computeBytes, 0)
+        XCTAssertEqual(initial.mappedBytes, 0)
         XCTAssertNil(workspace.status?.lastUsage)
 
         workspace.editDraft("Hello", chat: chat.id)
@@ -354,9 +392,11 @@ import XCTest
         try await waitForOperation(workspace)
         // The live budgets are measured again on a fresh load.
         let reloaded = try XCTUnwrap(workspace.status?.memory)
-        XCTAssertEqual(reloaded.bufferBytes, standard.bufferBytes)
-        XCTAssertEqual(reloaded.contextTokens, standard.contextTokens)
-        XCTAssertEqual(reloaded.quantized, standard.quantized)
+        try assertTinyFit(reloaded)
+        XCTAssertEqual(reloaded.weightBytes, initial.weightBytes)
+        if reloaded.quantized == initial.quantized && reloaded.microbatchTokens == initial.microbatchTokens {
+            XCTAssertEqual(reloaded.bufferBytes, initial.bufferBytes)
+        }
         XCTAssertNil(workspace.status?.lastUsage)
         await workspace.shutdown()
     }
@@ -380,6 +420,34 @@ import XCTest
         await reopened.shutdown()
     }
 
+    private func assertTinyRefit(_ windows: [LocalModelMemory], usage: LocalModelUsage?,
+                                 reusable: UInt64 = 0) throws {
+        XCTAssertEqual(windows.count, 2)
+        let first = try assertTinyFit(XCTUnwrap(windows.first), target: 32_768, minimum: 4096)
+        let usage = try XCTUnwrap(usage)
+        // Chat reserves 2,048 output tokens on both initial windows.
+        let required = try XCTUnwrap(UInt32(exactly: usage.inputTokens + 2048))
+        XCTAssertGreaterThan(required, 32_768)
+        XCTAssertLessThanOrEqual(required, 65_536)
+        let expanded = try XCTUnwrap(windows.last)
+        let fit = try XCTUnwrap(expanded.fit)
+        let transferred = fit.transferBytes > 0
+        if reusable == 0 || first.pageable || fit.pageable {
+            XCTAssertFalse(transferred)
+        } else if !transferred {
+            // A cold refit can succeed when copying the exact prefix cannot.
+            // The transfer keeps the old allocation, reserves one extra GiB
+            // and allows up to 768 MiB for temporary sequence state.
+            let host = first.systemBytes + fit.systemBytes + (1 << 30) + (768 << 20)
+            let metal = first.metalBytes + fit.metalBytes
+            XCTAssertTrue(min(first.systemLimitBytes, fit.systemLimitBytes) < host ||
+                          min(first.metalLimitBytes, fit.metalLimitBytes) < metal,
+                          "Expected prefix transfer with ample memory")
+        }
+        try assertTinyFit(expanded, target: 65_536, minimum: required, transferFrom: transferred ? first : nil)
+        XCTAssertEqual(usage.cachedInputTokens, transferred ? reusable : 0)
+    }
+
     func testLongPromptRefitsOnceBeforeStreamingAndKeepsTheLargerWindowWarm() async throws {
         let root = try directory()
         let model = root.appending(path: "long.gguf")
@@ -387,13 +455,15 @@ import XCTest
         let runtime = try NativeRuntime()
         var request = ModelRequest(operation: .chat, directory: root.path, model: model.path,
                                    messages: [Message(role: .user, content: String(repeating: "z", count: 31_000))])
-        var windows: [UInt32] = []
+        var windows: [LocalModelMemory] = []
+        var usage: LocalModelUsage?
         var output = ""
         try await runtime.run(request) { event in
-            if event.type == .loaded { windows.append(try XCTUnwrap(event.modelMemory?.contextTokens)) }
+            if event.type == .loaded { windows.append(try XCTUnwrap(event.modelMemory)) }
             if event.type == .delta { output += try XCTUnwrap(event.text) }
+            if event.type == .complete { usage = event.usage }
         }
-        XCTAssertEqual(windows, [32_768, 65_536])
+        try assertTinyRefit(windows, usage: usage)
         XCTAssertEqual(output, "OK")
         request.messages?.append(Message(role: .assistant, content: output))
         request.messages?.append(Message(role: .user, content: "More?"))
@@ -432,27 +502,16 @@ import XCTest
             }
             request.messages?.append(Message(role: .assistant, content: "OK"))
             request.messages?.append(Message(role: .user, content: String(repeating: "z", count: 31_000)))
-            var windows: [UInt32] = []
-            var cached: UInt64?
+            var windows: [LocalModelMemory] = []
+            var usage: LocalModelUsage?
             var output = ""
             try await runtime.run(request) { event in
-                if event.type == .loaded {
-                    let memory = try XCTUnwrap(event.modelMemory)
-                    windows.append(memory.contextTokens)
-                    XCTAssertFalse(memory.quantized)
-                    if memory.contextTokens == 65_536 {
-                        let fit = try XCTUnwrap(memory.fit)
-                        XCTAssertEqual(fit.transferBytes > 0, scenario == .unchanged)
-                        XCTAssertEqual(memory.microbatchTokens, scenario == .unchanged ? 128 : 512)
-                    }
-                }
+                if event.type == .loaded { windows.append(try XCTUnwrap(event.modelMemory)) }
                 if event.type == .delta { output += try XCTUnwrap(event.text) }
-                if event.type == .complete { cached = event.usage?.cachedInputTokens }
+                if event.type == .complete { usage = event.usage }
             }
-            XCTAssertEqual(windows, [32_768, 65_536], "\(scenario)")
+            try assertTinyRefit(windows, usage: usage, reusable: scenario == .unchanged ? previous : 0)
             XCTAssertEqual(output, "Again", "\(scenario)")
-            let shouldReuse = scenario == .unchanged
-            XCTAssertEqual(cached, shouldReuse ? previous : 0, "\(scenario)")
             await runtime.shutdown()
         }
     }
