@@ -73,7 +73,10 @@ nav a { text-decoration: none; padding-block: .6em; }
 .intro { padding-block: clamp(3.25rem, 5.9vw, 7.5rem) max(11.8rem, 17.25vw); }
 h1 { font-size: clamp(3rem, 5.95vw, 5.4rem); font-weight: 740; letter-spacing: -.055em; line-height: 1.025; }
 h1 em { font-size: 1.1em; font-weight: 505; }
-.intro p { max-width: min(25em, 41vw); margin-top: 1.45em; font-size: clamp(1.06rem, 1.44vw, 1.32rem); letter-spacing: -.012em; }
+.intro h1 span, .intro p span { color: var(--rust); font-weight: 740; }
+.intro h1 span { font-size: .7em; vertical-align: .35em; }
+.intro p span { margin-right: .2em; }
+.intro p { max-width: min(25em, 41vw); margin-top: 1.45em; font-size: clamp(1.06rem, 1.44vw, 1.32rem); letter-spacing: -.012em; text-wrap: balance; }
 .actions { gap: clamp(1.25rem, 2.65vw, 2.6rem); margin-top: 2.1rem; flex-wrap: wrap; }
 .button, .text-link { display: inline-flex; gap: .65em; font-size: 1.045rem; font-weight: 680; letter-spacing: -.015em; }
 .button { background: var(--ink); color: var(--paper); padding: .94rem 1.6rem; border-radius: 4rem; }
@@ -145,7 +148,7 @@ footer nav { font-size: .94rem; }
   .landscape { width: 126%; }
   .intro { padding-block: 2.8rem 48vw; }
   .intro p { max-width: min(26em, 85%); }
-  h1 { font-size: clamp(2.6rem, 9.7vw, 4rem); }
+  h1 { font-size: clamp(2.6rem, 9.45vw, 4rem); }
   .tour .wrap, .start .wrap { display: block; }
   .tour label { padding: .8rem 0 .8rem 1.2rem; }
   .tour .windows { margin-top: 1.75rem; }
@@ -154,8 +157,13 @@ footer nav { font-size: .94rem; }
   .benefits { grid-template-columns: 1fr; gap: 2rem; }
   footer { flex-wrap: wrap; gap: 1rem; }
 }
+@media (max-width: 43rem) {
+  header a[href$="#start"], header a[href$="#app"] { display: none; }
+}
+@media (max-width: 26rem) {
+  header a.github { display: none; }
+}
 @media (max-width: 38rem) {
-  header a[href="#start"], header a[href="#app"] { display: none; }
   header nav { gap: 1.1rem; }
   .intro { padding-block: 2.4rem 62vw; }
   .intro p { max-width: 100%; margin-top: 1.1rem; }
@@ -173,11 +181,10 @@ footer nav { font-size: .94rem; }
   header nav { gap: 1rem; font-size: .88rem; }
   .actions { gap: 1.1rem; }
   .actions a { font-size: .91rem; }
-  h1 { font-size: 10.65vw; }
+  h1 { font-size: 9.65vw; }
   h2, .tour h2 { font-size: 2.35rem; }
 }
 @media (max-width: 23rem) {
-  header a.github { display: none; }
   .actions { gap: .8rem; }
   .actions a { font-size: .84rem; }
   .actions .button { padding-inline: .95rem; }
