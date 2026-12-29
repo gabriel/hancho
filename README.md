@@ -62,7 +62,8 @@ Choose **Families** to browse by family and major version. For example,
 expand **Qwen → 4.x** to see the Qwen4 builds. Collapse a version or the
 whole family. Click the filter icon beside a family to compare its versions.
 **All Families** restores the previous view. Shuffle picks another visible
-result. **Runnable** filters by the memory budget at the reference context.
+result. **Runnable** includes models estimated to fit the current memory
+budget with a shorter chat window or 8-bit cache.
 Choose **For This Mac** for up to three compatible picks from different
 families that passed three chat checks.
 
