@@ -77,17 +77,79 @@ test("the homepage and sitemap lead to paired, reproducible local evals", () => 
   }
 });
 
-async function evalsPage(t, name, ok = true) {
+async function evalsPage(t, name, { ok = true, prepare } = {}) {
   const { document, Event } = parseHTML(read("evals.html"));
+  prepare?.(document);
   globalThis.document = document;
   t.after(() => { delete globalThis.document; });
   t.mock.method(globalThis, "fetch", async path =>
     ok ? new Response(read(path.slice(1))) : new Response(null, { status: 404 }));
   await import("./public/evals.js?" + name);
-  const href = document.getElementById("csv").href;
-  if (href) t.after(() => URL.revokeObjectURL(href));
+  t.after(() => URL.revokeObjectURL(document.getElementById("csv").href));
   return { document, Event };
 }
+
+test("the evals selectors group all measured sizes under one model and Mac", async t => {
+  const { document } = await evalsPage(t, "selectors");
+  assert.equal(document.getElementById("selection").hidden, false);
+  for (const [id, name] of [["model", "Qwen3.5"], ["hardware", "M4 Pro Mac mini · 24 GB"]]) {
+    const select = document.getElementById(id);
+    assert.ok(document.querySelector('label[for="' + id + '"]'));
+    assert.equal(select.options.length, 1);
+    assert.equal(select.value, name);
+  }
+  assert.match(document.getElementById("run-info").textContent, /16 GPU cores · macOS 27.3 · Dec 29, 2026/);
+  assert.match(document.getElementById("settings").textContent, /Q4_K_M · 32,768-token context/);
+  assert.equal(document.getElementById("csv").getAttribute("download"), "qwen35-m4-pro-runs.csv");
+  const prompts = [...document.querySelectorAll("#prompt option[data-label]")].map(o => o.textContent);
+  assert.deepEqual(prompts, ["First reply · 35 tokens", "Short · 36 tokens", "Long · 2,668 tokens"]);
+  assert.deepEqual([...document.querySelectorAll("#times th[colspan]")].map(th => th.textContent), prompts);
+});
+
+test("adding results updates compatible hardware, both tables, sources and CSV together", async t => {
+  const { document, Event } = await evalsPage(t, "more-results", {
+    prepare(document) {
+      // Reuse subsets of the existing reports as fixtures for two more combinations.
+      const original = document.querySelector("#method dl");
+      for (const [model, hardware, size] of [["Qwen3.5", "Test Mac", "4B"], ["Test model", "Other Mac", "9B"]]) {
+        const group = original.cloneNode(true);
+        group.dataset.model = model;
+        group.dataset.hardware = hardware;
+        group.dataset.csv = size + ".csv";
+        for (const file of group.querySelectorAll("a[download]")) {
+          if (!file.textContent.startsWith(size)) file.remove();
+        }
+        original.parentElement.append(group);
+      }
+    },
+  });
+  const model = document.getElementById("model");
+  const hardware = document.getElementById("hardware");
+  const csv = document.getElementById("csv");
+  const choose = async (select, index, size) => {
+    const previous = csv.href;
+    select.options[index].selected = true;
+    select.dispatchEvent(new Event("change"));
+    await new Promise(resolve => setImmediate(resolve));
+    const visible = document.querySelectorAll("#method dl:not([hidden])");
+    assert.equal(visible.length, 1);
+    assert.equal(visible[0].querySelector("a[download]").textContent, size + " JSON");
+    for (const table of ["#times", "#memory"]) {
+      const rows = document.querySelectorAll(table + " tbody tr");
+      assert.equal(rows.length, 2);
+      assert.equal(rows[0].firstElementChild.textContent, size);
+    }
+    assert.equal(csv.getAttribute("download"), size + ".csv");
+    assert.equal((await resolveObjectURL(csv.href).text()).trim().split("\r\n").length, 21);
+    assert.equal(resolveObjectURL(previous), undefined);
+  };
+  assert.equal(model.options.length, 2);
+  assert.equal(hardware.options.length, 2);
+  await choose(hardware, 1, "4B");
+  await choose(model, 1, "9B");
+  assert.equal(hardware.options.length, 1);
+  assert.equal(hardware.value, "Other Mac");
+});
 
 test("timing and memory rows show each runtime’s median and full range", async t => {
   const { document } = await evalsPage(t, "tables");
@@ -184,7 +246,7 @@ test("CSV includes one record per timed load and all three prompts", async t => 
 });
 
 test("evals keep the raw files available when measurements cannot load", async t => {
-  const { document } = await evalsPage(t, "offline", false);
+  const { document } = await evalsPage(t, "offline", { ok: false });
   assert.ok(document.getElementById("results").hidden);
   assert.ok(document.getElementById("memory").hidden);
   assert.ok(document.getElementById("csv").hidden);

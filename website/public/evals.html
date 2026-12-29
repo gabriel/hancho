@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#fffbf1">
-  <title>Inference benchmarks on one M4 Pro Mac mini · Hancho</title>
+  <title>Local inference benchmarks · Hancho</title>
   <meta name="description" content="Qwen3.5 load time, time to first token, output speed and system memory for Hancho and Ollama on a 24 GB M4 Pro Mac mini.">
   <link rel="canonical" href="https://hancho.app/evals">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://hancho.app/evals">
-  <meta property="og:title" content="Inference benchmarks on one M4 Pro Mac mini">
+  <meta property="og:title" content="Local inference benchmarks">
   <meta property="og:description" content="Measurements for Qwen3.5 2B, 4B and 9B in Hancho and Ollama. Ten runs per model and runtime.">
   <meta property="og:image" content="https://hancho.app/hancho.png">
   <meta name="twitter:card" content="summary">
@@ -36,25 +36,29 @@
   </header>
   <main class="wrap" id="main">
     <h1>Inference benchmarks</h1>
-    <p class="hardware">Mac mini · Apple M4 Pro · 16 GPU cores · 24 GB · macOS 27.3 · <time datetime="2026-12-29">Dec 29, 2026</time> (UTC)</p>
-    <p>These results are for one Mac. Timings vary with the hardware, model, prompt and other work running on the system.</p>
+    <div id="selection" class="toolbar" hidden>
+      <label for="model">Model <select id="model"></select></label>
+      <label for="hardware">Hardware <select id="hardware"></select></label>
+      <span id="run-info" aria-live="polite"></span>
+    </div>
+    <p>Measured on one Mac. Timings vary by hardware, model, prompt and system load.</p>
 
     <section aria-labelledby="timings">
       <div class="title">
-        <h2 id="timings">Qwen3.5 timings</h2>
-        <a id="csv" download="qwen35-m4-pro-runs.csv" hidden>Download all 60 runs (CSV)</a>
+        <h2 id="timings">Timings</h2>
+        <a id="csv" hidden></a>
       </div>
-      <p>Q4_K_M · 32,768-token context · 128 output tokens per reply · Medians of 10 runs</p>
       <p id="status" role="status" hidden>Tables unavailable. <a href="#data">See the raw data</a>.</p>
-      <noscript><p>See the <a href="#data">raw data</a> or enable JavaScript to view the tables.</p></noscript>
+      <noscript><p>See the <a href="#data">raw data</a> or enable JavaScript to choose a model and hardware.</p></noscript>
       <div id="results" hidden>
+        <p id="settings"></p>
         <div class="toolbar">
           <label>Prompt
             <select id="prompt">
               <option value="all" selected>All prompts</option>
-              <option value="first">First reply · 35 tokens</option>
-              <option value="short">Short · 36 tokens</option>
-              <option value="long">Long · 2,668 tokens</option>
+              <option value="first" data-label="First reply"></option>
+              <option value="short" data-label="Short"></option>
+              <option value="long" data-label="Long"></option>
             </select>
           </label>
           <label><input type="checkbox" id="ranges"> Show min–max</label>
@@ -76,12 +80,12 @@
             <caption class="sr-only">Model load in seconds, time to first token in milliseconds and output tokens per second by prompt</caption>
             <thead>
               <tr>
-                <th scope="col" rowspan="2">Model</th>
+                <th scope="col" rowspan="2">Size</th>
                 <th scope="col" rowspan="2">Runtime</th>
                 <th scope="col" rowspan="2">Load (s)</th>
-                <th scope="colgroup" colspan="2" data-prompt="first">First reply · 35 tokens</th>
-                <th scope="colgroup" colspan="2" data-prompt="short">Short · 36 tokens</th>
-                <th scope="colgroup" colspan="2" data-prompt="long">Long · 2,668 tokens</th>
+                <th scope="colgroup" colspan="2" data-prompt="first"></th>
+                <th scope="colgroup" colspan="2" data-prompt="short"></th>
+                <th scope="colgroup" colspan="2" data-prompt="long"></th>
               </tr>
               <tr>
                 <th scope="col" data-prompt="first">TTFT (ms)</th><th scope="col" data-prompt="first">Tokens/s</th>
@@ -104,7 +108,7 @@
           <caption class="sr-only">System memory before and after each run and number of runs that ended with a memory pressure warning</caption>
           <thead>
             <tr>
-              <th scope="col">Model</th>
+              <th scope="col">Size</th>
               <th scope="col">Runtime</th>
               <th scope="col">Before (GiB)</th>
               <th scope="col">After (GiB)</th>
@@ -116,9 +120,9 @@
       </div>
     </section>
 
-    <section id="method" aria-labelledby="method-title">
-      <h2 id="method-title">Method and data</h2>
-      <dl>
+    <section id="method" aria-labelledby="data">
+      <h2 id="data">Method and data</h2>
+      <dl data-model="Qwen3.5" data-hardware="M4 Pro Mac mini · 24 GB" data-csv="qwen35-m4-pro-runs.csv">
         <dt>Runtimes</dt>
         <dd>Hancho <a href="https://github.com/gabriel/hancho/tree/e29f4d191056193f8f1ef0693e4a8dcb1074b87f">e29f4d1</a> (release build) and Ollama 0.33.2. Both used the same Unsloth GGUF for each size after import into Ollama, with temperature zero and thinking off.</dd>
         <dt>Run order</dt>
@@ -127,7 +131,7 @@
         <dd>Each run loaded the model with the host already running. macOS could cache files between runs. One client timed three consecutive <code>/api/chat</code> requests with no chat history. Each run started with a book swap prompt, then a short question about rainfall and a longer task using a 144-shelf inventory. Each rate uses 127 tokens divided by the seconds between first and last text.</dd>
         <dt>Memory</dt>
         <dd>We counted runs that ended with a macOS memory pressure warning. The raw files include model buffer sizes for Hancho only. We did not measure per-process memory use.</dd>
-        <dt id="data">Raw data</dt>
+        <dt>Raw data</dt>
         <dd class="files">
           <a href="/evals/qwen35-2b.json" download>2B JSON</a>
           <a href="/evals/qwen35-4b.json" download>4B JSON</a>

@@ -7,7 +7,9 @@ h1 { font-size: clamp(1.8rem, 3vw, 2.3rem); letter-spacing: -.04em; }
 h2 { font-size: 1.35rem; letter-spacing: -.03em; }
 p, dl { font-size: .96rem; line-height: 1.5; }
 p { margin-top: .4rem; }
-.hardware { font-weight: 600; color: var(--ink); margin-top: .8rem; font-size: 1rem; }
+#selection { margin-bottom: .7rem; }
+#model { min-width: 8rem; }
+#run-info { color: var(--body); }
 section { margin-top: 1.8rem; }
 .title, .toolbar, .toolbar label, .thresholds, .files { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1.35rem; }
 .title { justify-content: space-between; }
@@ -91,7 +93,11 @@ dd { margin: 0; color: var(--body); max-width: 90ch; }
 }
 @media (max-width: 38rem) {
   .wrap { width: 92%; }
-  .hardware, p, dl { font-size: .91rem; }
+  p, dl { font-size: .91rem; }
+  #selection { display: grid; }
+  #selection label { display: grid; grid-template-columns: 5rem minmax(0, 1fr); }
+  #selection select { width: 100%; min-width: 0; }
+  #run-info { font-size: .85rem; }
   h2 { font-size: 1.24rem; }
   .title { gap: .3rem 1rem; }
   .thresholds label { flex: 1 1 8rem; }
@@ -103,4 +109,7 @@ dd { margin: 0; color: var(--body); max-width: 90ch; }
 }
 @media (max-width: 23rem) {
   h1 { font-size: 1.63rem; }
+  #selection label { grid-template-columns: 4.5rem minmax(0, 1fr); }
+  #selection select { padding-inline: .25rem; }
+  #run-info { font-size: .81rem; text-wrap: balance; }
 }

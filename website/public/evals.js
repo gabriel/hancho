@@ -18,7 +18,7 @@ function stats(runs, measure, digits) {
 function measurements({ model, runs }, runtime) {
   const samples = runs.filter(run => run.engine === runtime.toLowerCase());
   return {
-    model: model.split("-")[1], runtime,
+    model: model.split("-").at(-2), runtime,
     load: stats(samples, run => run.loadNs / 1e9, 2),
     replies: prompts.map(key => ({
       key,
@@ -103,37 +103,101 @@ function csv(reports) {
   return rows.map(fields => fields.join(",")).join("\r\n") + "\r\n";
 }
 
-function showTables(reports) {
-  const results = reports.flatMap(report => ["Hancho", "Ollama"].map(name => measurements(report, name)));
-  if (globalThis.matchMedia?.("(max-width: 50rem)").matches) prompt.value = "short";
-  display(results);
-  prompt.addEventListener("change", () => display(results));
-  limits.addEventListener("input", () => display(results));
-  const filters = document.getElementById("filters");
-  filters.addEventListener("click", () => {
-    limits.hidden = !limits.hidden;
-    filters.setAttribute("aria-expanded", String(!limits.hidden));
-  });
-  document.getElementById("clear").addEventListener("click", () => {
-    for (const input of inputs) input.value = "";
+const sets = [...document.querySelectorAll("#method dl[data-model][data-hardware]")];
+const model = document.getElementById("model");
+const hardware = document.getElementById("hardware");
+const download = document.getElementById("csv");
+const info = document.getElementById("run-info");
+const tables = document.querySelectorAll("#results, #memory, #csv");
+let results = [];
+let currentRequest;
+
+// Only offer hardware with measurements for the chosen model family.
+function setOptions(select, groups) {
+  const names = [...new Set(groups.map(group => group.dataset[select.id]))];
+  const selected = names.includes(select.value) ? select.value : names[0];
+  select.replaceChildren(...names.map(name => {
+    const option = document.createElement("option");
+    option.value = name;
+    option.textContent = name;
+    option.selected = name === selected;
+    return option;
+  }));
+}
+
+function selectModel() {
+  setOptions(hardware, sets.filter(set => set.dataset.model === model.value));
+  return loadSelection();
+}
+
+function showSetup({ date, gpuCores, macOS, model, context, runs }) {
+  const day = new Date(date).toLocaleDateString("en-US", { dateStyle: "medium", timeZone: "UTC" });
+  info.textContent = `${gpuCores} GPU cores · macOS ${macOS} · ${day} (UTC)`;
+  document.getElementById("settings").textContent = [
+    model.split("-").at(-1).replace(/\.gguf$/, ""),
+    `${context.toLocaleString("en-US")}-token context`,
+    `${runs[0].first.output} output tokens per reply`,
+    `Medians of ${runs.length / 2} runs`,
+  ].join(" · ");
+
+  // Token counts for the same prompts can vary between model families.
+  for (const option of prompt.querySelectorAll("[data-label]")) {
+    const count = runs[0][option.value].input.toLocaleString("en-US");
+    option.textContent = `${option.dataset.label} · ${count} tokens`;
+    document.querySelector(`th[colspan][data-prompt="${option.value}"]`).textContent = option.textContent;
+  }
+}
+
+async function loadSelection() {
+  const set = sets.find(set => set.dataset.model === model.value && set.dataset.hardware === hardware.value);
+  for (const group of sets) group.hidden = group !== set;
+  currentRequest?.abort();
+  currentRequest = new AbortController();
+  const { signal } = currentRequest;
+  const status = document.getElementById("status");
+  status.hidden = true;
+  info.textContent = "Loading measurements…";
+  for (const element of tables) element.hidden = true;
+  if (download.href) URL.revokeObjectURL(download.href);
+
+  try {
+    const reports = await Promise.all([...set.querySelectorAll(".files a[download]")].map(async link => {
+      const response = await fetch(link.href, { signal });
+      if (!response.ok) throw new Error("Missing results");
+      return response.json();
+    }));
+    if (signal.aborted) return;
+    results = reports.flatMap(report => ["Hancho", "Ollama"].map(name => measurements(report, name)));
+    showSetup(reports[0]);
     display(results);
-  });
 
-  const link = document.getElementById("csv");
-  link.href = URL.createObjectURL(new Blob([csv(reports)], { type: "text/csv;charset=utf-8" }));
-  link.hidden = false;
-  document.getElementById("results").hidden = false;
-  document.getElementById("memory").hidden = false;
+    const count = reports.reduce((sum, report) => sum + report.runs.length, 0);
+    download.textContent = `Download all ${count} runs (CSV)`;
+    download.setAttribute("download", set.dataset.csv);
+    download.href = URL.createObjectURL(new Blob([csv(reports)], { type: "text/csv;charset=utf-8" }));
+    for (const element of tables) element.hidden = false;
+  } catch {
+    if (signal.aborted) return;
+    info.textContent = "";
+    status.hidden = false;
+  }
 }
 
-async function readModel(link) {
-  const response = await fetch(link.href);
-  if (!response.ok) throw new Error("Missing results");
-  return response.json();
-}
+if (globalThis.matchMedia?.("(max-width: 50rem)").matches) prompt.value = "short";
+prompt.addEventListener("change", () => display(results));
+limits.addEventListener("input", () => display(results));
+const filters = document.getElementById("filters");
+filters.addEventListener("click", () => {
+  limits.hidden = !limits.hidden;
+  filters.setAttribute("aria-expanded", String(!limits.hidden));
+});
+document.getElementById("clear").addEventListener("click", () => {
+  for (const input of inputs) input.value = "";
+  display(results);
+});
 
-try {
-  showTables(await Promise.all([...document.querySelectorAll(".files a[download]")].map(readModel)));
-} catch {
-  document.getElementById("status").hidden = false;
-}
+setOptions(model, sets);
+model.addEventListener("change", selectModel);
+hardware.addEventListener("change", loadSelection);
+document.getElementById("selection").hidden = false;
+await selectModel();

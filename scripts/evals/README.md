@@ -20,6 +20,15 @@ random key. No weights, answers, paths or credentials go into the report.
 Inspect the JSON before copying it to [the site](../../website/public/evals).
 The log stays local.
 
+## Add a model or Mac to the results
+
+In [evals.html](../../website/public/evals.html), add one `<dl>` in the method
+section per measured combination. Set `data-model` to the model family,
+`data-hardware` to the Mac configuration and `data-csv` to the download filename.
+Keep the run notes and JSON links for all sizes of that combination together.
+The dropdowns use those labels and only offer hardware tested with the selected
+family. The first combination is the default.
+
 ## Reproduce the published run
 
 Use Ollama 0.33.2 and the [Hancho engine revision](https://github.com/gabriel/hancho/tree/e29f4d191056193f8f1ef0693e4a8dcb1074b87f)
