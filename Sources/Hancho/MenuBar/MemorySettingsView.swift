@@ -13,6 +13,7 @@ struct MemorySettingsView: View {
     @State private var managingReadings = false
     @State private var commandStatus = MemoryCommand.Status.missing
     @State private var commandError: String?
+    @State private var copiedLog = false
     @AppStorage(UpdatePreferences.key) private var channel = AppUpdateChannel.release.rawValue
 
     var body: some View {
@@ -369,6 +370,27 @@ struct MemorySettingsView: View {
             else { note("Read system memory with ~/.local/bin/hancho-memory. Add --json for byte counts.") }
         }
         .onAppear { commandStatus = MemoryCommand().status }
+        group("Diagnostics") {
+            pick("Log Level", $preferences.logLevel)
+            Divider()
+            HStack {
+                Button(copiedLog ? "Log Copied" : "Copy Log") {
+                    let contents = menu.eventLog.lines.joined(separator: "\n")
+                    NSPasteboard.general.clearContents()
+                    copiedLog = NSPasteboard.general.setString(contents, forType: .string)
+                }
+                Spacer()
+                Button("Clear") { menu.eventLog = MemoryEventLog(); copiedLog = false }
+            }
+            .frame(minHeight: 36).foregroundStyle(.blue)
+            .disabled(menu.eventLog.lines.isEmpty)
+            .task(id: copiedLog) {
+                guard copiedLog else { return }
+                try? await Task.sleep(for: .seconds(2))
+                copiedLog = false
+            }
+            note("Keeps up to 100 recent events in memory. Debug includes sample totals. Privacy Mode pauses logging.")
+        }
         group("Updates") {
             row("Check Automatically") {
                 Toggle("Check Automatically", isOn: Binding(get: { updater.automaticallyChecksForUpdates },

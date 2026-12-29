@@ -189,7 +189,11 @@ struct MemoryLayoutChoice: Equatable, Codable {
 final class MemoryPreferences {
     private static let optionsKey = "memoryMenu.options.v1"
     private static let layoutKey = "memoryMenu.layout.v1"
+    private static let logKey = "memoryMenu.logLevel"
     private let defaults: UserDefaults
+    var logLevel: MemoryEventLog.Level {
+        didSet { defaults.set(logLevel.rawValue, forKey: Self.logKey) }
+    }
     var options: MemoryOptions {
         didSet { if options != oldValue { defaults.set(try? JSONEncoder().encode(options), forKey: Self.optionsKey) } }
     }
@@ -201,6 +205,7 @@ final class MemoryPreferences {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        logLevel = defaults.string(forKey: Self.logKey).flatMap(MemoryEventLog.Level.init(rawValue:)) ?? .info
         var options = defaults.data(forKey: Self.optionsKey)
             .flatMap { try? JSONDecoder().decode(MemoryOptions.self, from: $0) } ?? MemoryOptions()
         options.setWarning(options.warning)

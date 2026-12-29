@@ -35,6 +35,7 @@ final class MemoryMenuController: NSObject {
     var shortcutError: String?
     var dismissedUpdate: String?
     var message: String?
+    var eventLog = MemoryEventLog()
     var board: MemoryBoard
     var panelLimit: CGFloat = 540
     @ObservationIgnored var openWindow: ((String) -> Void)?
@@ -110,6 +111,7 @@ final class MemoryMenuController: NSObject {
         fittingWidth = nil
         history = MemoryHistory()
         alerts = MemoryAlertTracker()
+        eventLog = MemoryEventLog()
     }
 
     /// Observe model transitions independently of the VM timer. In particular,
@@ -148,8 +150,10 @@ final class MemoryMenuController: NSObject {
            session["CGSSessionScreenIsShared"] as? Bool == true {
             options.privacy = true
         }
+        let previous = board
         board = MemoryBoard(sample: sample, options: options, layout: preferences.layout)
         guard started, item != nil else { return }
+        eventLog.record(board, after: previous, level: preferences.logLevel)
         let changes = alerts.changes(board)
         if !options.privacy { notifications.deliver(changes) }
         drawStrip()

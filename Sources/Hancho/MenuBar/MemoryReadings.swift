@@ -305,6 +305,17 @@ struct MemoryBoard {
                 if fit.metalBytes > fit.metalLimitBytes { bytes(.metalShortfall, fit.metalBytes - fit.metalLimitBytes, help) }
             }
         }
+        // Never substitute a different metric for a saved pin. During a
+        // load or before the first reply, maintain its place with a dash.
+        // Unloading removes the whole model, including context readings.
+        for id in layout.pins where result[id] == nil {
+            switch id.source {
+            case .model, .context: guard sample.model != nil else { continue }
+            case .attempt: continue // A fit without a shortfall has nothing to report.
+            case .system, .swap, .metal: break
+            }
+            result[id] = Reading(id, "—", help: "No current reading.")
+        }
         return result
     }
 }

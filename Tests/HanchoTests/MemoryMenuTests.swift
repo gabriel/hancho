@@ -41,6 +41,32 @@ import XCTest
 }
 
 @MainActor final class MemoryMenuTests: XCTestCase {
+    func testLocalDiagnosticsExcludeNamesPathsAndContentAndRespectPrivacy() throws {
+        let previous = MemoryBoard(sample: .init(system: Fixture.system), options: .init(), layout: .init())
+        var attempt = ModelMemoryAttempt(modelName: "/Users/secret/MyPrivate.gguf", operation: "Private content", pressure: .warning)
+        attempt.failure = try Fixture.rejection().memoryFailure
+        attempt.outcome = "Failed"
+        var sample = MemorySample(system: Fixture.system, model: try Fixture.glimmer(), attempt: attempt)
+        sample.system.pressure = .warning
+        let next = MemoryBoard(sample: sample, options: .init(), layout: .init())
+        var log = MemoryEventLog()
+        log.record(next, after: previous, level: .error)
+        XCTAssertEqual(log.lines.count, 1)
+        XCTAssertTrue(log.lines[0].contains("shortfall"))
+        log.record(next, after: previous, level: .info)
+        XCTAssertTrue(log.lines.contains { $0.contains("context 32768") })
+        XCTAssertTrue(log.lines.contains { $0.contains("pressure Warning") })
+        XCTAssertFalse(log.lines.contains { $0.contains("Private") || $0.contains("secret") || $0.contains("Glimmer") })
+        let before = log.lines
+        var options = MemoryOptions()
+        options.privacy = true
+        log.record(MemoryBoard(sample: sample, options: options, layout: .init()), after: previous, level: .debug)
+        XCTAssertEqual(log.lines, before)
+        for _ in 0..<120 { log.record(next, after: next, level: .debug) }
+        XCTAssertEqual(log.lines.count, 100)
+        XCTAssertTrue(log.lines.allSatisfy { $0.contains("Free + cached") })
+    }
+
     func testCommandUsesOnlyItsOwnLinkAndPreservesConflicts() throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appending(path: UUID().uuidString)
@@ -148,6 +174,13 @@ import XCTest
         XCTAssertEqual(unavailable.strip.first?.readings.first?.value, "—")
         XCTAssertTrue(unavailable.priority.isEmpty)
         XCTAssertFalse(unavailable.cards.contains { $0.id == .context })
+        var loading = try Fixture.glimmer()
+        loading.lastUsage = nil
+        var pins = MemoryLayoutChoice()
+        pins.pins = [.reused]
+        let idle = MemoryBoard(sample: .init(system: Fixture.system, model: loading), options: .init(), layout: pins)
+        XCTAssertEqual(idle.strip.first?.readings.first?.value, "—")
+        XCTAssertEqual(idle.strip.first?.readings.first?.id, .reused)
     }
 
     func testStripPairsWithinSourcesAndKeepsFirstFittingReadings() throws {
@@ -484,6 +517,7 @@ extension ChatWindowTests {
         XCTAssertFalse(menu.customizing)
         preferences.options.enabled = false
         try await waitFor("Turning off the menu removes the status item") { menu.item == nil && menu.panel == nil }
+        XCTAssertTrue(menu.eventLog.lines.isEmpty)
         preferences.options.enabled = true
         try await waitFor("The menu can be restored in Hancho Settings") { menu.item?.button != nil }
         menu.stop()

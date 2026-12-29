@@ -12,6 +12,9 @@ buffers and usable context window. Hover for labels and units. For example,
 **13.2G** means 13.2 GiB of buffers and **32K** means 32,768 tokens. A pair
 beside one symbol reads top to bottom. Choose **Display → Reading Style →
 Labels** for a short name above each value instead.
+A dash preserves a pin while its reading is unavailable, for example
+before the first reply. Unloading removes the model and context from the
+strip until the next load.
 
 **Priority** collects readings that need attention and shows your other pins
 below them. **All Usage** groups readings by source. Click a card heading
@@ -92,6 +95,12 @@ and your shell configuration alone.
 The table uses GiB and JSON reports bytes. The command reads system
 statistics directly without opening the app. Model buffers, live Hancho
 Metal allocations, chats and other app data stay in the app.
+
+**Advanced → Diagnostics** keeps up to 100 events in memory. Choose Error,
+Warning, Info or Debug. Debug adds free and cached memory, Metal and swap
+totals. The log excludes model names, file paths and chat text. Privacy
+Mode pauses logging. Use **Copy Log** to inspect the entries or **Clear**
+to discard them.
 
 ## Keyboard controls
 
