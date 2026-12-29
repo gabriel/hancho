@@ -58,8 +58,7 @@ xcode+=(-onlyUsePackageVersionsFromResolvedFile HANCHO_BUILD_ACTIVE="$PWD"
 if [[ "${1:-}" == --setup ]]; then cargo fetch --locked; fi
 if [[ "$manager" == swiftdepot ]]; then
   profile restore
-  HANCHO_SOURCE_PACKAGES="$(scripts/swiftdepot.sh --scratch "$HANCHO_DERIVED_DATA/Packages" \
-    xcode Hancho.xcodeproj --scheme Hancho)"
+  HANCHO_SOURCE_PACKAGES="$(python3 -B scripts/swiftdepot_restore.py)"
   xcode+=(-clonedSourcePackagesDirPath "$HANCHO_SOURCE_PACKAGES" -skipPackageUpdates
           COMPILATION_CACHE_ENABLE_CACHING=YES
           COMPILATION_CACHE_CAS_PATH="$HANCHO_SWIFTDEPOT_CACHE/CompilationCache.noindex")
