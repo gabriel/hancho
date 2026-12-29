@@ -33,3 +33,13 @@
 ## Delegated PR monitoring
 
 > Monitor the new gabriel/hancho PR for codex/hancho-swiftdepot in /Users/local/projects/hancho-swiftdepot. Verify the latest pushed head, homepage and Mac mini checks, hosted launch, XCTest results and screenshot upload through completion. Diagnose and fix failures caused by this change, commit and push any necessary fixes and monitor the updated head again. Leave unrelated changes alone. Do not merge, publish or launch GUI apps locally. Use the repository build wrappers so each build directory gets its .active marker. Clean up any task-owned processes. This delegated prompt is already in the SwiftDepot naming prompt log.
+
+## Follow-up requests
+
+> Continue
+
+> Continue
+
+## Resumed PR monitoring
+
+> Monitor gabriel/hancho PR #46 on the latest codex/hancho-swiftdepot head in /Users/local/projects/hancho-swiftdepot. The previous run compiled successfully but four hosted memory-fit tests failed. Verify the new run, app launch, all hosted tests, screenshot artifact and homepage check. Diagnose any failure, distinguish runner conditions from regressions, fix and push any change-specific failures, then monitor the updated head again. Do not weaken unrelated assertions, merge, publish, launch GUI apps locally, or interrupt other jobs. Use repository build wrappers and clean up any task-owned processes. This prompt is already logged.
