@@ -163,7 +163,7 @@ impl Pin {
             let _lock = lock(&sources.join(format!("{id}.lock")))?;
             if !entry.try_exists()? {
                 eprintln!(
-                    "swift-depot: fetching {} @ {}",
+                    "swiftdepot: fetching {} @ {}",
                     self.identity,
                     &revision[..12]
                 );

@@ -9,7 +9,7 @@ fi
 cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
 
-depot=tools/swift-depot/Cargo.toml
-cargo fmt --manifest-path "$depot" --check
-cargo clippy --manifest-path "$depot" --locked --all-targets -- -D warnings
-cargo test --manifest-path "$depot" --locked
+swiftdepot=tools/swiftdepot/Cargo.toml
+cargo fmt --manifest-path "$swiftdepot" --check
+cargo clippy --manifest-path "$swiftdepot" --locked --all-targets -- -D warnings
+cargo test --manifest-path "$swiftdepot" --locked
