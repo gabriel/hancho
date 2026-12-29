@@ -104,7 +104,19 @@ struct MenuShortcut: Codable, Equatable {
 }
 
 struct MemoryOptions: Equatable, Codable {
-    enum Tab: String, CaseIterable, Codable { case priority = "Priority", all = "All Usage" }
+    enum Tab: String, CaseIterable, Codable {
+        // Keep the original values so saved menu preferences still decode.
+        case overview = "Priority"
+        case details = "All Usage"
+
+        var title: String {
+            switch self {
+            case .overview: "Overview"
+            case .details: "Details"
+            }
+        }
+    }
+
     enum Theme: String, CaseIterable, Codable { case system = "System", light = "Light", dark = "Dark" }
     enum Clock: String, CaseIterable, Codable { case auto = "Auto", twelve = "12-hour", twentyFour = "24-hour" }
     enum Amount: String, CaseIterable, Codable { case left = "Left", used = "Used" }
@@ -112,7 +124,7 @@ struct MemoryOptions: Equatable, Codable {
     enum StripStyle: String, CaseIterable, Codable { case pairs = "Pairs", labels = "Labels" }
 
     var enabled = true
-    var initialTab = Tab.priority
+    var initialTab = Tab.overview
     var theme = Theme.system
     var clock = Clock.auto
     var shortcut: MenuShortcut?

@@ -146,7 +146,9 @@ struct MemorySettingsView: View {
             }
             if let loginError { note(loginError) }
             Divider()
-            pick("Default Tab", $preferences.options.initialTab)
+            row("Default Tab") {
+                choices("Default Tab", $preferences.options.initialTab, MemoryOptions.Tab.allCases, label: \.title)
+            }
             Divider()
             row("Global Shortcut", "Open or close the panel from any app. Press Esc to cancel or Delete to clear.") {
                 HStack(spacing: 6) {
@@ -215,8 +217,8 @@ struct MemorySettingsView: View {
                 }
             }
             Divider()
-            row("Show Priority Only", "Show pinned readings only while they need attention.") {
-                Toggle("Show Priority Only", isOn: $preferences.options.priorityOnly)
+            row("Show Alerts Only", "Show pinned readings only while they need attention.") {
+                Toggle("Show Alerts Only", isOn: $preferences.options.priorityOnly)
             }
             Divider()
             row("Show Model Name", "Include the name beside the model readings when there’s room.") {
@@ -284,7 +286,7 @@ struct MemorySettingsView: View {
         group("Alerts") {
             HStack(spacing: 8) {
                 Spacer()
-                Text("Priority").frame(width: 52)
+                Text(MemoryOptions.Tab.overview.title).frame(width: 52)
                 Text("Notify").frame(width: 52)
             }
             .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).padding(.top, 8)
@@ -294,7 +296,7 @@ struct MemorySettingsView: View {
                     Text(alert.rawValue)
                     Image(systemName: "info.circle").foregroundStyle(.secondary).help(alert.explanation)
                     Spacer(minLength: 2)
-                    Toggle("\(alert.rawValue) in Priority", isOn: Binding(
+                    Toggle("\(alert.rawValue) in Overview", isOn: Binding(
                         get: { preferences.options.priority.contains(alert) },
                         set: { enabled in
                             if enabled { preferences.options.priority.insert(alert) }

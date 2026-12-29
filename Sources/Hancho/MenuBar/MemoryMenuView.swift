@@ -61,7 +61,7 @@ struct MemoryMenuView: View {
                         menu.customizing = false
                         menu.tab = tab
                     } label: {
-                        Text(tab.rawValue)
+                        Text(tab.title)
                             .fontWeight(selected ? .semibold : .regular)
                             .foregroundStyle(selected ? .primary : .secondary)
                             .frame(maxWidth: .infinity, minHeight: 25)
@@ -100,8 +100,8 @@ struct MemoryMenuView: View {
                                 .accessibilityLabel("Dismiss update")
                         }.padding(10).memoryCard()
                     }
-                    if menu.tab == .priority {
-                        MemoryPriorityView(board: menu.board, menu: menu)
+                    if menu.tab == .overview {
+                        MemoryOverviewView(board: menu.board, menu: menu)
                     } else {
                         ForEach(menu.board.cards) { card in
                             MemoryCardView(card: card, board: menu.board, menu: menu)
@@ -143,7 +143,7 @@ struct MemoryMenuView: View {
             }
             .help("Refresh now (⌘R)")
             Spacer(minLength: 0)
-            if menu.tab == .all {
+            if menu.tab == .details {
                 Button {
                     menu.customizing.toggle()
                 } label: {
@@ -158,8 +158,8 @@ struct MemoryMenuView: View {
                 }
             } else {
                 Button { menu.copyImage(theme: theme) } label: { MemoryCircle(symbol: "doc.on.doc") }
-                    .help("Copy Priority as an image")
-                    .accessibilityLabel("Copy Priority as an image")
+                    .help("Copy Overview as an image")
+                    .accessibilityLabel("Copy Overview as an image")
             }
             Menu {
                 Button("Open Hancho", systemImage: "macwindow", action: menu.openHancho)

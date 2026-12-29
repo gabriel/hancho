@@ -16,8 +16,8 @@ A dash preserves a pin while its reading is unavailable, for example
 before the first reply. Unloading removes the model and context from the
 strip until the next load.
 
-**Priority** collects readings that need attention and shows your other pins
-below them. **All Usage** groups readings by source. Click a card heading
+**Overview** collects readings that need attention and shows your other pins
+below them. **Details** groups readings by source. Click a card heading
 with a chevron for details such as the context fit, resize or last attempt.
 Click a capacity reading to flip between used and left. Click an attempt
 time to switch between relative and clock time.
@@ -44,7 +44,7 @@ time to switch between relative and clock time.
 
 ## Customize
 
-In **All Usage**, click **Customize**, check readings, then drag a card or
+In **Details**, click **Customize**, check readings, then drag a card or
 row by its handle. Changes apply immediately. **Open Settings** goes to
 Display. The back arrow returns to the same list. **Done** finishes editing.
 
@@ -53,11 +53,11 @@ Display. The back arrow returns to the same list. **Done** finishes editing.
   return when you restore it in **Display → Manage Readings**.
 - Select **Icon Only**, one to five sources or **All**. A combined card
   counts once. The first readings that fit take precedence on small screens.
-  **Show Priority Only** filters your pins to those needing attention.
+  **Show Alerts Only** filters your pins to those needing attention.
 - **Peak Marks** indicate session highs on capacity bars and rings. In
   **Left** mode a mark shows the least remaining space observed.
 - From the gear, open Hancho, Local Models, settings or the updater. The copy
-  button renders the Priority list or a single card as a PNG, without
+  button renders **Overview** or a single card as a PNG, without
   capturing other windows.
 
 ## Alerts and privacy
@@ -69,10 +69,10 @@ memory, Metal's recommendation and space after the last turn. The independent
 These preferences do not affect load budgets, context resizing or model
 release. See [unified memory](unified-memory.md) for the runtime policy.
 
-In **Alerts**, use the **Priority** column for the panel and **Notify** for
+In **Alerts**, use the **Overview** column for the panel and **Notify** for
 macOS notifications. Notifications are opt-in. The first request asks for
 permission. A reading has to recover beyond its threshold by more than two
-points to alert at that level again. Click a notification for All Usage.
+points to alert at that level again. Click a notification to open **Details**.
 
 **Privacy Mode** masks model names in the menu and copied cards, switches to
 an icon and silences menu alerts. **Mask During Screen Sharing** uses the

@@ -49,7 +49,7 @@ private struct MemoryRing: View {
     }
 }
 
-struct MemoryPriorityView: View {
+struct MemoryOverviewView: View {
     let board: MemoryBoard
     var menu: MemoryMenuController?
 
@@ -170,7 +170,7 @@ struct MemoryPriorityView: View {
                     .onTapGesture {
                         if row.isLimit { menu?.flipAmount() }
                         else if row.id.source == .attempt { menu?.flipTime() }
-                        else { menu?.tab = .all }
+                        else { menu?.tab = .details }
                     }
                     .accessibilityElement(children: .combine)
                     .contextMenu { if let menu { row.actions(menu) } }
@@ -447,7 +447,7 @@ extension MemoryMenuController {
             if let card, let safe = snapshot.cards.first(where: { $0.id == card.id }) {
                 MemoryCardView(card: safe, board: snapshot)
             } else {
-                MemoryPriorityView(board: snapshot)
+                MemoryOverviewView(board: snapshot)
             }
             Text("Hancho · Memory").font(.caption).foregroundStyle(.secondary)
         }

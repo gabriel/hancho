@@ -27,7 +27,7 @@ final class MemoryMenuController: NSObject {
     let workspace: Workspace?
     let updater: AppUpdater
     private let readSystem: () -> SystemMemorySample
-    var tab: MemoryOptions.Tab = .priority
+    var tab: MemoryOptions.Tab = .overview
     var settings: MemorySettingsPage?
     var customizing = false
     var expanded = Set<MemorySource>()
@@ -75,7 +75,7 @@ final class MemoryMenuController: NSObject {
         guard !started else { return }
         started = true
         shortcut.toggle = { [weak self] in self?.toggle() }
-        notifications.openUsage = { [weak self] in self?.show(tab: .all) }
+        notifications.openUsage = { [weak self] in self?.show(tab: .details) }
         UNUserNotificationCenter.current().delegate = notifications
         updateObservation = updater.$startupState.sink { [weak self] _ in
             Task { @MainActor in self?.drawStrip() }
