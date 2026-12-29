@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fbf1df">
+  <title>Hancho vs. Ollama on an M4 Pro · Hancho Evals</title>
+  <meta name="description" content="Compare model load time, time to first token, output speed and memory headroom for Qwen3.5 in Hancho and Ollama on a 24 GB M4 Pro Mac mini.">
+  <link rel="canonical" href="https://hancho.app/evals">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://hancho.app/evals">
+  <meta property="og:title" content="Hancho vs. Ollama on an M4 Pro">
+  <meta property="og:description" content="How long until the first word? How fast is the rest? Compare Qwen3.5 on one 24 GB Mac mini.">
+  <meta property="og:image" content="https://hancho.app/range.webp">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/hancho.png">
+  <link rel="apple-touch-icon" href="/hancho.png">
+  <link rel="preload" as="font" href="/fonts/dm-sans-latin-wght-normal.woff2" type="font/woff2" crossorigin>
+  <link rel="preload" as="font" href="/fonts/fraunces-latin-full-italic.woff2" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/evals.css">
+  <script type="module" src="/evals.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="hero">
+    <header class="wrap">
+      <a class="brand" href="/"><img src="/hancho.png" width="44" height="44" alt="">Hancho</a>
+      <nav aria-label="Main">
+        <a href="/#app">The app</a>
+        <a href="/catalog">Model catalog</a>
+        <a href="/evals" aria-current="page">Evals</a>
+        <a href="/#start">Get started</a>
+        <a class="github" href="https://github.com/gabriel/hancho">GitHub
+          <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg>
+        </a>
+      </nav>
+    </header>
+    <div class="wrap heading" id="main">
+      <img class="landscape" src="/range.webp" width="1983" height="793" alt="">
+      <p class="hardware">Mac mini · M4 Pro · 16 GPU cores · 24 GB</p>
+      <h1>Hancho vs. <em>Ollama</em></h1>
+      <p>With Qwen3.5 9B loaded, both runners started answering a short prompt in about a quarter of a second. Median output speed was <strong>32.5 tokens/s</strong> for Hancho and <strong>27.0 tokens/s</strong> for Ollama.</p>
+    </div>
+  </div>
+  <main class="wrap">
+    <section aria-labelledby="performance">
+      <div class="controls">
+        <h2 id="performance">Qwen3.5 <em>on Metal</em></h2>
+        <fieldset hidden>
+          <legend class="sr-only">Choose a prompt</legend>
+          <label><input name="prompt" type="radio" value="first">First reply</label>
+          <label><input name="prompt" type="radio" value="short" checked>Short prompt</label>
+          <label><input name="prompt" type="radio" value="long">Long prompt</label>
+        </fieldset>
+      </div>
+      <p id="scenario" aria-live="polite">Read the <a href="#data">individual runs</a> or enable JavaScript for the comparison charts.</p>
+      <div id="charts" hidden>
+        <div class="chart">
+          <h3>Model load</h3>
+          <p>Seconds · lower is better</p>
+          <div id="load"></div>
+        </div>
+        <div class="chart">
+          <h3>Time to first token <span>(TTFT)</span></h3>
+          <p>After loading · lower is better</p>
+          <div id="latency"></div>
+        </div>
+        <div class="chart">
+          <h3>Output speed</h3>
+          <p>Tokens per second · higher is better</p>
+          <div id="speed"></div>
+        </div>
+      </div>
+      <template id="pair">
+        <div class="pair">
+          <h4></h4>
+          <div class="bar">
+            <span>Hancho</span>
+            <svg aria-hidden="true"><rect height="100%"/></svg>
+            <strong></strong>
+            <small></small>
+          </div>
+          <div class="bar">
+            <span>Ollama</span>
+            <svg aria-hidden="true"><rect height="100%"/></svg>
+            <strong></strong>
+            <small></small>
+          </div>
+        </div>
+      </template>
+      <div class="note">
+        <p>Medians of 10 runs per model and runner. <a href="#method">How we measured</a></p>
+        <label class="ranges"><input type="checkbox"> Show minimum and maximum</label>
+      </div>
+      <details id="limits">
+        <summary>Find models that fit</summary>
+        <p>Choose what matters for the selected prompt. We use the median wait for the first token and output speed shown above. Memory is the median free and cached on this Mac after all three replies. Leave any limit blank to skip it.</p>
+        <div class="thresholds">
+          <label>Maximum wait <span>ms</span><input type="number" min="0" step="any" id="wait" placeholder="Any"></label>
+          <label>Minimum speed <span>tokens/s</span><input type="number" min="0" step="any" id="rate" placeholder="Any"></label>
+          <label>Memory left <span>GiB or more</span><input type="number" min="0" step="any" id="room" placeholder="Any"></label>
+        </div>
+        <output for="wait rate room" aria-live="polite"></output>
+      </details>
+    </section>
+    <section aria-labelledby="memory" id="headroom" hidden>
+      <div>
+        <h2 id="memory">Room for <em>other apps</em></h2>
+        <p>Hancho reports the memory it sets aside for weights, context and computation. The arrows show free and cached memory across the whole Mac, from just before the load to just after the last reply.</p>
+        <p>Other apps and macOS caches affect these readings. Check <strong>Model Status</strong> with your usual apps open to see how much room you have.</p>
+      </div>
+      <div>
+        <table>
+          <caption class="sr-only">Median Hancho model buffers and free and cached memory before and after each runner, in GiB</caption>
+          <thead>
+            <tr><th rowspan="2" scope="col">Model</th><th rowspan="2" scope="col">Hancho<br>buffers</th><th colspan="2" scope="colgroup">Free + cached (GiB)</th></tr>
+            <tr><th scope="col">Hancho</th><th scope="col">Ollama</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <p id="pressure">Memory pressure was normal after all 40 runs with 2B and 4B. With 9B, macOS reported a warning after 8 of 20 runs.</p>
+      </div>
+    </section>
+    <section id="method" aria-labelledby="method-title">
+      <h2 id="method-title">How we <em>measured</em></h2>
+      <div>
+        <h3>One Mac, one file at a time</h3>
+        <p>We tested on a Mac mini running macOS 27.3 on December 29, 2026 (UTC). For each size, we imported Unsloth’s Q4_K_M GGUF into Ollama and opened the same file in Hancho. Both used a 32,768-token context, temperature zero and thinking off.</p>
+        <p>We ran the release build of <a href="https://github.com/gabriel/hancho/tree/e29f4d191056193f8f1ef0693e4a8dcb1074b87f">Hancho’s native runtime</a> and Ollama 0.33.2 separately. We warmed each up once, then alternated which ran first in each pair. Background work continued on the Mac.</p>
+      </div>
+      <div>
+        <h3>Three prompts per load</h3>
+        <p>We timed a fresh model load with the host already running. The Mac could cache files between runs. The first request asked for a book swap guide, the second about rainfall and the third for a plan based on a 144-shelf inventory. Each started a new chat.</p>
+        <p>One client timed <code>/api/chat</code> from sending the request to the first visible text. Each stream returned 128 tokens. We divided the remaining 127 by the seconds from first to last text. These are speed measurements. Judge answer quality on your own tasks.</p>
+      </div>
+      <div id="data">
+        <h3>Individual runs</h3>
+        <p>Each JSON file includes every timed run, the model hashes and memory readings before and after.</p>
+        <div class="files">
+          <a href="/evals/qwen35-2b.json" download>2B JSON</a>
+          <a href="/evals/qwen35-4b.json" download>4B JSON</a>
+          <a href="/evals/qwen35-9b.json" download>9B JSON</a>
+        </div>
+        <a class="text-link" href="https://github.com/gabriel/hancho/tree/main/scripts/evals">Run the benchmark
+          <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg>
+        </a>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="/"><img src="/hancho.png" width="34" height="34" alt="">Hancho</a>
+    <nav aria-label="Links">
+      <a href="/catalog">Model catalog</a>
+      <a href="https://github.com/gabriel/hancho">GitHub</a>
+      <a href="/download/beta">Download beta</a>
+    </nav>
+  </footer>
+</body>
+</html>
