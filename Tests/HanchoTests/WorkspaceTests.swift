@@ -19,8 +19,14 @@ import XCTest
     func testBadOfflineCatalogCannotDisplaceBundledModelsOrInstallFiles() async throws {
         let root = try directory()
         let cache = root.appending(path: "catalog.signed")
-        let unsigned = Data(#"{"catalog_version":1000000,"native_feed":"hancho","native_schema":1,"models":[]}"#.utf8)
-        try unsigned.write(to: cache)
+        // A local database with the correct catalog header still needs a signature.
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(cache.path, &db), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(db, "PRAGMA application_id=1296253268; PRAGMA user_version=2;",
+                                    nil, nil, nil), SQLITE_OK)
+        XCTAssertEqual(sqlite3_close(db), SQLITE_OK)
+        let unsigned = try Data(contentsOf: cache)
+        try (Data(count: 64) + unsigned).write(to: cache)
         let runtime = try NativeRuntime(catalogURL: cache)
         let bundled = try NativeRuntime()
         XCTAssertEqual(runtime.initialCatalog.version, bundled.initialCatalog.version)
@@ -141,6 +147,23 @@ import XCTest
         let models = try NativeRuntime.Catalog.models(from: data)
         XCTAssertEqual(models.map(\.displayName), ["Example", "Example Mini 8B", "Example (Preview)"])
         XCTAssertEqual(models.first?.name, "Example Full (8B-Q4_K-M)")
+    }
+
+    func testExpandedCatalogKeepsBaseScoresAcrossWeightPrecisions() throws {
+        let models = try NativeRuntime().initialCatalog.models
+        let examples: [(String, String, String, Double)] = [
+            ("unsloth/Inkling-2-Mini-GGUF", "UD-IQ2_XXS", "UD-IQ4_XS", 19),
+            ("unsloth/Muse-Glimmer-1.5-30B-GGUF", "UD-IQ2_M", "UD-Q5_K_M", 31),
+        ]
+        for (repository, lighter, heavier, score) in examples {
+            let variants = models.filter { $0.repository == repository }
+            let small = try XCTUnwrap(variants.first { $0.quantization == lighter })
+            let large = try XCTUnwrap(variants.first { $0.quantization == heavier })
+            XCTAssertLessThan(small.size, large.size)
+            XCTAssertNotEqual(small.modelSHA256, large.modelSHA256)
+            XCTAssertEqual(small.comparison.score.points, score)
+            XCTAssertEqual(large.comparison.score.points, score)
+        }
     }
 
     func testEveryBundledDownloadHasComparableSpecificationsAndAScore() throws {
