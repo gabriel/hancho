@@ -141,7 +141,9 @@ python3 -B scripts/libraries.py > "$stage/Hancho.app/Contents/Resources/Librarie
 # without running Hancho, installing Xcode or starting a background service.
 helper="$stage/Hancho.app/Contents/Helpers/hancho-memory"
 mkdir -p "$(dirname "$helper")"
-xcrun swiftc -swift-version 6 -O scripts/memory.swift -o "$helper"
+# Standalone swiftc defaults to the build Mac's OS version.
+minimum=$(plutil -extract LSMinimumSystemVersion raw "$info")
+xcrun swiftc -swift-version 6 -O -target "$(uname -m)-apple-macosx$minimum" scripts/memory.swift -o "$helper"
 codesign --force --identifier "$bundle_id.memory" "${options[@]}" "$helper"
 "$tool" sign-sparkle "$stage/Hancho.app" "${options[@]}"
 codesign --force "${options[@]}" "$stage/Hancho.app"

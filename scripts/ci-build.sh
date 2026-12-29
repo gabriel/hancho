@@ -32,6 +32,8 @@ test "$(plutil -extract HanchoDataIdentifier raw "$app/Contents/Info.plist")" = 
 test "$(ls -1 "$app/Contents/MacOS")" = Hancho
 helper="$app/Contents/Helpers/hancho-memory"
 codesign --verify --strict "$helper"
+minimum=$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")
+test "$(xcrun vtool -show-build "$helper" | awk '$1 == "minos" { print $2 }')" = "$minimum"
 "$helper" --help
 if [[ "${MACOS_RELEASE_RUNNER:-}" == self-hosted ]]; then
   "$helper" --json | python3 -c '

@@ -25,8 +25,9 @@ time to switch between relative and clock time.
 - **Unified Memory** uses the same free and cached bytes as the chat toolbar.
   Pageable app memory is in use. Including it shows how much macOS might
   make available through compression or swap. Click the heading for up
-  to one minute of readings. The graph uses a fixed scale from zero to
-  installed RAM. The history stays in memory and clears when monitoring stops.
+  to one minute of readings. Hover over the graph to inspect a sample.
+  The scale runs from zero to installed RAM. The history stays in memory
+  and clears when monitoring stops.
 - **Model** adds weights, cache and state, and compute buffers. Disk-backed
   weights are counted separately.
 - **Context** shows the current usable window. The last completed turn
@@ -109,6 +110,7 @@ to discard them.
 | ⌘, | Open or close memory settings |
 | ⌘R | Refresh readings |
 | ⌘Z | Undo a layout change |
+| Space | Show or hide details on a focused card heading |
 | Return | Finish customizing, go back from settings, or open Local Models |
 | Esc | Cancel recording, go back, finish editing or close the panel |
 

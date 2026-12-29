@@ -41,6 +41,15 @@ import XCTest
 }
 
 @MainActor final class MemoryMenuTests: XCTestCase {
+    func testTrendInspectionUsesElapsedTimeAcrossRefreshIntervals() {
+        let start = Date()
+        let points = [0.0, 1, 2, 12, 42].map { MemorySample.Point(date: start.addingTimeInterval($0), free: 10) }
+        XCTAssertNil(MemoryTrend.nearest(0, in: []))
+        XCTAssertEqual(MemoryTrend.nearest(0, in: points), 0)
+        XCTAssertEqual(MemoryTrend.nearest(0.5, in: points), 3)
+        XCTAssertEqual(MemoryTrend.nearest(1, in: points), 4)
+    }
+
     func testLocalDiagnosticsExcludeNamesPathsAndContentAndRespectPrivacy() throws {
         let previous = MemoryBoard(sample: .init(system: Fixture.system), options: .init(), layout: .init())
         var attempt = ModelMemoryAttempt(modelName: "/Users/secret/MyPrivate.gguf", operation: "Private content", pressure: .warning)
@@ -212,6 +221,11 @@ import XCTest
         XCTAssertEqual(labeled.groups.first?.columns.count, 3)
         layout.pins.removeAll()
         XCTAssertTrue(strip(500).groups.isEmpty)
+        var alert = sample
+        alert.system.pressure = .critical
+        let icon = MemoryStrip(MemoryBoard(sample: alert, options: options, layout: layout), width: 500)
+        XCTAssertFalse(icon.warning)
+        XCTAssertTrue(icon.spoken.contains("Critical"))
     }
 
     func testMetalOverTargetAndZeroContextRoomStayDistinct() throws {

@@ -38,10 +38,10 @@ struct MemoryStrip: Equatable {
         labeled = board.options.stripStyle == .labels
         var remaining = width - (update ? 25 : 0)
         var descriptions: [String] = []
-        warning = !board.options.privacy && board.options.maxSources > 0 &&
-            board.rows.contains { $0.id == .pressure && $0.level != .regular }
+        let cards = board.strip
+        warning = !cards.isEmpty && board.rows.contains { $0.id == .pressure && $0.level != .regular }
         if warning { remaining -= 16 }
-        groupsLoop: for card in board.strip {
+        groupsLoop: for card in cards {
             var group = Group(symbol: card.id.symbol)
             remaining -= groups.isEmpty ? 22 : 32
             if card.id == .model, board.options.showName {

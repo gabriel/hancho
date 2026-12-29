@@ -292,21 +292,28 @@ struct MemoryCardView: View {
         .onHover { hovered = $0 }
     }
 
+    private var heading: some View {
+        HStack(spacing: 4) {
+            Text(card.title).font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(target == card.id.rawValue ? .blue : Color.primary)
+            if editableDetails {
+                Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
     private var header: some View {
         HStack(spacing: 6) {
-            HStack(spacing: 4) {
-                Text(card.title).font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(target == card.id.rawValue ? .blue : Color.primary)
-                if editableDetails {
-                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary)
-                }
+            if editableDetails, let menu {
+                Button { menu.expanded.formSymmetricDifference([card.id]) } label: { heading }
+                    .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                    .help(expanded ? "Hide details" : "Show details")
+            } else {
+                heading.help(card.title)
             }
-            .contentShape(Rectangle())
-            .onTapGesture {
-                if editableDetails { menu?.expanded.formSymmetricDifference([card.id]) }
-            }
-            .help(editableDetails ? "Show or hide details" : card.title)
             Spacer(minLength: 2)
             if let info = card.subtitle, !editing {
                 Text(info)
