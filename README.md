@@ -1,9 +1,11 @@
 # Hancho
 
-[Hancho](https://hancho.app) is a native macOS chat app for GGUF models. It shares its chat composer,
-transcript and Local Models interface with [Fritz](https://github.com/gabriel/fritz).
-Projects keep their own threads, drafts and model choices. One model runs
-inside the app using llama.cpp and Metal.
+[Hancho](https://hancho.app) is a native macOS catalog and runner for GGUF
+models. Compare models, download one that fits your Mac and try it in a
+single chat. Other apps on this Mac can use the same loaded weights through
+the optional [Local API](docs/local-api.md). One model runs inside the app using llama.cpp and Metal. Hancho
+shares its composer, transcript and Local Models interface with
+[Fritz](https://github.com/gabriel/fritz).
 
 ## Install
 
@@ -32,10 +34,10 @@ always requires your action.
 
 ## Start a chat
 
-1. Enter a project name and choose **Continue**.
-2. Choose a default model and select **Set Up Model…** to download it.
-   You can also choose **Create Without Model** and set one up later.
-3. Select **Use Model**, create the project and send a message.
+1. Choose **Browse Local Models…** or open **Models → Local Models…**.
+2. Select a model, choose **Download**, then **Use Model**. If you have a
+   GGUF already, open it with **Models → Open GGUF…** (⌘O).
+3. Type a message in the main window and press Return.
 
 In the model picker, type a search and press Return to select the first match.
 
@@ -69,14 +71,19 @@ In **Hancho → Settings → Models**, choose the folder for downloads and
 Hugging Face imports. Hancho looks for catalog models in that folder immediately.
 Existing files stay where they are. Choose **Reset** to return to `~/Models`.
 
-Expand a project folder in the sidebar to open a chat, or search by title
-across projects. Use **New Chat** (⌘N) in the current project or the compose
-button beside a folder to start one there. A spinner marks the chat that’s
-generating a reply.
+**New Chat** (⌘N) archives the conversation and its draft. The fresh chat
+keeps your model and reasoning level. Empty, untitled chats are skipped.
+While a response is running, let it finish or stop it with Command–Period before
+starting or restoring a chat. The **Chat** menu lets you rename or
+permanently delete the current chat.
 
-Right-click a folder for **Project Settings** or a chat to rename, archive or
-delete it. Deleting the last active chat leaves the project empty. Choose
-**New Chat** to start again or expand **Archived** to restore a chat.
+In **Hancho → Settings → Archived Chats**, search by title, restore a chat
+or delete it permanently. Restoring a chat archives the current one and
+brings back the saved messages, draft and model choice. Hancho permanently
+removes archived chats after **30 days** by default. Enter a different
+number of days and choose **Apply** to change this. The clock starts when
+the chat enters the archive. Cleanup runs on launch, when Hancho becomes
+active, when you open the archive and hourly while running.
 
 Use **Archived Models** in the Local Models toolbar or on the [catalog page](https://hancho.app/catalog)
 to find older versions. Installed models stay in the main list and chat picker
@@ -153,8 +160,26 @@ for the memory budgets and Qwen4 results.
 
 Chat runs locally. Explicit model searches on Hugging Face, imports and downloads
 require a network connection. Replies cannot automatically load image attachments.
-A link you click can open in your browser. Hancho has no model server, account
-setup, agent, tools or orchestration.
+A link you click can open in your browser. Hancho has no account setup or
+built-in agent. The Local API can return function calls to a connected app.
+Only that app can decide whether to run them.
+
+## Use the running model from another app
+
+Open **Settings → Local API** and turn on **Enable on this Mac**. Load a
+model, create a key for each client and copy the model ID. OpenAI Chat
+Completions and stateless Responses clients use `http://127.0.0.1:11437/v1` by default. Ollama clients
+use `http://127.0.0.1:11437` and must support a bearer header. Both share one
+in-process model with chat. API messages stay out of chat history. Settings
+shows whether the loaded model supports [client-side tool calling](docs/local-api.md#call-functions-from-a-client).
+
+Use the [Codex CLI profile](docs/local-api.md#use-codex-cli) to discover a running
+tool-capable model. Codex executes commands in its sandbox and sends the results
+back to Hancho. The profile starts in read-only mode.
+
+The listener is off by default. Closing the window leaves it running until
+you turn it off or quit Hancho. See the [connection guide and compatibility
+table](docs/local-api.md) for examples, limits and troubleshooting.
 
 ## How Hancho runs a model
 
@@ -233,9 +258,22 @@ Debug builds use a database per checkout. Set `HANCHO_MODELS_DIR` and
 `HANCHO_DATA_DIR` before `mise dev-open` to use isolated directories. The model folder
 override takes precedence over Settings for that session.
 
-On first launch, Hancho takes a consistent snapshot of the previous app’s database.
-The original remains untouched. A debug build only imports a single unambiguous
-debug profile into the first checkout. A custom data directory skips the import.
+This version starts with a fresh `-chat.sqlite` database. Older databases
+stay on disk. Downloaded model files stay in their existing folder.
+Reopen any separately imported GGUF you want to use.
+
+### Try SwiftDepot
+
+Run `mise build-swiftdepot` to build Hancho with [SwiftDepot](tools/swiftdepot/README.md).
+It restores locked dependencies into private worktree directories. After the
+first Xcode build, Debug builds reuse compiled Swift packages and the Rust
+runtime, compile Swift edits directly and sign the app on every build.
+The advisory GitHub update column can be five minutes old. Use
+`HANCHO_SWIFTDEPOT_REFRESH=1 mise build-swiftdepot` to force a fresh lookup.
+
+Try `HANCHO_SWIFT_PM=swiftdepot mise setup` for restoration alone or
+`mise benchmark-swiftdepot -- --signed` for full builds and incremental edits.
+Ordinary `mise build`, betas and distribution builds stay on the Xcode path.
 
 ## Development
 
@@ -250,14 +288,14 @@ A sibling checkout is unnecessary.
 
 | Library | Responsibility |
 | --- | --- |
-| `FritzChatUI` | Project setup, project and chat sidebar, transcript, composer, model picker, Local Models window and dialogs |
+| `FritzChatUI` | Transcript, composer, model picker, Local Models window and dialogs |
 | `ModelCatalogTypes`, `ModelCatalogUpdates` and `model-catalog` | Model specifications, benchmark references, chat checks, hardware measurements, cache estimates, signed updates and the in-process chat selection |
 | `FritzChatCore` | Chat history, model metadata, hardware and reasoning options |
 | `FritzChatMarkdown` | Selectable Markdown rendering with offline attachment handling |
 | `FritzState` | SQLite connections, transactions and migrations |
 | `FritzUpdates` | Sparkle lifecycle and update policy |
 | `FritzUpdateUI` | Channel picker, automatic-check switch and menu command |
-| `swift-settings-ui` | Native macOS Settings form and rows |
+| `swift-settings-ui` | Native macOS Settings sidebar, forms and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
 Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/5f4489be8f09900ff544c5e1840714b078471bcb/Sources).
