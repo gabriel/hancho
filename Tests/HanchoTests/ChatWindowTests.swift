@@ -202,8 +202,9 @@ import XCTest
         try await capture(window, name: "threads-start")
         let list = try XCTUnwrap(find(NSTableView.self, in: try XCTUnwrap(window.contentView)))
         let first = try XCTUnwrap(list.selectedRowIndexes.first)
-        let folder = list.rect(ofRow: first - 1)
         func create(_ name: String) async throws {
+            window.layoutIfNeeded()
+            let folder = list.rect(ofRow: first - 1)
             try click(list.convert(NSPoint(x: folder.maxX - 24, y: folder.midY), to: nil), in: window)
             try await capture(window, name: name)
         }
@@ -366,6 +367,7 @@ import XCTest
         let models = NSHostingController(rootView: LocalModelsView(workspace: workspace))
         let modelsWindow = NSWindow(contentViewController: models)
         modelsWindow.isReleasedWhenClosed = false
+        modelsWindow.animationBehavior = .none
         modelsWindow.title = "Local Models"
         modelsWindow.appearance = window.appearance
         modelsWindow.toolbarStyle = .unified
@@ -910,6 +912,7 @@ import XCTest
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.toolbarStyle = .unified
+        window.animationBehavior = .none
         window.titleVisibility = .visible
         window.contentViewController = controller
         window.setContentSize(NSSize(width: 940, height: 700))
@@ -1044,15 +1047,30 @@ import XCTest
         try await Task.sleep(for: .milliseconds(160))
         window.layoutIfNeeded()
         guard let path = ProcessInfo.processInfo.environment["HANCHO_SNAPSHOTS"] else { return }
-        let content = try await SCShareableContent.currentProcess
-        let fixture = try XCTUnwrap(content.windows.first {
-            $0.windowID == CGWindowID(window.windowNumber) &&
-            $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier
-        })
-        let filter = SCContentFilter(desktopIndependentWindow: fixture)
+        // ScreenCaptureKit can list a newly opened window before its pixel size is available.
+        let deadline = ContinuousClock.now + .seconds(2)
+        var source: (SCContentFilter, Int, Int)?
+        repeat {
+            let content = try await SCShareableContent.currentProcess
+            if let fixture = content.windows.first(where: {
+                $0.windowID == CGWindowID(window.windowNumber) &&
+                $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier
+            }) {
+                let filter = SCContentFilter(desktopIndependentWindow: fixture)
+                let scale = CGFloat(filter.pointPixelScale)
+                if let width = Int(exactly: (fixture.frame.width * scale).rounded(.towardZero)),
+                   let height = Int(exactly: (fixture.frame.height * scale).rounded(.towardZero)),
+                   width > 0, height > 0 {
+                    source = (filter, width, height)
+                    break
+                }
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        } while ContinuousClock.now < deadline
+        let (filter, width, height) = try XCTUnwrap(source, "No valid window size for \(name)")
         let configuration = SCStreamConfiguration()
-        configuration.width = Int(fixture.frame.width * CGFloat(filter.pointPixelScale))
-        configuration.height = Int(fixture.frame.height * CGFloat(filter.pointPixelScale))
+        configuration.width = width
+        configuration.height = height
         configuration.showsCursor = false
         configuration.ignoreShadowsSingleWindow = true
         configuration.includeChildWindows = false
