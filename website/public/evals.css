@@ -119,6 +119,9 @@ dd { margin: 0; color: var(--body); max-width: 90ch; }
 #checks { margin-block: 1.5rem 2rem; }
 #comparison { border-top: 1px solid var(--line); padding-top: 1.5rem; font-size: 1.6rem; }
 .check-links { display: flex; flex-wrap: wrap; gap: .5rem 1rem; font-size: .91rem; }
+#check-selection { margin-bottom: .8rem; }
+#check-selection label { min-width: 0; max-width: 100%; }
+#check-selection select { min-width: 0; max-width: min(100%, 32rem); text-overflow: ellipsis; }
 #checks summary { cursor: pointer; color: var(--rust); }
 #check-method { margin-top: .5rem; font-size: .92rem; }
 #check-method p { font-size: .9rem; max-width: 95ch; }

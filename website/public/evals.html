@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#fffbf1">
   <title>Local model evals · Hancho</title>
-  <meta name="description" content="Check which GGUF variants ran on a 32 GB M2 Pro and compare Qwen3.5 performance in Hancho and Ollama on a 24 GB M4 Pro.">
+  <meta name="description" content="Check which GGUF variants ran on each tested Mac and compare Qwen3.5 performance in Hancho and Ollama on a 24 GB M4 Pro.">
   <link rel="canonical" href="https://hancho.app/evals">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://hancho.app/evals">
@@ -43,15 +43,19 @@
       <div class="title">
         <h2 id="checks-title">GGUF chat checks</h2>
         <div class="check-links">
-          <a data-report href="/evals/20261230-hancho-mac-01.json" download>Run JSON</a>
-          <a data-report href="/evals/20261230-hancho-mac-01-recheck.json" download>Rechecks JSON</a>
-          <a data-report href="/evals/20261230-hancho-mac-01-recheck2.json" download>Final rechecks JSON</a>
+          <span id="check-downloads" class="check-links">
+            <a href="/evals/chat-runs.json" download>Run index</a>
+          </span>
           <a href="/evals/chat-checks.schema.json" download>Schema</a>
         </div>
       </div>
-      <p id="check-summary">One arithmetic question per catalog variant on a 32 GB M2 Pro.</p>
-      <p id="check-error" role="status" hidden>Couldn’t load the checks. Use the run and recheck JSON links to inspect the data.</p>
-      <noscript><p>Download the JSON files to see individual results, or enable JavaScript to filter the table.</p></noscript>
+      <div id="check-selection" class="toolbar" hidden>
+        <label>Hardware <select id="check-hardware"></select></label>
+        <label>Run <select id="check-run"></select></label>
+      </div>
+      <p id="check-summary" aria-live="polite">One arithmetic question per catalog variant.</p>
+      <p id="check-error" role="status" hidden>Couldn’t load these checks. <a href="/evals#checks">Open the default run</a> or use the JSON links to inspect the data.</p>
+      <noscript><p>Download the <a href="/evals/20261230-hancho-mac-01.json">M2 Pro run</a> or enable JavaScript to choose a Mac and filter the table.</p></noscript>
       <div id="check-results" hidden>
         <p id="check-prompt"></p>
         <p id="check-repeat-summary"></p>

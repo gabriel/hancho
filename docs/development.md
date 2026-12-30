@@ -128,6 +128,9 @@ Only in-process chat weights appear in its catalog. No model files ship in the a
 - [`mise eval`](../scripts/evals/README.md) checks installed GGUFs on this Mac
   with the release library and saves hardware-linked reports under `dist/evals/`.
   Use `mise eval --download --plan` to preview a full sweep before downloading weights.
+- [`mise eval-import /path/to/reports`](../scripts/evals/README.md#import-reports-from-another-mac)
+  imports another Mac’s JSON reports into the evals page and the sibling
+  `model-catalog` checkout. Add `--dry-run` to preview changes to both.
 - Run `mise exec -- scripts/with-build.sh cargo test --locked` for Rust tests.
   After a CLI build, run `mise exec -- scripts/with-build.sh python3 -B Tests/Clients/cli.py dist/hancho`.
   The same tests exercise the signed app helper on the Mac mini. They use
