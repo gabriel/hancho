@@ -190,8 +190,8 @@ interface. The runtime keeps one model loaded between messages and runs
 inference in the app process. [Cargo.toml](Cargo.toml) pins the version of
 [fritz-gguf](https://github.com/gabriel/fritz/tree/main/native) that Hancho uses.
 
-- **Inference.** Hancho links [llama.cpp b13559](https://github.com/ggml-org/llama.cpp/releases/tag/b13559)
-  (December 20, 2026) with CPU support and embedded Metal shaders for the GPU.
+- **Inference.** Hancho links [llama.cpp b13810](https://github.com/ggml-org/llama.cpp/releases/tag/b13810)
+  (December 29, 2026) with CPU support and embedded Metal shaders for the GPU.
 - **Memory.** The runtime tries standard precision first. It can reduce the
   physical batch from 512 to 128 tokens or use an 8-bit key/value (KV) cache
   with Flash Attention to fit a longer conversation.
@@ -329,7 +329,7 @@ A sibling checkout is unnecessary.
 | `swift-settings-ui` | Native macOS Settings sidebar, forms and rows |
 | `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
 
-Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/52714d7b963be12ff4610a3ce3fb4063c5095a07/Sources).
+Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/562ccdc91d222fb533731b8c4232c1fc46daa612/Sources).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
 Only in-process chat weights appear in its catalog. No model files ship in the app.
 
