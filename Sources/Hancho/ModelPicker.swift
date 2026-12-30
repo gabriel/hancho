@@ -108,10 +108,8 @@ struct LocalModelPicker: View {
                         let sections = ModelPickerData.sections(from: items, recentModels: recent, providerOrder: [],
                                                                selectedModelID: selection, runningModelID: workspace.status?.id)
                         ForEach(sections) { section in
-                            // A model can appear in both Recent and Installed.
-                            // Keep their row identities scoped to each section.
                             Section {
-                                rows(section.models)
+                                rows(section.models, in: section.id)
                             } header: {
                                 Text(section.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                                     .padding(.top, 10).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
@@ -131,9 +129,17 @@ struct LocalModelPicker: View {
         .onAppear { focused = true }
     }
 
-    private func rows(_ items: [ModelPickerItem<LocalModel>]) -> some View {
-        ForEach(items) { item in
-            ModelPickerRow(workspace: workspace, item: item, selected: item.id == selection,
+    // LazyVStack flattens its sections. A model in both Recent and Installed
+    // needs two row identities while keeping the same model ID for actions.
+    private struct RowID: Hashable {
+        let section: ModelPickerSection<LocalModel>.ID?
+        let model: String
+    }
+
+    private func rows(_ items: [ModelPickerItem<LocalModel>], in section: ModelPickerSection<LocalModel>.ID? = nil) -> some View {
+        let rows = items.map { (id: RowID(section: section, model: $0.id), item: $0) }
+        return ForEach(rows, id: \.id) { row in
+            ModelPickerRow(workspace: workspace, item: row.item, selected: row.item.id == selection,
                            menu: menu, masked: masked, select: select, configure: configure)
         }
     }

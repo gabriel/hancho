@@ -33,3 +33,7 @@ Hancho has a searchable chat picker and an installed-model picker in the menu ba
 ## Delegated PR recheck for repeated models
 
 > Monitor the new head of gabriel/hancho PR #76 after the duplicate picker row fix. Verify all checks, including the updated chat picker test and absence of LazyVStackLayout duplicate ID warnings. Coordinate before editing, fix related failures, commit, push and recheck all updates. Use GitHub CLI in /Users/local/projects/hancho-window-memory, no merge, deployments, app launches or local GUI tests. Clean up monitoring processes and report the SHA and run link. This prompt is logged.
+
+## Delegated picker identity fix
+
+> Please implement the proposed section-and-model composite ID fix in ModelPicker.swift in /Users/local/projects/hancho-window-memory, retaining the repeated row regression test. Include my updated prompt log with your commit, push, recheck all checks and verify the duplicate warnings disappear. Coordinate further edits. This prompt is logged.
