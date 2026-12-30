@@ -13,7 +13,7 @@ crate-type = ["staticlib"]
 
 [dependencies]
 anyhow = "1"
-fritz-gguf = { git = "https://github.com/gabriel/fritz.git", rev = "7f1ec4b24a79b9e0db9d9cab0917538ec00c1a32", features = ["chat-catalog"] }
+fritz-gguf = { git = "https://github.com/gabriel/fritz.git", rev = "35f62eda0a21fb6732ee6d82487777c4ca958c6a", features = ["chat-catalog"] }
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 hex = "0.4"

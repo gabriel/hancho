@@ -9,9 +9,9 @@ version = "0.1.0"
 checksum = "sha256:1b9736c2971cf31094fe84f485f60a2c869101b0c94e0737880be7517fa2f677"
 
 [tools."http:llama-cpp"]
-version = "6a72ead8115d17ffe8d37bd32d49cd1135548f96"
+version = "2bbde6cd123cb9e344cb7fe4f58746c7f28a204d"
 url = "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/{{ version }}"
-checksum = "sha256:f0bb988e0bb224aa906e5e6da08833757d25ad67a019f2b34b0029efd8827ccc"
+checksum = "sha256:67155d7dd33fa9fa7869b7205a89fb3935d10a3497d2a996890dbd1a9eb7a773"
 format = "tar.gz"
 strip_components = 1
 

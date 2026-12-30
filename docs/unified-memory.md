@@ -133,8 +133,8 @@ in both checks and occupies the shared pool once.
 | Ordinary device budget | 13.32 | Reserve 25% of the recommendation or 4 GiB, whichever is greater. |
 | Foreground retry ceiling | 15.10 | Reserve 15% of the recommendation or 2 GiB, whichever is greater, under the conditions below. |
 
-These budgets assume no existing allocations. [llama.cpp subtracts current Metal allocations](https://github.com/ggml-org/llama.cpp/blob/6a72ead8115d17ffe8d37bd32d49cd1135548f96/ggml/src/ggml-metal/ggml-metal-device.m#L1519-L1525).
-Its [overlapping views](https://github.com/ggml-org/llama.cpp/blob/6a72ead8115d17ffe8d37bd32d49cd1135548f96/ggml/src/ggml-metal/ggml-metal-device.m#L2402-L2451)
+These budgets assume no existing allocations. [llama.cpp subtracts current Metal allocations](https://github.com/ggml-org/llama.cpp/blob/2bbde6cd123cb9e344cb7fe4f58746c7f28a204d/ggml/src/ggml-metal/ggml-metal-device.m#L1519-L1525).
+Its [overlapping views](https://github.com/ggml-org/llama.cpp/blob/2bbde6cd123cb9e344cb7fe4f58746c7f28a204d/ggml/src/ggml-metal/ggml-metal-device.m#L2402-L2451)
 allow a large mapped tensor to fit wholly in one view. Consequently
 [`currentAllocatedSize`](https://developer.apple.com/documentation/metal/mtldevice/currentallocatedsize)
 can exceed the estimated device bytes. It measures allocated resources.
