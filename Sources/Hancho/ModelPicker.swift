@@ -57,6 +57,7 @@ struct ModelSetup: View {
     let request: SetupRequest
     var collapseRow: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let model = request.model
@@ -71,6 +72,12 @@ struct ModelSetup: View {
             primaryActionTitle: reopen ? "Open GGUF…" : primaryTitle(state),
             canSubmit: installed ? canUse : !workspace.busy && (!model.isFile || reopen),
             isDownloading: !model.isFile && workspace.transferID == model.id,
+            load: {
+                workspace.use(model, for: request.target, loadImmediately: true)
+                close()
+                // Chat owns the confirmation for replacing a shared Local API model.
+                if workspace.modelChange != nil { openWindow(id: "main") }
+            }, canLoad: workspace.canLoadModel,
             close: close, stopDownload: { workspace.stopDownload(model.id) },
             submit: {
                 if installed {

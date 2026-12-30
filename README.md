@@ -72,11 +72,15 @@ families that passed three chat checks.
 Unsloth’s Qwen4 builds include two files. Hancho downloads and verifies
 both together. Keep the numbered files in the same folder.
 
-Select a row for details and **Download**. Collapse it with the disclosure
-arrow or Escape to keep browsing with a small progress bar. Expand it for
-transfer speed, estimated time remaining and **Stop Download**. Choose
-**Use Model** when you're ready. You can also import a public, single-file
-GGUF from Hugging Face or use **Models → Open GGUF…** to open one in place.
+Click a row for details and **Download**. Click it again, use the disclosure
+arrow or press Escape to hide the details. Downloads continue with a small
+progress bar. Expand the row to see transfer speed, estimated time remaining
+and **Stop Download**.
+
+**Use Model** selects the model for this chat. **Load Model** also loads it
+into memory right away, without sending a message. You can also import a
+public, single-file GGUF from Hugging Face or use **Models → Open GGUF…**
+to open one in place.
 
 In **Hancho → Settings → Models**, choose the folder for downloads and
 Hugging Face imports. Hancho looks for catalog models in that folder immediately.
