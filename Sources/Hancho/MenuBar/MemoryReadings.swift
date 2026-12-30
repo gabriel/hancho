@@ -22,7 +22,7 @@ struct MemoryReading: Identifiable {
 
     init(_ id: MemoryMetric, _ value: String, _ compact: String? = nil, help: String = "") {
         self.id = id
-        label = id.rawValue
+        label = id.title
         self.value = value
         self.compact = compact ?? value
         self.help = help

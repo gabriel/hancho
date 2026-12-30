@@ -91,7 +91,6 @@ struct MemoryMenuView: View {
                                 .foregroundStyle(.blue).frame(maxWidth: .infinity, minHeight: 100)
                         }
                     }
-                    if !menu.customizing { MemoryModelActions(menu: menu) }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 12)
@@ -100,10 +99,27 @@ struct MemoryMenuView: View {
             }
             .id(menu.tab)
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(contentHeight, menu.panelLimit - 96))
+            .frame(height: min(contentHeight, max(0, menu.panelLimit - 96 - actionsHeight)))
+            if !menu.customizing {
+                VStack(spacing: 8) {
+                    if let workspace = menu.workspace {
+                        MemoryModelActions(menu: menu, workspace: workspace)
+                            .frame(height: 28)
+                    }
+                    appActions.frame(height: 28)
+                }
+                .buttonStyle(.bordered)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+            }
             Divider()
             footer.frame(height: 50)
         }
+    }
+
+    private var actionsHeight: CGFloat {
+        if menu.customizing { return 0 }
+        return (menu.workspace == nil ? 0 : 28 + 8) + 28 + 12
     }
 
     private var footer: some View {
@@ -141,10 +157,15 @@ struct MemoryMenuView: View {
                     .help("Copy Overview as an image")
                     .accessibilityLabel("Copy Overview as an image")
             }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private var appActions: some View {
+        HStack(spacing: 8) {
+            Button(action: menu.openHancho) { Text("Open Hancho").frame(maxWidth: .infinity) }
+            Button(action: menu.openModels) { Text("Local Models").frame(maxWidth: .infinity) }
             Menu {
-                Button("Open Hancho", systemImage: "macwindow", action: menu.openHancho)
-                Button("Local Models…", systemImage: "cpu", action: menu.openModels)
-                Divider()
                 Button("Memory Settings…", systemImage: "gearshape") { menu.settings = .general }
                 Button("Hancho Settings…") {
                     menu.dismiss()
@@ -173,7 +194,6 @@ struct MemoryMenuView: View {
                 .accessibilityLabel("Hancho actions")
                 .help("Hancho actions and settings (⌘,)")
         }
-        .padding(.horizontal, 16)
     }
 }
 
@@ -191,33 +211,66 @@ struct MemoryCircle: View {
 
 private struct MemoryModelActions: View {
     let menu: MemoryMenuController
+    let workspace: Workspace
 
     var body: some View {
-        HStack(spacing: 6) {
-            Button("Open Hancho", action: menu.openHancho)
-            Spacer()
-            if let workspace = menu.workspace, workspace.reply != nil {
-                Button("Stop", action: workspace.stop).help("Stop generating the current reply")
-            } else if let workspace = menu.workspace, let ticket = workspace.api.activeTicket {
-                Button("Stop API") { workspace.stopAPIRequest(ticket) }
-                    .help("Stop the current Local API request")
-            } else if let workspace = menu.workspace, let model = workspace.status, model.phase == .loaded {
-                Button("Unload") { workspace.toggle(model.id) }
-                    .disabled(!workspace.canToggle(model.id))
-                    .help("Release the loaded model and its context")
-            } else if let workspace = menu.workspace, let model = workspace.status, model.phase == .starting {
-                Button("Cancel") { workspace.toggle(model.id) }
-                    .disabled(!workspace.canToggle(model.id))
-                    .help("Cancel the model load")
-            } else if let workspace = menu.workspace, workspace.status == nil, let selected = workspace.selectedModel,
-                      workspace.canToggle(selected.id) {
-                Button("Load") { workspace.toggle(selected.id) }
-                    .help(menu.board.options.privacy ? "Load the selected model" : "Load \(selected.name)")
+        HStack(spacing: 8) {
+            if let model = workspace.status {
+                let name = menu.board.options.privacy ? "Local Model" : model.name
+                Label(name, systemImage: "cpu")
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .help("\(name) · \(model.title)")
+                activeAction(model).fixedSize()
+            } else if workspace.reply != nil {
+                Text("Starting…").frame(maxWidth: .infinity, alignment: .leading)
+                Button("Stop", action: workspace.stop)
+            } else {
+                loadControls
             }
-            Button("Local Models", action: menu.openModels)
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .padding(.horizontal, 4)
+    }
+
+    @ViewBuilder private var loadControls: some View {
+        let models = workspace.models.filter { workspace.installed.contains($0.id) }
+        let selected = models.first { $0.id == menu.loadModelID }
+            ?? models.first { $0.id == workspace.history.chat.model }
+            ?? models.first
+        let selection = Binding(get: { selected?.id }, set: { menu.loadModelID = $0 })
+        Picker("Model to load", selection: selection) {
+            if models.isEmpty {
+                Text("No installed models").tag(String?.none)
+            }
+            ForEach(Array(models.enumerated()), id: \.element.id) { index, model in
+                Text(menu.board.options.privacy ? "Model \(index + 1)" : model.name).tag(Optional(model.id))
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .frame(maxWidth: .infinity)
+        .disabled(models.isEmpty || workspace.busy)
+        Button("Load") {
+            if let selected, workspace.status == nil { workspace.toggle(selected.id) }
+        }
+        .fixedSize()
+        .disabled(selected.map { !workspace.canToggle($0.id) } ?? true)
+        .help("Load the selected model")
+    }
+
+    @ViewBuilder private func activeAction(_ model: LocalModelStatus) -> some View {
+        if workspace.reply != nil {
+            Button("Stop", action: workspace.stop).help("Stop generating the current reply")
+        } else if let ticket = workspace.api.activeTicket {
+            Button("Stop API") { workspace.stopAPIRequest(ticket) }
+                .help("Stop the current Local API request")
+        } else {
+            let starting = model.phase == .starting
+            Button(starting ? "Cancel" : "Unload") {
+                if workspace.status?.id == model.id { workspace.toggle(model.id) }
+            }
+            .disabled(!workspace.canToggle(model.id))
+            .help(starting ? "Cancel the model load" : "Release the loaded model and its context")
+        }
     }
 }
