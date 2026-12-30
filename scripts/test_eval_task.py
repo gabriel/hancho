@@ -153,6 +153,32 @@ class EvalTaskTests(unittest.TestCase):
         self.assertIn("retired", self.errors.getvalue())
 
 
+class TransferTests(unittest.TestCase):
+    @patch.object(weights.time, "sleep")
+    def test_retries_missing_and_partial_responses_and_checks_the_actual_file_size(self, sleep):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stderr(io.StringIO()):
+            target = Path(tmp) / "model.gguf"
+            part = dict(size_bytes=4, url="https://huggingface.co/file")
+            responses = iter([(35, b""), (18, b"GG"), (0, b"UF")])
+
+            def transfer(command):
+                self.assertIn("--continue-at", command)
+                code, body = next(responses)
+                if body:
+                    with target.open("ab") as file:
+                        file.write(body)
+                return SimpleNamespace(returncode=code)
+
+            with patch.object(weights.subprocess, "run", side_effect=transfer):
+                weights.fetch(part, target)
+            self.assertEqual(target.read_bytes(), b"GGUF")
+            self.assertEqual(sleep.call_count, 2)
+            target.unlink()
+            with (patch.object(weights.subprocess, "run", return_value=SimpleNamespace(returncode=0)),
+                  self.assertRaisesRegex(weights.DownloadError, "0 of 4 bytes")):
+                weights.fetch(part, target)
+
+
 class StagingTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))

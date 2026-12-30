@@ -54,9 +54,10 @@ mise eval /Volumes/Builds/Models --download
   Registry files run independently of Ollama, template overrides and auxiliary
   layers. In a sweep, absent registry files larger than this Mac’s RAM with
   no recorded disk-backed weights appear under `not_run`. Installed variants
-  still receive a load attempt. Transfer failures are printed separately.
-  Other variants continue and the task exits unsuccessfully if downloads
-  remain outstanding.
+  still receive a load attempt. The task tries each missing file up to three
+  times, resuming partial transfers when possible. It reports any remaining
+  transfer failures separately, continues to other variants and exits with a
+  nonzero status if downloads remain outstanding.
 
 ### Find and resume a report
 

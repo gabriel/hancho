@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 
 if __package__:
     from . import compare
@@ -68,12 +69,21 @@ def download_files(path, model):
 
 def fetch(part, destination):
     progress = ["--progress-bar"] if sys.stderr.isatty() else ["--silent", "--show-error"]
-    result = subprocess.run(["curl", "--disable", "--globoff", "--fail", "--location", "--proto", "=https",
-                             "--proto-redir", "=https", "--retry", "3", "--connect-timeout", "30", "--speed-time", "90",
-                             "--speed-limit", "1024", "--max-filesize", str(part["size_bytes"]), *progress,
-                             "--output", destination, part["url"]])
-    if result.returncode:
-        raise DownloadError(f"curl exited with status {result.returncode}")
+    command = ["curl", "--disable", "--globoff", "--fail", "--location", "--proto", "=https",
+               "--proto-redir", "=https", "--connect-timeout", "30", "--speed-time", "90",
+               "--speed-limit", "1024", "--max-filesize", str(part["size_bytes"]), *progress,
+               "--continue-at", "-", "--output", destination, part["url"]]
+    for attempt in range(3):
+        if attempt:
+            print(f"Retrying {destination.name}", file=sys.stderr)
+            time.sleep(2 ** (attempt - 1))
+        code = subprocess.run(command).returncode
+        received = destination.stat().st_size if destination.is_file() else 0
+        if code == 0 and received == part["size_bytes"]:
+            return
+        if code in (33, 36):  # A server that rejects ranges needs a clean retry.
+            destination.unlink(missing_ok=True)
+    raise DownloadError(f"curl returned {code}, received {received} of {part['size_bytes']} bytes")
 
 
 @contextmanager
