@@ -192,9 +192,13 @@ final class Workspace {
         }) { currentError = nil }
     }
 
-    var effort: ChatReasoningEffort {
-        history.chat.effort ?? selectedModel?.guidance.defaultEffort ?? .none
+    // Imported files have no effort parameter. Keep nil distinct from an
+    // explicit Off, which must override a template that defaults to thinking.
+    var requestEffort: ChatReasoningEffort? {
+        history.chat.effort ?? selectedModel?.guidance.defaultEffort
     }
+
+    var effort: ChatReasoningEffort { requestEffort ?? .none }
 
     func setEffort(_ value: ChatReasoningEffort) {
         guard canReplaceChat, selectedModel?.guidance.efforts.contains(value) == true else { return }
@@ -225,7 +229,7 @@ final class Workspace {
         currentError = nil
         reply = Reply(chat: chat.id, turn: turn.id)
         let request = ModelRequest(operation: .chat, directory: modelsDirectory.path, model: model, messages: messages,
-                                   effort: chat.effort)
+                                   effort: requestEffort)
         task = Task { await generate(request, model: model, draft: draft) }
     }
 

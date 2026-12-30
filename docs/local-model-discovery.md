@@ -123,9 +123,10 @@ score. Unscored models sort last in either direction. A GGUF opened from
 disk cannot inherit a catalog result from its filename.
 
 For example, the [Qwen4 35B A3B](https://artificialanalysis.ai/models/qwen4-35b-a3b)
-builds share **24** at Xhigh in the December 29, 2026 snapshot. Hancho’s
-default reasoning effort remains High. Expand a model to see the tested
-configuration and date. Score changes arrive with catalog refreshes.
+builds share **24** at Xhigh in the December 29, 2026 snapshot. Hancho chat
+defaults to High for these builds except for
+[IQ1_M](local-inference.md#qwen4-35b-a3b-iq1_m), which starts with thinking
+Off. Expand a model to see the tested configuration and date. Score changes arrive with catalog refreshes.
 
 [Kingy AI](https://kingy.ai/local-ai-scoreboard/) measurements show tokens
 per second for the listed hardware and files. In a short window, choose

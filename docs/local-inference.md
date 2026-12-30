@@ -209,6 +209,23 @@ counter did not increase. Existing swap was already in use.
   still empty. [Activity Monitor’s Memory Pressure graph](https://support.apple.com/guide/activity-monitor/view-memory-usage-actmntr1004/mac)
   is a better guide than counting free pages alone.
 
+## Qwen4 35B A3B IQ1_M
+
+The 20.42 GB IQ1_M download can use the entire 2,048-token reply allowance
+without showing an answer. On this Mac the checksum-verified file loaded at
+32,768 tokens with standard cache and 9.20 GiB of buffers. At High it spent
+65 seconds generating without returning text on a short addition question.
+With thinking Off it produced text but sometimes repeated a phrase until
+the limit. For more reliable answers use the IQ3_XXS download above.
+
+Hancho chat starts this IQ1_M build with thinking Off. An explicit choice
+in the chat takes priority. The local API keeps the catalog default unless
+the request overrides it. With Ollama, send `"think": false` to request
+a direct answer. To check the actual file through Hancho’s loopback server,
+set `HANCHO_TEST_DIR` to the model folder and run
+`mise exec -- scripts/with-build.sh cargo test --locked qwen4_direct_reply -- --ignored`.
+The test checks for visible text. It does not score accuracy.
+
 ## Muse Glimmer 1.5 30B
 
 The [UD-IQ3_XXS build](https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/blob/3fd47b689ebdc2e160b537717cae869a85e1811a/Muse-Glimmer-1.5-30B-UD-IQ3_XXS.gguf)

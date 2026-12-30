@@ -100,6 +100,26 @@ import XCTest
         }
     }
 
+    func testQwen4IQ1MRequestsDirectAnswersUnlessTheUserChoosesThinking() async throws {
+        let root = try directory()
+        let workspace = try open(root)
+        let iq1 = try XCTUnwrap(workspace.models.first { $0.id == "qwen4-35b-a3b-iq1_m" })
+        let iq3 = try XCTUnwrap(workspace.models.first { $0.id == "qwen4-35b-a3b-iq3_xxs" })
+        try TinyModel.write(to: iq1.url(in: root))
+        try TinyModel.write(to: iq3.url(in: root))
+        workspace.refreshModels()
+        workspace.selectModel(iq1.id)
+        XCTAssertEqual(workspace.effort, .none)
+        XCTAssertEqual(workspace.requestEffort, ChatReasoningEffort.none)
+        workspace.setEffort(.high)
+        XCTAssertEqual(workspace.requestEffort, .high)
+        workspace.selectModel(iq3.id)
+        XCTAssertEqual(workspace.requestEffort, .high)
+        workspace.selectModel(iq1.url(in: root).path)
+        XCTAssertNil(workspace.requestEffort)
+        await workspace.shutdown()
+    }
+
     func testEstimatedSpeedUsesChipAndActiveResidentWeights() throws {
         let models = try NativeRuntime().initialCatalog.models
         let baseline = try XCTUnwrap(models.first { $0.id == "qwen4-35b-a3b-iq3_xxs" })

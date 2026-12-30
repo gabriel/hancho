@@ -100,6 +100,14 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
 
     var guidance: ModelGuidance {
         let option = reasoning?.first { $0.default != nil }
+        // This Qwen4 IQ1_M build can spend the entire reply thinking. Scope
+        // the chat default to these weights, including in refreshed catalogs.
+        if modelSHA256 == "0c243c91b96f7c62ec0e8a6ba09934475bdc58155a577ca4f19fbc04f7c503d8",
+           let option, option.choices.contains(.none) {
+            let warning = "This build can repeat itself or run out of space before answering. Try IQ3_XXS for more reliable replies."
+            return ModelGuidance(description: [description, warning].compactMap { $0 }.joined(separator: " "),
+                                 efforts: option.choices, defaultEffort: ChatReasoningEffort.none, reasons: true)
+        }
         return ModelGuidance(description: description, efforts: option?.choices ?? [], defaultEffort: option?.default,
                              reasons: capabilities?.contains("Reasoning") == true)
     }

@@ -77,7 +77,7 @@ struct Loaded {
     model: Arc<Model>,
     model_limit: usize,
     info: api::ModelInfo,
-    settings: Value,
+    settings: api::Thinking,
     used_tokens: usize,
 }
 
@@ -212,15 +212,12 @@ impl Session {
                 (Some(_), Some(previous)) if previous.path == path => Some(previous.model),
                 _ => None,
             };
-            let (architecture, model_limit, settings) = if let Some(pin) = pin {
-                (pin.architecture.clone(), pin.context, pin.thinking(None)?)
+            let settings = api::Thinking::new(pin)?;
+            let (architecture, model_limit) = if let Some(pin) = pin {
+                (pin.architecture.clone(), pin.context)
             } else {
                 let (architecture, context) = gguf_metadata(&path).await?;
-                (
-                    architecture,
-                    context as usize,
-                    json!({"disable_thinking":true}),
-                )
+                (architecture, context as usize)
             };
             let window = expansion.unwrap_or_else(|| ChatWindow::initial(model_limit));
             ensure!(window.target <= model_limit, CONTEXT_ERROR);
