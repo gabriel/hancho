@@ -23,11 +23,6 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Check the GitHub description against the README
-        if: github.event_name == 'push' && github.repository == 'gabriel/hancho'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/github-description.sh
       - uses: actions/setup-node@v5
         with:
           node-version: 24.22.2

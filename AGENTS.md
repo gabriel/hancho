@@ -13,5 +13,9 @@ is unavailable, report the blocker and keep the local desktop undisturbed.
 When Hancho’s purpose, supported platforms or main features change, review
 the GitHub About description, homepage and topics. Keep the first paragraph
 of README.md in plain text and update it to describe the current product.
-Once the change is on main, run `scripts/github-description.sh --apply` from
-an up-to-date main checkout to publish that paragraph and verify it.
+The Sync GitHub description workflow publishes that paragraph when README.md
+changes on main. Run it manually on main to retry after rotating credentials.
+
+Set the Actions secret `HANCHO_DESCRIPTION_TOKEN` to a fine-grained token
+limited to this repository with Administration read and write access.
+The default Actions token cannot edit repository settings.

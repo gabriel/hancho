@@ -9,14 +9,22 @@ if [[ -z "$description" || ${#description} -gt 350 ]]; then
   exit 1
 fi
 
-case "$*" in
-  --apply) gh repo edit "$repo" --description "$description" ;;
-  "") ;;
-  *) echo "Usage: $0 [--apply]" >&2; exit 2 ;;
-esac
+if (( $# > 1 )) || [[ $# == 1 && $1 != --apply ]]; then
+  echo "Usage: $0 [--apply]" >&2
+  exit 2
+fi
 
 current=$(gh api "repos/$repo" --jq .description)
-if [[ "$current" != "$description" ]]; then
-  echo "GitHub About differs from the README. Review the introduction and run $0 --apply from main." >&2
+if [[ "$current" == "$description" ]]; then
+  exit 0
+fi
+if [[ ${1:-} != --apply ]]; then
+  echo "GitHub About differs from the README introduction." >&2
+  exit 1
+fi
+
+published=$(gh api --method PATCH "repos/$repo" -f description="$description" --jq .description)
+if [[ "$published" != "$description" ]]; then
+  echo "GitHub did not return the expected description after updating." >&2
   exit 1
 fi
