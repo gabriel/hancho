@@ -695,6 +695,8 @@ import XCTest
         // Load Model is immediately to the left of Use Model.
         let rect = list.rect(ofRow: row + 1)
         try click(list.convert(NSPoint(x: rect.maxX - 170, y: rect.maxY - 24), to: nil), in: window)
+        // The queued mouse-up can trigger the action after click() returns.
+        try await waitUntil { workspace.history.chat.model == model.id }
         await workspace.task?.value
         try await capture(window, name: "catalog-loaded")
         XCTAssertEqual(workspace.history.chat.model, model.id)
@@ -1114,15 +1116,16 @@ import XCTest
         return window
     }
 
+    private func waitUntil(_ ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !ready() && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
     func testRefreshFromEmptyResultsShowsFailureWithoutClearingSearch() async throws {
         let (workspace, window, _) = try modelsWindow()
         defer { close(window) }
-        func waitUntil(_ ready: () -> Bool) async throws {
-            let deadline = ContinuousClock.now + .seconds(2)
-            while !ready() && ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(20))
-            }
-        }
         window.layoutIfNeeded()
         try await waitUntil { window.toolbar?.items.contains { $0 is NSSearchToolbarItem } == true }
         let search = try XCTUnwrap(window.toolbar?.items.compactMap { $0 as? NSSearchToolbarItem }.first?.searchField)
