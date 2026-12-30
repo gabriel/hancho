@@ -169,7 +169,7 @@ import XCTest
         XCTAssertEqual(models.first?.name, "Example Full (8B-Q4_K-M)")
     }
 
-    func testExpandedCatalogKeepsBaseScoresAcrossWeightPrecisions() throws {
+    func testVariantGroupsAgreeOnBaseScoreAndAttribution() throws {
         let models = try NativeRuntime().initialCatalog.models
         let examples: [(String, String, String, Double)] = [
             ("unsloth/Inkling-2-Mini-GGUF", "UD-IQ2_XXS", "UD-IQ4_XS", 19),
@@ -182,7 +182,7 @@ import XCTest
             XCTAssertLessThan(small.size, large.size)
             XCTAssertNotEqual(small.modelSHA256, large.modelSHA256)
             XCTAssertEqual(small.comparison.score?.points, score)
-            XCTAssertEqual(large.comparison.score?.points, score)
+            XCTAssertEqual(large.comparison.score, small.comparison.score)
         }
     }
 

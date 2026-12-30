@@ -116,24 +116,24 @@ hidden in a narrow window.
 
 ## How the score works
 
-Hancho shows the same **Score** as Fritz and both [catalog websites](https://hancho.app/catalog).
-The signed catalog supplies the [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/methodology/intelligence-benchmarking)
-for the base model before quantization. A dash means the catalog has no
-score. Unscored models sort last in either direction. A GGUF opened from
-disk cannot inherit a catalog result from its filename.
+**Score** sorts by the base model’s
+[Artificial Analysis Intelligence Index](https://artificialanalysis.ai/methodology/intelligence-benchmarking)
+from the signed catalog. Hover over a model heading’s score for the tested
+configuration, source and date. The heading shows a score only when the
+files agree on that result. A dash means there is no shared result.
+Models without a score sort last in either direction.
 
-For example, the [Qwen4 35B A3B](https://artificialanalysis.ai/models/qwen4-35b-a3b)
-builds share **24** at Xhigh in the December 29, 2026 snapshot. Hancho chat
-defaults to High for these builds except for
-[IQ1_M](local-inference.md#qwen4-35b-a3b-iq1_m), which starts with thinking
-Off. Expand a model to see the tested configuration and date. Score changes arrive with catalog refreshes.
+Individual files leave **Score** blank, even when a search or filter leaves
+a single download. For example, **24** in the December 29, 2026 snapshot
+belongs to [Qwen4 35B A3B at Xhigh](https://artificialanalysis.ai/models/qwen4-35b-a3b).
+IQ1_M and IQ3_XXS have their own chat checks. Hancho starts
+[IQ1_M](local-inference.md#qwen4-35b-a3b-iq1_m) with thinking Off.
 
 [Kingy AI](https://kingy.ai/local-ai-scoreboard/) measurements show tokens
 per second for the listed hardware and files. In a short window, choose
 **Throughput** to see them. The details distinguish this download from
-other builds of the same release. For example, Qwen4 IQ3_XXS and IQ1_M
-have different [chat check results](https://github.com/gabriel/fritz/blob/d1c57ba71d0a40be88fae7d8a82d90c144b885ce/evals/results/2026-12-14-local-models.md)
-and the same Score. Chat checks inform **For This Mac** separately.
+other builds of the same release. The [chat check results](https://github.com/gabriel/fritz/blob/d1c57ba71d0a40be88fae7d8a82d90c144b885ce/evals/results/2026-12-14-local-models.md)
+inform **For This Mac** separately.
 
 The Kingy AI results and [Epoch AI data](https://epoch.ai/data/eci_scores.csv)
 are attributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
