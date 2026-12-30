@@ -157,7 +157,7 @@ Node 24 in `website/`, run `npm ci --ignore-scripts`, `npm test` and `npm run bu
 The catalog runs on a separate Worker in production. Homepage builds are independent of Xcode, Rust
 and model data. The four lossless WebP previews use synthetic captures from
 the [Mac mini’s hancho-ui artifact](runner-ci.md). Use `variants-glimmer`
-for the model list, `families-qwen-versions` for families, `conversation` for
+for the model list, `families-qwen-versions` for families, `conversation-ocean` for
 chat and `menu-overview` for the menu bar.
 
 The [README](../README.md) uses the same files in `website/public/`. When

@@ -59,6 +59,13 @@ Use **Archived Models** in the Local Models toolbar or on the [catalog page](htt
 to find older versions. Installed models stay in the main list and chat picker
 until you remove the files.
 
+## Appearance and theme
+
+In **Hancho → Settings → General**, choose **System** to follow macOS or
+select **Light** or **Dark** for Hancho. The theme sets the accent color
+and gives your messages and the composer the same background. The screenshot
+in the [README](../README.md#local-chat) uses the Ocean theme in Light mode.
+
 ## Chat history
 
 **New Chat** (⌘N) archives the conversation and its draft. The fresh chat

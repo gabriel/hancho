@@ -14,3 +14,7 @@
 
 > - On home page, for each screenshot show it and give explanation for what it is in technical details. Show them 1 at a time in vertical sequence, not in a carousel/picker.
 > - Update the github README for Hancho and add screenshots (same from home page). Completely redo it from scratch. Make it mostly links to technical docs about each of the features and details of how it runs and special interesting things about it.
+
+## Delegated PR recheck
+
+> Monitor the updated PR #78 after the README conflict resolution. Follow all automatic checks to completion, coordinate before edits, fix related failures and recheck any updated head. No merging, deployment or local GUI tests. Clean up your processes and report the final SHA and run link. This prompt is logged.

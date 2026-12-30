@@ -44,6 +44,7 @@ the list and click **Use Model** once it’s ready. Type a message and press Ret
   follow-ups on a 32 GiB M2 Pro with thinking off.
 - [What happens when a prompt exceeds 32,768 tokens](docs/local-inference.md#a-conversation-longer-than-32768-tokens)
   and [how Hancho chooses the batch size and cache precision](docs/local-inference.md#runtime-policy)
+- [Choose an appearance and theme](docs/getting-started.md#appearance-and-theme)
 - [Restore a conversation or change the 30-day archive period](docs/getting-started.md#chat-history)
 
 ## Memory in the menu bar
