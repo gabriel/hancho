@@ -252,6 +252,7 @@ struct SetupRequest: Identifiable {
 struct ModelSetup: View {
     let workspace: Workspace
     let request: SetupRequest
+    var memoryGB = LocalModelHardware.current.memoryGB
     var collapseRow: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openWindow) private var openWindow
@@ -263,7 +264,7 @@ struct ModelSetup: View {
         let canUse = request.target != nil && workspace.modelTarget == request.target
         let reopen = model.isFile && !installed && collapseRow != nil
         LocalModelSetupDialog(
-            model: model, guidance: model.guidance, state: state,
+            model: model, guidance: model.guidance, state: state, memoryGB: memoryGB,
             installedDirectory: installed ? model.url(in: workspace.modelsDirectory).deletingLastPathComponent() : nil,
             inline: collapseRow != nil,
             primaryActionTitle: reopen ? "Open GGUF…" : primaryTitle(state),
@@ -309,6 +310,7 @@ struct ModelSetup: View {
 
 struct LocalModelsView: View {
     @Bindable var workspace: Workspace
+    var hardwareSnapshot: (LocalModelMemory?) -> LocalModelHardware = LocalModelHardware.current(replacing:)
     var estimateSpeed: (LocalModel) -> GenerationSpeed? = { GenerationSpeed($0) }
     @State private var selection: (id: String, target: Workspace.ModelTarget?)?
     @State private var importing = false
@@ -346,7 +348,8 @@ struct LocalModelsView: View {
                 if id == nil, let pendingReveal { filteredModel = pendingReveal }
                 pendingReveal = nil
                 selection = id.map { ($0, workspace.modelTarget) }
-            }), showsEstimatedSpeed: true, openFile: workspace.chooseFile,
+            }), showsEstimatedSpeed: true, offersRecommendedVariants: true,
+            hardwareSnapshot: hardwareSnapshot, openFile: workspace.chooseFile,
             importStatus: workspace.importState.downloadStatus, importModel: { importing = true },
             isRefreshingCatalog: workspace.checkingCatalog,
             refreshCatalog: { await workspace.refreshCatalog(manual: true) },
@@ -357,7 +360,8 @@ struct LocalModelsView: View {
             }
         ) { id in
             if let model = workspace.models.first(where: { $0.id == id }) {
-                ModelSetup(workspace: workspace, request: SetupRequest(model: model, target: selection?.target)) {
+                ModelSetup(workspace: workspace, request: SetupRequest(model: model, target: selection?.target),
+                           memoryGB: hardwareSnapshot(workspace.status?.memory).memoryGB) {
                     selection = nil
                 }
                 .onAppear {

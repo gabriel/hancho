@@ -560,6 +560,43 @@ import XCTest
         XCTAssertEqual(detail.convert(detail.bounds, to: view).maxX, view.bounds.maxX, accuracy: 1)
     }
 
+    func testRecommendedVariantSurvivesShowingAllAndRespectsMemory() async throws {
+        let mac = LocalModelHardware(memoryGB: 32, appleSilicon: true, chip: "Apple M2 Pro",
+                                     availableMemoryBytes: 20 << 30)
+        let (workspace, window, defaults) = try modelsWindow(allVariants: false, hardware: mac) {
+            GenerationSpeed($0, on: mac)
+        }
+        defer { close(window) }
+        try await capture(window, name: "recommended")
+        let list = try modelList(in: window)
+        let files = workspace.models.filter { $0.repository == "unsloth/Qwen4-35B-A3B-GGUF" && !$0.isArchived }
+        let names = Set(files.map(\.name))
+        let pick = try XCTUnwrap(files.first { $0.quantization == "UD-IQ3_XXS" })
+        XCTAssertEqual(try listings(in: list).flatMap { $0 }.filter(names.contains), [pick.name])
+        let index = try reveal(pick.name, in: list)
+        list.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+        try await capture(window, name: "recommended-qwen")
+        defaults.set(true, forKey: "localModels.showAllVariants")
+        try await capture(window, name: "recommended-all", afterDisclosure: true)
+        XCTAssertTrue(try listings(in: list).contains { Set($0) == names })
+        XCTAssertEqual(try modelName(at: list.selectedRow, in: list), pick.name)
+        defaults.set(false, forKey: "localModels.showAllVariants")
+        try await capture(window, name: "recommended-restored")
+        XCTAssertEqual(try modelName(at: list.selectedRow, in: list), pick.name)
+        XCTAssertEqual(list.level(forRow: list.selectedRow), 0)
+        let search = try XCTUnwrap(window.toolbar?.items.compactMap { $0 as? NSSearchToolbarItem }.first?.searchField)
+        search.stringValue = try XCTUnwrap(files.first { $0.quantization == "UD-Q8_K_XL" }).id
+        NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: search)
+        try await capture(window, name: "recommended-none")
+        XCTAssertEqual(list.numberOfRows, 0)
+        defaults.set(true, forKey: "localModels.showAllVariants")
+        try await capture(window, name: "recommended-override")
+        XCTAssertEqual(list.numberOfRows, 1)
+        XCTAssertEqual(list.selectedRow, -1)
+        XCTAssertNil(workspace.transferID)
+        await workspace.shutdown()
+    }
+
     func testGlimmerVariantsDiscloseOneRepositoryAndKeepFileSelection() async throws {
         let mac = LocalModelHardware(memoryGB: 32, appleSilicon: true, chip: "Apple M2 Pro")
         let (workspace, window, defaults) = try modelsWindow { GenerationSpeed($0, on: mac) }
@@ -1295,6 +1332,7 @@ import XCTest
     }
 
     private func modelsWindow(
+        allVariants: Bool = true, hardware: LocalModelHardware? = nil,
         estimateSpeed: @escaping (LocalModel) -> GenerationSpeed? = { GenerationSpeed($0) }
     ) throws -> (Workspace, NSPanel, UserDefaults) {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -1307,7 +1345,10 @@ import XCTest
         addTeardownBlock {
             UserDefaults(suiteName: root.lastPathComponent)?.removePersistentDomain(forName: root.lastPathComponent)
         }
-        let view = LocalModelsView(workspace: workspace, estimateSpeed: estimateSpeed)
+        // Tests of full-catalog sorting and disclosure need the entire inventory.
+        if allVariants { defaults.set(true, forKey: "localModels.showAllVariants") }
+        let view = LocalModelsView(workspace: workspace, hardwareSnapshot: { hardware ?? .current(replacing: $0) },
+                                   estimateSpeed: estimateSpeed)
         let host = NSHostingController(rootView: view.defaultAppStorage(defaults))
         host.sizingOptions = []
         let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 620),

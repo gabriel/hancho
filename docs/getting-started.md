@@ -29,8 +29,9 @@ always requires your action.
 
 1. Open **Models → Local Models…**. From an empty chat, **Browse Local Models…**
    opens the same list.
-2. Click a model in the list. If it has several variants, expand the group and
-   choose a file. The row shows the setup controls for that file.
+2. Click a model in **Recommended** to see the suggested file and its estimated
+   memory headroom. Choose **Download** if needed. To compare other files or
+   find a previous download, choose **All Variants** and expand the model.
 3. Choose **Use Model**, then type a message in the chat window and press Return.
    **Load Model** selects the model and loads it into memory immediately.
 

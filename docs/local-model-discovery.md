@@ -1,13 +1,34 @@
 # Choosing a local model
 
-**Models → Local Models…** opens in **List** with the highest
-**Score** first. Click a heading to sort by that column, then click it again
+**Models → Local Models…** opens in **Recommended** with the highest base
+model **Score** first. Click a heading to sort by that column, then click it again
 to reverse the order. Missing values stay at the end in either direction.
-Hancho remembers your sort and layout.
+Hancho remembers your choice of variants, sort and layout.
+
+## Recommended variants
+
+**Recommended** shows one file per model and repository. Select it to see
+how much of the model budget is likely to remain at the estimated context
+length. When the cache size is unknown, the estimate covers weights alone.
+Choose **All Variants** above the list or in the file details to compare
+other builds. Your search and filters still apply.
+
+Hancho applies those filters first and considers only files that likely fit
+at the reference window. It skips known runtime failures and files that
+failed most of the three chat checks. If none qualify, the model drops out
+of Recommended. Close other apps and refresh the catalog to check again,
+or choose **All Variants** to see what ruled a file out.
+
+Within each group, Hancho favors more passed chat checks, then a recorded
+run on the same chip and RAM size. It prefers at least 1 GiB of headroom,
+then higher precision up to four bits. Among otherwise equal options it
+prefers installed files, faster estimates and smaller downloads, in that
+order. This is a rule of thumb. The runtime measures actual memory at load
+time. Sorting the list leaves the choice of file alone.
 
 ## Compare quantizations
 
-In **List** and **Families**, expand a model with a variant count to see
+In **All Variants**, expand a model with a variant count in **List** or **Families** to see
 its files. Hancho groups builds with the same catalog display name and
 source repository. The parent shows shared details such as score and
 popularity once. Each file shows its quantization, estimated speed,
@@ -172,7 +193,8 @@ again for the largest. **Download** shows the file size on disk.
 window. Hover for the token count and cache details. If the cache estimate
 is unavailable, the column shows weights alone.
 
-**Likely fits** and automatic picks use the reference window. **Runnable**
+**Likely fits** and automatic picks use the reference window. In **All Variants**,
+**Filters → Runnable on This Mac**
 also includes models estimated to fit with a shorter window or 8-bit cache.
 All three use the budget beside the Mac’s installed RAM.
 Hancho caps it at 75% of installed RAM,
