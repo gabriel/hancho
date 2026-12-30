@@ -429,6 +429,49 @@ extension ChatWindowTests {
         await workspace.shutdown()
     }
 
+    func testMemoryStatusItemTogglesAfterMenuBarMouseDown() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let menu = MemoryMenuController(workspace: nil, updater: AppUpdater(),
+                                        preferences: MemoryPreferences(defaults: defaults),
+                                        readSystem: { Fixture.system })
+        menu.start()
+        defer { menu.stop() }
+        let button = try XCTUnwrap(menu.item?.button)
+        button.performClick(nil)
+        let first = try XCTUnwrap(menu.panel)
+        XCTAssertTrue(first.isVisible)
+
+        let window = try XCTUnwrap(button.window)
+        window.layoutIfNeeded()
+        let center = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+        let screenPoint = window.convertPoint(toScreen: center)
+        func globalMouseDown(at point: NSPoint) throws {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: point,
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            XCTAssertNil(event.window)
+            menu.handleMouseDown(event)
+        }
+
+        // Model the system menu bar reporting the press before AppKit
+        // delivers the click to our status button. Only the button toggles.
+        try globalMouseDown(at: screenPoint)
+        XCTAssertTrue(menu.panel === first)
+        try click(center, in: window)
+        await Task.yield()
+        XCTAssertNil(menu.panel)
+        XCTAssertFalse(first.isVisible)
+
+        try click(center, in: window)
+        let reopened = try XCTUnwrap(menu.panel)
+        XCTAssertTrue(reopened.isVisible)
+        try globalMouseDown(at: NSPoint(x: window.frame.minX - 1, y: screenPoint.y))
+        XCTAssertNil(menu.panel)
+        XCTAssertFalse(reopened.isVisible)
+    }
+
     func testMemoryStatusItemPanelAndPreferences() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

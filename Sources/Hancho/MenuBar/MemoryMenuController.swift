@@ -268,13 +268,18 @@ final class MemoryMenuController: NSObject {
         button.highlight(true)
     }
 
+    private var statusButtonFrame: NSRect {
+        guard let button = item?.button, let window = button.window else { return .zero }
+        return window.convertToScreen(button.convert(button.bounds, to: nil))
+    }
+
     func resize(to height: CGFloat) {
         guard let panel, let button = item?.button,
               let screen = button.window?.screen ?? NSScreen.main else { return }
         let frame = screen.visibleFrame.insetBy(dx: 6, dy: 6)
         // AppKit can report an empty or offscreen button while attaching
         // the status item. A shortcut can also open it while it is hidden.
-        let anchor = button.window?.convertToScreen(button.convert(button.bounds, to: nil)) ?? .zero
+        let anchor = statusButtonFrame
         let attached = anchor.intersects(screen.frame) && anchor.maxY >= frame.maxY
         let top = attached ? min(frame.maxY, anchor.minY - 5) : frame.maxY
         panelLimit = min(580, top - frame.minY)
@@ -287,16 +292,30 @@ final class MemoryMenuController: NSObject {
 
     private func monitorClicks() {
         let events: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        outsideClick = NSEvent.addGlobalMonitorForEvents(matching: events) { [weak self] _ in
-            self?.dismiss()
+        outsideClick = NSEvent.addGlobalMonitorForEvents(matching: events) { [weak self] event in
+            self?.handleMouseDown(event)
         }
         localClick = NSEvent.addLocalMonitorForEvents(matching: events) { [weak self] event in
-            if let self, let window = event.window, window != self.panel, window != self.item?.button?.window,
-               window.parent != self.panel, window.level < .popUpMenu {
-                self.dismiss()
-            }
+            if event.window != nil { self?.handleMouseDown(event) }
             return event
         }
+    }
+
+    func handleMouseDown(_ event: NSEvent) {
+        guard let panel else { return }
+        let point = event.locationInWindow
+        let screenPoint: NSPoint
+        if let window = event.window {
+            guard window != panel, window != item?.button?.window, window.parent != panel,
+                  window.level < .popUpMenu else { return }
+            screenPoint = window.convertPoint(toScreen: point)
+        } else {
+            screenPoint = point
+        }
+        // The system menu bar can report a global mouse-down before the
+        // button's mouse-up. Dismissing now would make that action reopen it.
+        guard !statusButtonFrame.contains(screenPoint) else { return }
+        dismiss()
     }
 
     func dismiss() {

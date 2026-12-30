@@ -1,8 +1,9 @@
 # Hancho in the macOS menu bar
 
-Click the memory chip to check memory while another app is in front. The
-panel stays available when you close the chat window. Quitting Hancho stops
-monitoring. You can hide or restore the item in **Hancho → Settings → Menu Bar**.
+Click the memory chip to open the panel, even while another app is in front.
+Click the chip again or click outside the panel to close it. You can still
+open the panel after you close the chat window. Quitting Hancho stops
+monitoring. Hide or restore the item in **Hancho → Settings → Menu Bar**.
 
 ## Load and unload a model
 
