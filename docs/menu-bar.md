@@ -56,7 +56,8 @@ time to switch between relative and clock time.
 ## Recover memory
 
 Choose **Recover Memory…** from the menu bar panel or the chat toolbar’s
-memory popover. Both open the same window, even with no model loaded.
+memory popover. In tight spaces the button reads **Recover…**. Both open
+the same window, even with no model loaded.
 
 The RAM bar shows **Free** in green, **Cached** in teal, **Apps** in blue
 and **Other** recoverable memory in purple. Gray is the rest of installed
@@ -64,6 +65,8 @@ RAM. **Free + cached** is the percentage available now. **After recovery**
 includes memory from closing apps and other pages macOS could compress
 or swap to disk. That estimate counts each category once. Using it all
 could slow down your Mac. It does not change Hancho’s model budgets.
+If the menu bar panel shows **Used**, click the RAM reading to return to
+**Left** and see the breakdown.
 
 The window lists your apps and eligible commands by estimated savings.
 Expand an app to see its helpers and child processes. Hancho associates

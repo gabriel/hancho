@@ -21,8 +21,8 @@ Choose **Details** for more information. System readings refresh about once
 per second in the popover. The estimate for closable apps refreshes every
 five seconds while the bar is visible.
 
-- **Hancho GPU memory (Metal)** shows how much memory Hancho has allocated
-  for GPU work. The interface can use some even when no model is loaded.
+- **Hancho GPU memory (Metal)** appears only while a model is loaded or
+  running. It includes GPU memory used by Hancho’s interface.
   On Apple silicon the CPU and GPU share RAM, so adding this figure to
   the model buffers would count some memory twice.
 - **Apps** and **Other** share the pageable estimate. Apps may still
