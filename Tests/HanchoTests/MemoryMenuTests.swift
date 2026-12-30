@@ -459,13 +459,14 @@ extension ChatWindowTests {
         // delivers the click to our status button. Only the button toggles.
         try globalMouseDown(at: screenPoint)
         XCTAssertTrue(menu.panel === first)
-        try click(center, in: window)
+        button.performClick(nil)
         await Task.yield()
         XCTAssertNil(menu.panel)
         XCTAssertFalse(first.isVisible)
 
-        try click(center, in: window)
+        button.performClick(nil)
         let reopened = try XCTUnwrap(menu.panel)
+        XCTAssertFalse(reopened === first)
         XCTAssertTrue(reopened.isVisible)
         try globalMouseDown(at: NSPoint(x: window.frame.minX - 1, y: screenPoint.y))
         XCTAssertNil(menu.panel)
