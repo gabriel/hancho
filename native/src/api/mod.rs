@@ -264,6 +264,7 @@ impl Loaded {
 // The main actor owns this handle. The listener and session each hold
 // independent references to the synchronized queue, never to one another.
 pub struct LocalApi {
+    fritz: Option<server::Server>,
     pub(crate) hub: Arc<Hub>,
     pub(crate) namespace: [u8; 16],
     server: Option<server::Server>,
@@ -275,6 +276,7 @@ pub extern "C" fn hancho_api_create(namespace: &[u8; 16]) -> *mut LocalApi {
         hub: Arc::default(),
         namespace: *namespace,
         server: None,
+        fritz: None,
     }))
 }
 
@@ -303,6 +305,39 @@ pub unsafe extern "C" fn hancho_api_start(
     };
     api.server = Some(server);
     bound
+}
+
+// Key-backed clients always have a non-zero ID.
+const FRITZ: u64 = 0;
+
+/// # Safety
+/// The host keeps the callback context alive until disconnect or destroy.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hancho_fritz_start(
+    api: &mut LocalApi,
+    debug: bool,
+    context: *mut c_void,
+    wake: extern "C" fn(*mut c_void),
+    verify: extern "C" fn(i32) -> bool,
+) -> bool {
+    if api.fritz.is_some() {
+        return true;
+    }
+    let name = if debug {
+        "dev.fritz.Hancho.debug.sock"
+    } else {
+        "dev.fritz.Hancho.sock"
+    };
+    let path = std::env::temp_dir().join(name);
+    let signal = server::Signal { context, wake };
+    api.fritz = server::Server::fritz(api.hub.clone(), path, signal, verify).ok();
+    api.fritz.is_some()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hancho_fritz_stop(api: &mut LocalApi) {
+    api.fritz = None;
+    api.hub.revoke(Some(FRITZ));
 }
 
 #[unsafe(no_mangle)]

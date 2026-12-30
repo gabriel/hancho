@@ -64,6 +64,10 @@ file, including those that need more memory.
 
 ## Use the loaded model from another app
 
+In [Fritz](https://github.com/gabriel/fritz), choose the model marked
+**Running in Hancho** in the chat model picker. [Fritz connects automatically](docs/local-api.md#fritz)
+without an API key, even when the Local API is off.
+
 The [Local API](docs/local-api.md) is off by default. It accepts authenticated
 requests from this Mac and keeps them out of chat history.
 

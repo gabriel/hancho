@@ -645,3 +645,91 @@ fn disconnect_after_first_text_cancels_inference() {
     drop(reader);
     wait_for(|| ticket.cancel.is_cancelled());
 }
+
+#[test]
+fn fritz_requires_an_approved_peer_and_works_without_local_api_keys() {
+    use std::os::unix::net::UnixStream;
+    extern "C" fn approve(_: i32) -> bool {
+        true
+    }
+    extern "C" fn reject(_: i32) -> bool {
+        false
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("model.sock");
+    let hub = Arc::new(Hub::default());
+    hub.publish(Some(sample()));
+    let start = |verify| {
+        server::Server::fritz(
+            hub.clone(),
+            path.clone(),
+            server::Signal {
+                context: std::ptr::null_mut(),
+                wake,
+            },
+            verify,
+        )
+    };
+    let connect = || {
+        let socket = UnixStream::connect(&path).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        socket
+    };
+    let rejected = start(reject as extern "C" fn(i32) -> bool).unwrap();
+    assert_eq!(connect().read(&mut [0]).unwrap(), 0);
+    drop(rejected);
+    let listener = start(approve).unwrap();
+    assert!(start(approve).is_err());
+    let send = |method, endpoint, body: &str| {
+        let mut socket = connect();
+        let mut version = [0];
+        socket.read_exact(&mut version).unwrap();
+        assert_eq!(version, [1]);
+        write!(socket, "{method} {endpoint} HTTP/1.1\r\nHost: hancho\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        socket
+    };
+    let read = |mut socket: UnixStream| {
+        let mut text = String::new();
+        socket.read_to_string(&mut text).unwrap();
+        text
+    };
+    let listing = read(send("GET", "/v1/models", ""));
+    let (_, body) = listing.split_once("\r\n\r\n").unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(body).unwrap(),
+        json!({
+            "model":{"id":"tiny","context":1024,"supportsTools":true}
+        })
+    );
+    assert!(read(send("GET", "/api/tags", "")).starts_with("HTTP/1.1 404"));
+    assert!(
+        read(send(
+            "POST",
+            "/v1/chat/completions",
+            &CHAT.replace("tiny", "old")
+        ))
+        .starts_with("HTTP/1.1 404")
+    );
+    let request = CHAT.replace("\"model\"", r#""stream":true,"model""#);
+    let client = send("POST", "/v1/chat/completions", &request);
+    wait_for(|| hub.depth() == 1);
+    hub.revoke(None);
+    let ticket = hub.reserve().unwrap();
+    assert_eq!(ticket.client, FRITZ);
+    let job = hub.take(ticket.id).unwrap();
+    job.send(Event::Delta("Hello".into()));
+    job.send(Event::Complete(Completion {
+        text: "Hello".into(),
+        calls: vec![],
+        legacy: false,
+        input: 1,
+        output: 1,
+        truncated: false,
+    }));
+    let reply = read(client);
+    assert!(reply.contains("Hello") && reply.contains("[DONE]"));
+    drop(listener);
+    assert!(!path.exists());
+}

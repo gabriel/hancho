@@ -8,6 +8,9 @@ HanchoAPI * _Nonnull hancho_api_create(const uint8_t * _Nonnull namespaceBytes);
 void hancho_api_destroy(HanchoAPI * _Nonnull api);
 uint16_t hancho_api_start(HanchoAPI * _Nonnull api, uint16_t port, void * _Nonnull context,
                           void (* _Nonnull wake)(void * _Nonnull));
+bool hancho_fritz_start(HanchoAPI * _Nonnull api, bool debug, void * _Nonnull context,
+                        void (* _Nonnull wake)(void * _Nonnull), bool (* _Nonnull verify)(int));
+void hancho_fritz_stop(HanchoAPI * _Nonnull api);
 void hancho_api_stop(HanchoAPI * _Nonnull api);
 void hancho_api_authorize(HanchoAPI * _Nonnull api, uint64_t client, const uint8_t * _Nonnull digest);
 void hancho_api_revoke(HanchoAPI * _Nonnull api, uint64_t client);
