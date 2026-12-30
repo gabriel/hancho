@@ -53,11 +53,6 @@ struct MemoryMenuView: View {
         .task(id: showsRecoveryBar) {
             if showsRecoveryBar { await menu.recoveryPreview.observe() }
         }
-        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
-            // NSWindow.setFrame lays out its content synchronously. Finish
-            // SwiftUI's current layout pass before fitting the window to it.
-            DispatchQueue.main.async { [menu] in menu.resize(to: height) }
-        }
     }
 
     private var dashboard: some View {

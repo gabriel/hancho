@@ -7,6 +7,17 @@ import Observation
 import SwiftUI
 import UserNotifications
 
+private extension NSEvent {
+    // Core Graphics pairs the press and release with the same mouse event number.
+    var leftClickNumber: Int? {
+        guard type == .leftMouseDown || type == .leftMouseUp else { return nil }
+        if let number = cgEvent?.getIntegerValueField(.mouseEventNumber), number != 0 {
+            return Int(number)
+        }
+        return eventNumber
+    }
+}
+
 enum MemorySettingsPage: String, CaseIterable {
     case general = "General", display = "Display", alerts = "Alerts", advanced = "Advanced"
 
@@ -55,6 +66,7 @@ final class MemoryMenuController: NSObject {
     @ObservationIgnored private var lastStrip: MemoryStrip?
     @ObservationIgnored private var outsideClick: Any?
     @ObservationIgnored private var localClick: Any?
+    @ObservationIgnored private var dismissedEventNumber: Int?
     @ObservationIgnored private var started = false
     @ObservationIgnored private var fittingWidth: CGFloat?
 
@@ -182,7 +194,7 @@ final class MemoryMenuController: NSObject {
     @objc private func displayChanged() {
         fittingWidth = nil
         drawStrip()
-        if let panel { resize(to: panel.frame.height) }
+        if let panel { resize(panel, to: panel.frame.height) }
     }
 
     private func drawStrip() {
@@ -216,7 +228,11 @@ final class MemoryMenuController: NSObject {
     }
 
     @objc private func clicked(_ sender: NSStatusBarButton) {
-        if let event = NSApp.currentEvent, event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
+        handleStatusClick(sender, event: NSApp.currentEvent)
+    }
+
+    func handleStatusClick(_ sender: NSStatusBarButton, event: NSEvent?) {
+        if let event, event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
             dismiss()
             let menu = NSMenu()
             func add(_ title: String, _ action: Selector, _ key: String = "") {
@@ -232,6 +248,12 @@ final class MemoryMenuController: NSObject {
             add("Quit Hancho", #selector(quit), "q")
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY + 3), in: sender)
         } else {
+            // The menu bar may forward a click even when its global press
+            // missed our reported button frame. That press already closed us.
+            if let number = event?.leftClickNumber, number == dismissedEventNumber {
+                dismissedEventNumber = nil
+                return
+            }
             toggle()
         }
     }
@@ -252,6 +274,7 @@ final class MemoryMenuController: NSObject {
             return
         }
         guard let button = item?.button else { return }
+        dismissedEventNumber = nil
         self.tab = tab ?? preferences.options.initialTab
         settings = page
         customizing = false
@@ -262,9 +285,10 @@ final class MemoryMenuController: NSObject {
             monitorClicks()
         }
         refresh()
-        resize(to: 500)
-        panel?.makeKeyAndOrderFront(nil)
-        panel?.level = .statusBar
+        guard let panel else { return }
+        resize(panel, to: 500)
+        panel.makeKeyAndOrderFront(nil)
+        panel.level = .statusBar
         button.highlight(true)
     }
 
@@ -273,8 +297,8 @@ final class MemoryMenuController: NSObject {
         return window.convertToScreen(button.convert(button.bounds, to: nil))
     }
 
-    func resize(to height: CGFloat) {
-        guard let panel, let button = item?.button,
+    func resize(_ panel: MemoryPanel, to height: CGFloat) {
+        guard panel === self.panel, let button = item?.button,
               let screen = button.window?.screen ?? NSScreen.main else { return }
         let frame = screen.visibleFrame.insetBy(dx: 6, dy: 6)
         // AppKit can report an empty or offscreen button while attaching
@@ -312,13 +336,13 @@ final class MemoryMenuController: NSObject {
         } else {
             screenPoint = point
         }
-        // The system menu bar can report a global mouse-down before the
-        // button's mouse-up. Dismissing now would make that action reopen it.
+        // Let the status button track presses inside its bounds until mouse-up.
         guard !statusButtonFrame.contains(screenPoint) else { return }
-        dismiss()
+        dismiss(pressNumber: event.leftClickNumber)
     }
 
-    func dismiss() {
+    func dismiss(pressNumber: Int? = nil) {
+        dismissedEventNumber = pressNumber
         if let outsideClick { NSEvent.removeMonitor(outsideClick) }
         if let localClick { NSEvent.removeMonitor(localClick) }
         outsideClick = nil
@@ -413,7 +437,16 @@ final class MemoryPanel: NSPanel {
         hidesOnDeactivate = false
         animationBehavior = .none
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        let host = NSHostingController(rootView: MemoryMenuView(menu: menu))
+        let content = MemoryMenuView(menu: menu)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { [weak self] height in
+                // setFrame lays out synchronously. Finish this layout pass first
+                // and only resize the panel that requested it.
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.menuController?.resize(self, to: height)
+                }
+            }
+        let host = NSHostingController(rootView: content)
         host.sizingOptions = []
         contentViewController = host
     }

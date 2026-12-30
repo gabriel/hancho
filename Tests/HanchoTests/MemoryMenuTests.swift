@@ -447,17 +447,18 @@ extension ChatWindowTests {
         window.layoutIfNeeded()
         let center = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
         let screenPoint = window.convertPoint(toScreen: center)
-        func globalMouseDown(at point: NSPoint) throws {
-            let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: point,
-                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0,
-                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            XCTAssertNil(event.window)
-            menu.handleMouseDown(event)
+        func mouseEvent(_ type: NSEvent.EventType, at point: NSPoint, number: Int) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: type == .leftMouseDown ? 0 : window.windowNumber, context: nil,
+                eventNumber: number, clickCount: 1, pressure: 1))
         }
 
         // Model the system menu bar reporting the press before AppKit
         // delivers the click to our status button. Only the button toggles.
-        try globalMouseDown(at: screenPoint)
+        let press = try mouseEvent(.leftMouseDown, at: screenPoint, number: 1)
+        XCTAssertNil(press.window)
+        menu.handleMouseDown(press)
         XCTAssertTrue(menu.panel === first)
         button.performClick(nil)
         await Task.yield()
@@ -468,9 +469,28 @@ extension ChatWindowTests {
         let reopened = try XCTUnwrap(menu.panel)
         XCTAssertFalse(reopened === first)
         XCTAssertTrue(reopened.isVisible)
-        try globalMouseDown(at: NSPoint(x: window.frame.minX - 1, y: screenPoint.y))
+
+        // A queued geometry update from the old view must not resize its replacement.
+        let frame = reopened.frame
+        menu.resize(first, to: 100)
+        XCTAssertEqual(reopened.frame, frame)
+
+        let outside = NSPoint(x: window.frame.minX - 1, y: screenPoint.y)
+        menu.handleMouseDown(try mouseEvent(.leftMouseDown, at: outside, number: 2))
         XCTAssertNil(menu.panel)
         XCTAssertFalse(reopened.isVisible)
+
+        // A distinct click opens immediately. If the global monitor sees a
+        // press outside a stale frame, the matching button action must not reopen it.
+        for number in [3, 5, 7] {
+            menu.handleStatusClick(button, event: try mouseEvent(.leftMouseUp, at: center, number: number))
+            let visible = try XCTUnwrap(menu.panel)
+            XCTAssertTrue(visible.isVisible)
+            menu.handleMouseDown(try mouseEvent(.leftMouseDown, at: outside, number: number + 1))
+            menu.handleStatusClick(button, event: try mouseEvent(.leftMouseUp, at: center, number: number + 1))
+            XCTAssertNil(menu.panel)
+            XCTAssertFalse(visible.isVisible)
+        }
     }
 
     func testMemoryStatusItemPanelAndPreferences() async throws {
