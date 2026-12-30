@@ -5,3 +5,13 @@ support running **Safetensors** or MLX models too
 ## Delegated prompt for GPT-6 Luna
 
 Monitor the pull request for branch support-mlx-safetensors through completion. Fix any failures, commit and push necessary changes, and monitor the updated checks. Follow AGENTS.md and use runner-ci for app launches and GUI tests. Report the final check results and any blockers.
+
+## Follow-up request
+
+make MLX support work out of the box without requiring users to install Python or do any manual setup
+
+I want to stick with rust
+
+## Delegated prompt for GPT-6 Luna
+
+Monitor PR #84 after the Rust-only MLX backend update through completion. Fix failures, commit and push any needed changes, and monitor the new checks. Follow AGENTS.md, keep MLX Python-free, and use runner-ci for app launches and GUI tests. Report results and any blockers.

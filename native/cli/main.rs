@@ -29,7 +29,7 @@ use output::{Output, Progress};
 #[command(
     name = "hancho",
     version,
-    about = "Find, run and serve local GGUF and MLX-LM models on your Mac.",
+    about = "Find, run and serve local GGUF, Safetensors and MLX models on your Mac.",
     after_help = "\
 Examples:
   hancho search --recommended --limit 5

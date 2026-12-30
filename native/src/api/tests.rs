@@ -386,18 +386,10 @@ fn discovery_stays_responsive_and_errors_never_finish_a_stream() {
 }
 
 #[tokio::test]
-#[ignore = "Set HANCHO_MLX_PYTHON to a Python environment with mlx-lm 0.32.2"]
 async fn mlx_local_api() {
     let tmp = tempfile::tempdir().unwrap();
     let directory = tmp.path();
-    assert!(
-        Command::new(env::var_os("HANCHO_MLX_PYTHON").unwrap())
-            .args(["-I", "Tests/Clients/tiny_mlx.py"])
-            .arg(directory)
-            .status()
-            .unwrap()
-            .success()
-    );
+    crate::mlx::fixture(&directory.join("quantized"), true);
     let mut session = Session::default();
     let path = directory.join("quantized");
     let loaded = session

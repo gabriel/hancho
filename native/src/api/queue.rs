@@ -155,7 +155,7 @@ impl Hub {
         }
         if model.format == "safetensors" && input.output_schema.is_some() {
             return Err(Error::bad(
-                "MLX-LM does not support structured output in Hancho.",
+                "Hancho does not support structured output for MLX models.",
             ));
         }
         if !model.tools && input.needs_tools() {

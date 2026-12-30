@@ -221,7 +221,7 @@ fn validate_file(path: &Path) -> Result<Option<mlx::Bundle>> {
             && path
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf")),
-        "Choose a local GGUF chat model."
+        "Choose a local GGUF file or Safetensors model folder."
     );
     ensure!(
         path.is_file(),

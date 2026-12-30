@@ -1,10 +1,9 @@
 # Hancho
 
-Hancho is a native macOS app for comparing GGUF models and running them on
-Apple silicon. Chat and the optional local API share one model in memory.
-Swift calls a Rust runtime that runs llama.cpp with Metal inside the app.
-For local [Safetensors and MLX models](docs/getting-started.md#safetensors-and-mlx),
-install the optional MLX-LM backend and choose **Models → Open Model…**.
+Hancho runs GGUF, [Safetensors and MLX models](docs/getting-started.md#safetensors-and-mlx)
+on Apple silicon. Chat and the optional local API share one model in memory.
+The Rust runtime includes llama.cpp for GGUF and Nuvec for compatible
+Safetensors and MLX weights. Both use Metal and run inside the app.
 
 [Download the beta](https://hancho.app/download/beta) ·
 [Release notes](https://github.com/gabriel/hancho/releases) ·
@@ -14,13 +13,13 @@ install the optional MLX-LM backend and choose **Models → Open Model…**.
 On macOS 15 or later, open **Models → Local Models…**, choose a model from
 the list and click **Use Model** once it’s ready. Type a message and press Return.
 [Installation and first chat](docs/getting-started.md) ·
-[Open an existing GGUF](docs/getting-started.md#start-a-chat) ·
+[Open an existing model](docs/getting-started.md#start-a-chat) ·
 [Privacy and storage](docs/getting-started.md#privacy-and-storage)
 
 ## Use Hancho in Terminal
 
 In **Hancho → Settings → General → Command Line**, choose **Install**.
-The [Rust CLI](docs/cli.md) can run a GGUF directly, reuse the model loaded
+The [Rust CLI](docs/cli.md) can run local models directly, reuse the model loaded
 in the app or serve a model from a terminal.
 
 ~~~sh

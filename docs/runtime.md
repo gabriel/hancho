@@ -6,10 +6,14 @@ the next question live in the app process. Unloading releases those buffers
 and leaves the [saved chat](getting-started.md#chat-history) intact.
 
 For [Safetensors and MLX](getting-started.md#safetensors-and-mlx), the
-same session owns a single [MLX-LM worker](../native/src/mlx.rs) connected by
-private pipes. Unload, model changes and cancellation terminate the worker.
-After cancellation the next request starts a fresh worker. The remaining
-sections describe the GGUF backend.
+same session runs [Nuvec](https://github.com/hupe1980/nuvec) on Metal
+inside the app or CLI. The [Rust backend](../native/src/mlx.rs) loads the
+local tokenizer, chat template and weights on a dedicated thread. It checks
+the estimated footprint at up to 4,096 tokens against the Metal budget.
+Each request gets a fresh cache. Stopping a reply closes its stream and the
+thread checks for cancellation between prompt chunks and decoding steps.
+Unloading joins the thread and releases the model and cached allocations.
+The remaining sections describe the GGUF backend.
 
 ## From the composer to Metal
 

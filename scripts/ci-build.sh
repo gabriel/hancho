@@ -56,6 +56,7 @@ test -f "$app/Contents/Resources/Licenses/Bonsplit.txt"
 test -f "$app/Contents/Resources/Licenses/Epoch-AI.txt"
 test -f "$app/Contents/Resources/Licenses/Kingy-AI.txt"
 test -f "$app/Contents/Resources/Licenses/model-catalog.txt"
+test -f "$app/Contents/Resources/Licenses/Nuvec.txt"
 # The offline chat selection comes from Rust. Live SQLite updates also need
 # the shared projection queries and field allowlist in the Swift bundle.
 for resource in v1.sql native.sql chat-fields.json catalog-key.bin; do

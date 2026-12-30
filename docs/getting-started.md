@@ -49,33 +49,27 @@ models offer **Show in Finder** and **Copy File Path**.
 
 ## Safetensors and MLX
 
-Hancho can also run local text chat models supported by MLX-LM, including
-unquantized Hugging Face Safetensors and MLX quantized weights. Install the
-optional backend once with [uv](https://docs.astral.sh/uv/).
-
-~~~sh
-uv venv --python 3.12 ~/.hancho/mlx
-uv pip install --python ~/.hancho/mlx/bin/python mlx-lm==0.32.2
-~~~
+Hancho includes a Rust backend for compatible Hugging Face Safetensors
+and MLX-quantized text models on Apple silicon. You can use local models
+offline as soon as you open the app. No Python installation or extra setup
+is needed.
 
 Choose **Models → Open Model…** (⌘O) and select the folder or its
 `model.safetensors` file. For a split model, select any numbered shard.
 Keep the full snapshot together, including `config.json`, tokenizer files,
 a chat template and, for split weights, `model.safetensors.index.json`.
-Hancho registers the folder once and reads the weights in place. Standalone
-adapters, custom model code and image models are unsupported. The catalog
-and Hugging Face import dialog still download GGUF files only.
+Hancho reads weights in place. Supported families include Llama, Mistral
+and Qwen3 with a compatible BPE tokenizer (`tokenizer.json` or
+`tiktoken.model`). Standalone adapters, custom model code and image input
+are unsupported. The catalog and Hugging Face import dialog still download
+GGUF files only.
 
 In Terminal, try `hancho show ./mlx-model` then
-`hancho run ./mlx-model "What is a lunar eclipse?"`. Set
-`HANCHO_MLX_PYTHON` to the absolute path of a trusted Python interpreter
-to use another environment. GGUF needs no Python setup.
-
-MLX-LM runs in a local child process with Hugging Face offline mode enabled.
-It keeps weights loaded between turns and evaluates the full history each time.
+`hancho run ./mlx-model "What is a lunar eclipse?"`.
+Hancho keeps weights loaded between turns and evaluates the full history each time.
 The app and local API support streaming text. Tool calls, structured output,
 reasoning controls and automatic GGUF cache fitting are unavailable with MLX.
-Model Status reports weight file bytes and the configured context limit.
+Model Status reports estimated weight bytes and the configured context limit.
 Leave extra memory for the growing cache and generation buffers.
 
 ## Manage model files
