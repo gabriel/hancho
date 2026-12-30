@@ -236,6 +236,9 @@ mise setup
 mise dev-open
 ~~~
 
+If mise reports missing tools after a pull, run `mise install` again to
+install the versions pinned in `mise.toml`.
+
 `mise dev-open` and the local app tests in `mise test-local` run from
 `~/Library/Developer/Hancho/Debug/Hancho.app`. All checkouts share this path
 and the `dev.fritz.Hancho.debug` bundle identifier. Each checkout keeps its own
