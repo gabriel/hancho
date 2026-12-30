@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ChatWindow: View {
     @Bindable var workspace: Workspace
+    let openRecovery: () -> Void
     @Environment(\.openWindow) private var openWindow
     @State private var selectedStatus: LocalModelStatus?
 
@@ -74,6 +75,9 @@ struct ChatWindow: View {
                 attempt: workspace.memoryAttempt, inProcess: true, compactLabel: true,
                 selectModel: { selectedStatus = $0 }
             )
+            .unifiedMemory { reading in
+                ChatMemorySummary(reading: reading, openRecovery: openRecovery)
+            }
         }
     }
 

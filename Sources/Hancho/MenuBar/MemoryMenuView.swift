@@ -26,6 +26,9 @@ struct MemoryMenuView: View {
         // Keep the dashboard mounted behind Settings so Back preserves the
         // scroll position, expanded rows and in-progress customization.
         let inSettings = menu.settings != nil
+        let showsRecoveryBar = !inSettings && !menu.customizing && menu.board.options.amount == .left
+            && !menu.board.layout.hidden.contains(.ram)
+            && (menu.tab == .details || menu.board.layout.pins.contains(.ram) || menu.board.priority.contains { $0.id == .ram })
         ZStack(alignment: .top) {
             dashboard
                 .opacity(inSettings ? 0 : 1)
@@ -47,6 +50,9 @@ struct MemoryMenuView: View {
         .environment(\.colorScheme, theme)
         .font(.system(size: 13))
         .buttonStyle(.plain)
+        .task(id: showsRecoveryBar) {
+            if showsRecoveryBar { await menu.recoveryPreview.observe() }
+        }
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
             // NSWindow.setFrame lays out its content synchronously. Finish
             // SwiftUI's current layout pass before fitting the window to it.
@@ -138,6 +144,22 @@ struct MemoryMenuView: View {
             }
             .help("Refresh now (⌘R)")
             Spacer(minLength: 0)
+            if !menu.customizing {
+                Button(action: menu.openRecovery) {
+                    ViewThatFits(in: .horizontal) {
+                        Text("Recover Memory…").fixedSize()
+                        Text("Recover…").fixedSize()
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.blue)
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(.blue.opacity(0.10), in: Capsule())
+                }
+                .layoutPriority(menu.tab == .overview ? 1 : 0)
+                .accessibilityLabel("Recover Memory")
+                .help("Review apps and processes you could close")
+            }
             if menu.tab == .details {
                 Button {
                     menu.customizing.toggle()

@@ -13,16 +13,21 @@ much RAM is free or cached, and whether a local model is running. A loaded
 model also shows its buffers and context. If a load fails, any measured
 shortfall stays visible here.
 
-Choose **Details** for a breakdown of memory use.
-The readings refresh about once per second while the popover is open.
+The **Free** percentage combines **Unused** (green) and **Cached** (teal)
+memory. **After recovery** also includes apps you can close and other
+memory macOS could reclaim through compression or swap.
+
+Choose **Details** for more information. System readings refresh about once
+per second in the popover. The estimate for closable apps refreshes every
+five seconds while the bar is visible.
 
 - **Hancho GPU memory (Metal)** appears only while a model is loaded or
   running. It includes GPU memory used by Hancho’s interface.
   On Apple silicon the CPU and GPU share RAM, so adding this figure to
   the model buffers would count some memory twice.
-- **Pageable apps** estimates how much memory macOS could compress
-  or move to disk. Apps may still need that memory, so counting all of
-  it as free can overstate how much room you have for a model.
+- **Apps** and **Other** share the pageable estimate. Apps may still
+  need that memory, so counting all of it as free can overstate how
+  much room you have for a model.
 - **Swap on disk** is disk space macOS uses to free up RAM. A nonzero
   amount can remain after pressure returns to normal.
 - **Model memory** breaks the allocated buffers into model weights,
@@ -34,7 +39,9 @@ tokens count as input. The next reply also needs room in the window.
 For prompt reuse, swap activity, Metal allocations and other diagnostics,
 open **Details** in the [menu bar](menu-bar.md).
 
-To decide which apps to quit, sort Activity Monitor’s Memory tab by memory use.
+Choose [**Recover Memory…**](menu-bar.md#recover-memory) to see which
+apps and jobs you could close. Expand an app to see its background processes.
+For additional details, sort Activity Monitor’s Memory tab by memory use.
 An app’s footprint can include [compressed or swapped data](https://developer.apple.com/documentation/xcode/analyzing-the-memory-usage-of-your-metal-app),
 so quitting it may free less RAM than the displayed amount.
 

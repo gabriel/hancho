@@ -24,6 +24,7 @@ enum MemorySettingsPage: String, CaseIterable {
 final class MemoryMenuController: NSObject {
     let preferences: MemoryPreferences
     let notifications = MemoryNotifications()
+    let recoveryPreview = RecoveryPreview()
     let workspace: Workspace?
     let updater: AppUpdater
     private let readSystem: () -> SystemMemorySample
@@ -366,6 +367,7 @@ final class MemoryMenuController: NSObject {
     }
 
     @objc func openHancho() { dismiss(); NSApp.activate(); openWindow?("main") }
+    func openRecovery() { dismiss(); NSApp.activate(); openWindow?("memory-recovery") }
     @objc func openModels() { dismiss(); NSApp.activate(); openWindow?("local-models") }
     @objc func togglePrivacy() { preferences.options.privacy.toggle() }
     @objc func quit() { dismiss(); NSApp.terminate(nil) }

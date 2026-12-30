@@ -53,6 +53,7 @@ private struct MemoryRing: View {
 struct MemoryOverviewView: View {
     let board: MemoryBoard
     var menu: MemoryMenuController?
+    var appEstimate: UInt64?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
@@ -140,45 +141,60 @@ struct MemoryOverviewView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(name).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
                 ForEach(readings) { row in
-                    HStack(spacing: 12) {
-                        MemoryRing(reading: row)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(row.id == .outcome ? board.title(.attempt) : row.label)
-                                .font(.system(size: 14, weight: .medium))
-                            Text(detail(row)).font(.system(size: 12)).foregroundStyle(.secondary)
+                    if row.id == .ram, board.options.amount == .left, row.fraction != nil {
+                        Button { menu?.flipAmount() } label: {
+                            RecoveryBar(usage: .init(system: board.sample.system, appEstimate: menu?.recoveryPreview.bytes ?? appEstimate),
+                                        peak: row.peak, currentTint: row.level == .regular ? .primary : row.tint)
+                                .padding(10).memoryUsageCard()
                         }
-                        .lineLimit(1)
-                        Spacer(minLength: 1)
-                        VStack(alignment: .trailing, spacing: 2) {
-                            if row.isLimit, let percent = row.percent {
-                                Text("\(percent) \(board.options.amount.rawValue.lowercased())")
-                                    .foregroundStyle(row.level == .regular ? Color.primary : row.tint)
-                                Text(row.value).font(.system(size: 12)).foregroundStyle(.secondary)
-                            } else {
-                                Text(row.value).foregroundStyle(row.level == .regular ? Color.primary : row.tint)
-                                if let subtitle = board.subtitle(row.id.source), row.id.source != .system {
-                                    Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        .lineLimit(1)
-                        .font(.system(size: 14)).monospacedDigit()
-                        .layoutPriority(1)
+                        .buttonStyle(.plain)
+                        .help(row.help)
+                        .contextMenu { if let menu { row.actions(menu) } }
+                    } else {
+                        overviewRow(row)
                     }
-                    .padding(.leading, 2)
-                    .frame(minHeight: 35)
-                    .contentShape(Rectangle())
-                    .help(row.help)
-                    .onTapGesture {
-                        if row.isLimit { menu?.flipAmount() }
-                        else if row.id.source == .attempt { menu?.flipTime() }
-                        else { menu?.tab = .details }
-                    }
-                    .accessibilityElement(children: .combine)
-                    .contextMenu { if let menu { row.actions(menu) } }
                 }
             }
         }
+    }
+
+    private func overviewRow(_ row: MemoryReading) -> some View {
+        HStack(spacing: 12) {
+            MemoryRing(reading: row)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.id == .outcome ? board.title(.attempt) : row.label)
+                    .font(.system(size: 14, weight: .medium))
+                Text(detail(row)).font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            Spacer(minLength: 1)
+            VStack(alignment: .trailing, spacing: 2) {
+                if row.isLimit, let percent = row.percent {
+                    Text("\(percent) \(board.options.amount.rawValue.lowercased())")
+                        .foregroundStyle(row.level == .regular ? Color.primary : row.tint)
+                    Text(row.value).font(.system(size: 12)).foregroundStyle(.secondary)
+                } else {
+                    Text(row.value).foregroundStyle(row.level == .regular ? Color.primary : row.tint)
+                    if let subtitle = board.subtitle(row.id.source), row.id.source != .system {
+                        Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .lineLimit(1)
+            .font(.system(size: 14)).monospacedDigit()
+            .layoutPriority(1)
+        }
+        .padding(.leading, 2)
+        .frame(minHeight: 35)
+        .contentShape(Rectangle())
+        .help(row.help)
+        .onTapGesture {
+            if row.isLimit { menu?.flipAmount() }
+            else if row.id.source == .attempt { menu?.flipTime() }
+            else { menu?.tab = .details }
+        }
+        .accessibilityElement(children: .combine)
+        .contextMenu { if let menu { row.actions(menu) } }
     }
 
     private func detail(_ row: MemoryReading) -> String {
@@ -200,6 +216,7 @@ struct MemoryCardView: View {
     let card: MemoryCard
     let board: MemoryBoard
     var menu: MemoryMenuController?
+    var appEstimate: UInt64?
     @Environment(\.colorScheme) private var scheme
     @State private var hovered = false
     @State private var target: String?
@@ -337,7 +354,20 @@ struct MemoryCardView: View {
         }
     }
 
-    private func reading(_ row: MemoryReading) -> some View {
+    @ViewBuilder private func reading(_ row: MemoryReading) -> some View {
+        if row.id == .ram, board.options.amount == .left, row.fraction != nil {
+            RecoveryBar(usage: .init(system: board.sample.system, appEstimate: menu?.recoveryPreview.bytes ?? appEstimate),
+                        peak: row.peak, currentTint: row.level == .regular ? .primary : row.tint)
+                .padding(.vertical, 5)
+                .contentShape(Rectangle())
+                .onTapGesture { menu?.flipAmount() }
+                .help(row.help)
+        } else {
+            standardReading(row)
+        }
+    }
+
+    private func standardReading(_ row: MemoryReading) -> some View {
         HStack(spacing: 9) {
             Text(row.label)
                 .frame(width: row.percent == nil ? nil : 96, alignment: .leading)
@@ -422,9 +452,9 @@ extension MemoryMenuController {
         let snapshot = MemoryBoard(sample: board.sample, options: options, layout: board.layout)
         let picture = VStack(alignment: .leading, spacing: 12) {
             if let card, let safe = snapshot.cards.first(where: { $0.id == card.id }) {
-                MemoryCardView(card: safe, board: snapshot)
+                MemoryCardView(card: safe, board: snapshot, appEstimate: recoveryPreview.bytes)
             } else {
-                MemoryOverviewView(board: snapshot)
+                MemoryOverviewView(board: snapshot, appEstimate: recoveryPreview.bytes)
             }
             Text("Hancho · Memory").font(.caption).foregroundStyle(.secondary)
         }

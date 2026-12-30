@@ -32,7 +32,8 @@ with a chevron for details such as the context fit, resize or last attempt.
 Click a capacity reading to flip between used and left. Click an attempt
 time to switch between relative and clock time.
 
-- **Free** under **Unified Memory** includes cached memory, as in the chat toolbar.
+- The **Free** reading in the strip and customization settings includes cached
+  memory. The bar separates unused RAM from caches.
   Pageable app memory is in use. Including it shows how much macOS might
   make available through compression or swap. Click the heading for up
   to one minute of readings. Hover over the graph to inspect a sample.
@@ -51,6 +52,45 @@ time to switch between relative and clock time.
 - **Last Attempt** keeps the result and peak pressure of the latest load
   or reply. RAM and Metal shortfalls can overlap. Adding them together
   would overstate the memory needed.
+
+## Recover memory
+
+Choose **Recover Memory…** from the menu bar panel or the chat toolbar’s
+memory popover. In tight spaces the button reads **Recover…**. Both open
+the same window, even with no model loaded.
+
+The RAM bar shows **Unused** in green, **Cached** in teal, **Apps** in blue
+and **Other** recoverable memory in purple. Gray is the rest of installed
+RAM. The **Free** percentage combines **Unused** and **Cached**.
+**After recovery** adds memory from closing apps and pages macOS could compress
+or swap to disk. That estimate counts each category once. Using it all
+could slow down your Mac. It does not change Hancho’s model budgets.
+If the menu bar panel shows **Used**, click the RAM reading to return to
+**Left** and see the breakdown.
+
+The window lists your apps and eligible commands by estimated savings.
+Expand an app to see its helpers and child processes. Hancho associates
+processes by app bundle and parent process. Independent jobs with the
+same executable name, such as ten Ruby processes, share one row. Expand
+the row to select individual jobs by process ID. Hancho excludes itself,
+Finder, other users’ processes and system services.
+
+**Memory** shows the group’s memory footprint. **Could free** uses the
+smaller of the footprint and resident size for each process. The bar, rows
+and selection total cap estimates at the pageable portion of RAM. Shared
+pages, compression, swap and helpers that stay open can change the actual
+gain. **Other** is what remains of the pageable estimate.
+
+Select items, choose **Review & Close…**, then check the names and job
+IDs before confirming. Apps receive a normal quit request so they can ask
+you to save. Hancho leaves their helpers to the app. Selected commands
+receive `SIGTERM` and may stop without asking, so save work and check for
+active jobs first. Hancho skips changed or exited processes and never
+force quits. **Refresh** (⌘R) updates the list and clears the selection.
+
+Process scans run only while these views are open. The popovers show
+aggregate sizes. Names and executable paths stay on this Mac, outside
+diagnostic logs and copied images. Hancho does not read command arguments.
 
 ## Customize
 

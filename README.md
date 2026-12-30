@@ -116,9 +116,10 @@ takes precedence over a past test.
 
 The memory chip in the chat toolbar shows the percentage of RAM that’s
 free or cached. Hover for model status or click to open **Model Status**.
-**Overview** shows free RAM and caches macOS can reuse. **Details**
-estimates how much app memory macOS could compress or move to disk and
-shows disk space used for swap, even with no model loaded.
+**Overview** shows unused RAM, caches, apps you can close and other memory
+macOS could recover through compression or swap. Choose **Recover Memory…**
+to review apps and jobs. **Details** also shows disk space used for swap,
+even with no model loaded.
 
 When a model is loaded, **Details** also shows Hancho’s GPU memory and
 breaks down model memory into weights, conversation cache and working
@@ -209,6 +210,11 @@ The default readings are free and cached memory, loaded model buffers and the
 current context window. The last two appear when a model is loaded.
 Open **Details → Customize** to choose readings and drag them into order.
 Use **⌘Z** to undo a layout change. Right-click a reading to hide it.
+
+Choose **Recover Memory…** here or in the chat toolbar’s memory popover
+to see [what you could free](docs/menu-bar.md#recover-memory). The bar
+compares unused and cached RAM now with the estimated share available after
+recovery. Review apps and groups of jobs, then confirm which ones to close.
 
 Open **Memory Settings** from the gear or press **⌘,** in the panel. Choose
 how much fits in the menu bar, switch between used and remaining amounts,
