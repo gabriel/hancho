@@ -148,9 +148,11 @@ struct ChatMemorySummary: View {
             HStack {
                 Text("Unified Memory").font(.system(size: 15, weight: .semibold))
                 Spacer()
-                FritzButton("Recover Memory…") {
+                FritzButton {
                     dismiss()
                     openRecovery()
+                } label: {
+                    Text("Recover Memory…").foregroundStyle(.primary)
                 }
             }
             .padding(.horizontal, 10)

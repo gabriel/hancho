@@ -13,3 +13,7 @@ The attached screenshot shows the Unified Memory section in the chat toolbar pop
 ## Delegated verification of the active window capture
 
 > Recheck all automatic checks for Hancho #68 after the test activates the app before capturing the popover. Follow the updated head through completion with the same instructions as before. This prompt is logged.
+
+## Delegated verification of label contrast
+
+> Recheck Hancho #68 after applying the system primary label style and removing the ineffective test activation. Follow the updated head through completion with the same instructions as before. This prompt is logged.
