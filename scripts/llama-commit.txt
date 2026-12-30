@@ -1,1 +1,1 @@
-6a72ead8115d17ffe8d37bd32d49cd1135548f96 2026-12-20 model : add Quark (QuarkForCausalLM) (#34041)
+2bbde6cd123cb9e344cb7fe4f58746c7f28a204d 2026-12-29 mtmd : use direct depthwise conv in mobilenetv5 (#36115)
