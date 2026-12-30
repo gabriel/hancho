@@ -1,0 +1,11 @@
+# User request
+
+Fix github repository details
+
+"Run local models on your Mac. Hancho is a native chat app with projects and threads, powered by in-process llama.cpp and Metal." IS NOT RIGHT :)
+
+Also we need to update this if the project changes.
+
+# Delegated prompt (GPT-6 Luna)
+
+Monitor the GitHub PR for branch docs/github-description through completion. Diagnose and fix any failures, commit and push necessary fixes, and verify the final checks. Use runner-ci for GUI work. Do not merge.

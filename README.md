@@ -1,7 +1,10 @@
 # Hancho
 
-Hancho is a native macOS app for comparing GGUF models and running them on
-Apple silicon. Chat and the optional local API share one model in memory.
+Find GGUF models that fit your Mac, compare speed and memory estimates,
+and run them locally on Apple silicon with Hancho’s native macOS app,
+CLI, or local API.
+
+Chat and the optional local API share one model in memory.
 Swift calls a Rust runtime that runs llama.cpp with Metal inside the app.
 
 [Download the beta](https://hancho.app/download/beta) ·
