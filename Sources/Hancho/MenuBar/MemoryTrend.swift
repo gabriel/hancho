@@ -29,7 +29,7 @@ struct MemoryTrend: View {
         if let first = points.first, let last = points.last, last.date > first.date, total > 0,
            let low = values.min(), let high = values.max() {
             let duration = last.date.timeIntervalSince(first.date)
-            let label = board.options.amount == .left ? "Free + cached" : "RAM used"
+            let label = board.options.amount == .left ? MemoryMetric.ram.title : "RAM used"
             let range = low == high ? MemoryReading.bytes(low) : "\(MemoryReading.bytes(low)) – \(MemoryReading.bytes(high))"
             let selected = hover.flatMap { Self.nearest($0, in: points) }
             VStack(spacing: 6) {

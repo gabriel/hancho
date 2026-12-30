@@ -132,10 +132,10 @@ counter did not increase. Existing swap was already in use.
 
 ## Runtime policy
 
-- Measure candidates with llama.cpp’s [allocation estimator](https://github.com/ggml-org/llama.cpp/blob/6a72ead8115d17ffe8d37bd32d49cd1135548f96/common/fit.cpp).
+- Measure candidates with llama.cpp’s [allocation estimator](https://github.com/ggml-org/llama.cpp/blob/2bbde6cd123cb9e344cb7fe4f58746c7f28a204d/common/fit.cpp).
   Use both the host and Metal budgets. On this Mac, Metal reported a
   recommended working set of 24.96 GiB. [Apple describes it as a performance estimate](https://developer.apple.com/documentation/metal/mtldevice/recommendedmaxworkingsetsize).
-  [The backend](https://github.com/ggml-org/llama.cpp/blob/6a72ead8115d17ffe8d37bd32d49cd1135548f96/ggml/src/ggml-metal/ggml-metal-device.m#L1519-L1525)
+  [The backend](https://github.com/ggml-org/llama.cpp/blob/2bbde6cd123cb9e344cb7fe4f58746c7f28a204d/ggml/src/ggml-metal/ggml-metal-device.m#L1519-L1525)
   subtracts the device’s current allocations. Other apps also need system RAM.
 - Estimate available RAM from physical memory less wired, private and
   compressed pages, adding back purgeable pages. Keep 2 GiB in reserve
@@ -170,14 +170,14 @@ counter did not increase. Existing swap was already in use.
   output allowance. Try one larger window, up to 262,144 tokens and the
   model’s own limit. Refuse a fit that would omit part of the prompt.
   On a foreground retry, use the capacity llama.cpp reports up to
-  that target. The backend [rounds up to 256-token blocks](https://github.com/ggml-org/llama.cpp/blob/6a72ead8115d17ffe8d37bd32d49cd1135548f96/src/llama-context.cpp#L446-L461).
+  that target. The backend [rounds up to 256-token blocks](https://github.com/ggml-org/llama.cpp/blob/2bbde6cd123cb9e344cb7fe4f58746c7f28a204d/src/llama-context.cpp#L470-L485).
   For example, a Muse inventory prompt needed 4,664 tokens including
   reply space. Its follow-up needed 4,704. Both fit in the same
   4,864-token allocation, so Hancho can reuse the prompt.
 - When the live tokens match the new prompt and the file is unchanged,
   keep the same weights and cache precision if a state transfer fits.
   Include the previous allocation, the new context and the temporary
-  [llama.cpp sequence state](https://github.com/ggml-org/llama.cpp/blob/6a72ead8115d17ffe8d37bd32d49cd1135548f96/include/llama.h#L900-L920)
+  [llama.cpp sequence state](https://github.com/ggml-org/llama.cpp/blob/2bbde6cd123cb9e344cb7fe4f58746c7f28a204d/include/llama.h#L906-L926)
   in that check. Limit the transfer to 768 MiB, allow 3 GiB for the host
   and use a 128-token physical batch. Free the old context before creating
   its replacement. Unmap the temporary pages immediately after restoration.
