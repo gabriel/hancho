@@ -20,6 +20,7 @@ struct MemoryRecoveryView: View {
                 Text("App or process")
                 Spacer()
                 columns("Memory", "Could free")
+                    .help("Memory is the full footprint. Could free estimates resident RAM plus a share of compressed RAM.")
             }
             .font(.callout.weight(.medium))
             .foregroundStyle(.secondary)

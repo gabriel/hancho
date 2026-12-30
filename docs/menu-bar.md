@@ -76,11 +76,19 @@ same executable name, such as ten Ruby processes, share one row. Expand
 the row to select individual jobs by process ID. Hancho excludes itself,
 Finder, other users’ processes and system services.
 
-**Memory** shows the group’s memory footprint. **Could free** uses the
-smaller of the footprint and resident size for each process. The bar, rows
-and selection total cap estimates at the pageable portion of RAM. Shared
-pages, compression, swap and helpers that stay open can change the actual
-gain. **Other** is what remains of the pageable estimate.
+**Memory** shows the group’s memory footprint. **Could free** estimates
+how much physical RAM closing the group would release. For each process,
+Hancho counts resident memory up to the uncompressed part of its footprint,
+then adds its estimated share of the RAM macOS uses for compressed pages.
+Hancho uses the system average because compression varies by process.
+For example, if 400 MiB of data occupies 100 MiB of compressor RAM across
+the Mac, a process with 80 MiB of that data gets a 20 MiB estimate for it.
+
+If compression readings are unavailable, Hancho uses the smaller of resident
+size and footprint. **Other** is the pageable RAM left after counting the
+listed processes’ resident memory. Only their share of compressor RAM adds
+to **After recovery**. Shared pages, swap and helpers that stay open can
+change the actual gain.
 
 Select items, choose **Review & Close…**, then check the names and job
 IDs before confirming. Apps receive a normal quit request so they can ask

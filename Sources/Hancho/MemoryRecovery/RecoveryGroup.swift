@@ -1,5 +1,16 @@
 import Foundation
 
+/// Keep the two pools separate until the recovery bar and selection apply their caps.
+struct RecoveryEstimate: Sendable {
+    var resident: UInt64 = 0
+    var compressed: UInt64 = 0
+    var total: UInt64 { resident + compressed }
+
+    static func + (lhs: Self, rhs: Self) -> Self {
+        Self(resident: lhs.resident + rhs.resident, compressed: lhs.compressed + rhs.compressed)
+    }
+}
+
 struct RecoveryProcess: Identifiable, Sendable {
     struct ID: Hashable, Sendable {
         let pid: pid_t
@@ -12,12 +23,37 @@ struct RecoveryProcess: Identifiable, Sendable {
     let footprint: UInt64
     let resident: UInt64
     var hasTerminal = false
+    private(set) var estimateWithCompression: RecoveryEstimate?
 
     var name: String { (id.executable as NSString).lastPathComponent }
 
-    // A footprint can include compressed or swapped pages. Resident size
-    // alone includes mapped files and shared pages. Neither is a promise.
-    var estimate: UInt64 { min(footprint, resident) }
+    var estimate: RecoveryEstimate {
+        estimateWithCompression ?? RecoveryEstimate(resident: min(footprint, resident))
+    }
+
+    /// TASK_VM_INFO reports logical bytes, including pages backed by swap.
+    /// Distribute only the RAM occupied by the compressor. Samples can race,
+    /// so never divide by less than the total observed across the scan.
+    static func apportionCompression(_ processes: inout [Self], occupied: UInt64, logical: UInt64,
+                                     read: (pid_t) throws -> UInt64?) rethrows {
+        for index in processes.indices { processes[index].estimateWithCompression = nil }
+        guard logical > 0 else { return }
+        let sizes = try processes.map { process in
+            min(process.footprint, try read(process.id.pid) ?? 0)
+        }
+        let denominator = max(logical, sizes.reduce(0, +))
+        let numerator = min(occupied, logical)
+        for (index, bytes) in sizes.enumerated() where bytes > 0 {
+            let process = processes[index]
+            // Shared mappings can make resident size exceed the uncompressed footprint.
+            let resident = min(process.resident, process.footprint - bytes)
+            // Even a few GiB times a few GiB can overflow a 64-bit product.
+            let product = bytes.multipliedFullWidth(by: numerator)
+            processes[index].estimateWithCompression = RecoveryEstimate(
+                resident: resident, compressed: denominator.dividingFullWidth(product).quotient
+            )
+        }
+    }
 
     var bundle: String? {
         guard let end = id.executable.range(of: ".app/", options: .caseInsensitive) else { return nil }
@@ -60,7 +96,7 @@ struct RecoveryGroup: Identifiable, Sendable {
     let targets: [RecoveryProcess.ID]
 
     var footprint: UInt64 { processes.reduce(0) { $0 + $1.footprint } }
-    var estimate: UInt64 { processes.reduce(0) { $0 + $1.estimate } }
+    var estimate: RecoveryEstimate { processes.reduce(RecoveryEstimate()) { $0 + $1.estimate } }
 
     func selected(in selection: Set<RecoveryProcess.ID>) -> Self? {
         switch id {
@@ -109,7 +145,7 @@ struct RecoveryGroup: Identifiable, Sendable {
         }
         return members.compactMap { id, entries -> Self? in
             let sorted = entries.sorted {
-                $0.estimate == $1.estimate ? $0.id.pid < $1.id.pid : $0.estimate > $1.estimate
+                $0.estimate.total == $1.estimate.total ? $0.id.pid < $1.id.pid : $0.estimate.total > $1.estimate.total
             }
             switch id {
             case .app(let bundle):
@@ -120,7 +156,7 @@ struct RecoveryGroup: Identifiable, Sendable {
                 return Self(id: id, name: name, processes: sorted, targets: sorted.map(\.id))
             }
         }.sorted {
-            if $0.estimate != $1.estimate { return $0.estimate > $1.estimate }
+            if $0.estimate.total != $1.estimate.total { return $0.estimate.total > $1.estimate.total }
             return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
     }

@@ -21,6 +21,24 @@ struct SystemMemorySample {
     var swapIn: UInt64?
     var swapOut: UInt64?
 
+    static func readVM() -> (vm_statistics64, UInt64)? {
+        let host = mach_host_self()
+        defer { mach_port_deallocate(mach_task_self_, host) }
+        var vm = vm_statistics64()
+        let capacity = MemoryLayout.size(ofValue: vm) / MemoryLayout<integer_t>.size
+        var count = mach_msg_type_number_t(capacity)
+        let status = withUnsafeMutablePointer(to: &vm) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: capacity) {
+                host_statistics64(host, HOST_VM_INFO64, $0, &count)
+            }
+        }
+        var sizeOfPage: vm_size_t = 0
+        guard status == KERN_SUCCESS, host_page_size(host, &sizeOfPage) == KERN_SUCCESS, sizeOfPage > 0 else {
+            return nil
+        }
+        return (vm, UInt64(sizeOfPage))
+    }
+
     static func read() -> Self {
         let total = ProcessInfo.processInfo.physicalMemory
         var result = Self(total: total, freeAndCached: LocalModelHardware.freeAndCachedBytes,
@@ -39,21 +57,7 @@ struct SystemMemorySample {
             result.swap = swap.xsu_used
         }
 
-        let host = mach_host_self()
-        defer { mach_port_deallocate(mach_task_self_, host) }
-        var vm = vm_statistics64()
-        let capacity = MemoryLayout.size(ofValue: vm) / MemoryLayout<integer_t>.size
-        var count = mach_msg_type_number_t(capacity)
-        let status = withUnsafeMutablePointer(to: &vm) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: capacity) {
-                host_statistics64(host, HOST_VM_INFO64, $0, &count)
-            }
-        }
-        var sizeOfPage: vm_size_t = 0
-        guard status == KERN_SUCCESS, host_page_size(host, &sizeOfPage) == KERN_SUCCESS, sizeOfPage > 0 else {
-            return result
-        }
-        let page = UInt64(sizeOfPage)
+        guard let (vm, page) = readVM() else { return result }
         if let free = result.freeAndCached {
             let available = min(total, (UInt64(vm.free_count) + UInt64(vm.active_count) + UInt64(vm.inactive_count)) * page)
             result.pageable = available - min(available, free)
