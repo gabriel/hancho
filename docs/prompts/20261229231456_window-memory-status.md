@@ -29,3 +29,7 @@ Hancho has a searchable chat picker and an installed-model picker in the menu ba
 ## Delegated PR recheck for picker actions
 
 > Recheck gabriel/hancho PR #76 after the picker and progress update in /Users/local/projects/hancho-window-memory. Follow the updated head with GitHub CLI through all checks including the new picker, catalog, memory popover and real GGUF menu tests. Coordinate before edits, fix related failures, commit, push, and recheck each new head. Do not merge, deploy, launch apps, run GUI tests locally or disturb unrelated work. Reap monitoring processes. Report the SHA and links. This prompt is logged.
+
+## Delegated PR recheck for repeated models
+
+> Monitor the new head of gabriel/hancho PR #76 after the duplicate picker row fix. Verify all checks, including the updated chat picker test and absence of LazyVStackLayout duplicate ID warnings. Coordinate before editing, fix related failures, commit, push and recheck all updates. Use GitHub CLI in /Users/local/projects/hancho-window-memory, no merge, deployments, app launches or local GUI tests. Clean up monitoring processes and report the SHA and run link. This prompt is logged.

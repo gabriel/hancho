@@ -108,9 +108,14 @@ struct LocalModelPicker: View {
                         let sections = ModelPickerData.sections(from: items, recentModels: recent, providerOrder: [],
                                                                selectedModelID: selection, runningModelID: workspace.status?.id)
                         ForEach(sections) { section in
-                            Text(section.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                                .padding(.top, 10).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
-                            rows(section.models)
+                            // A model can appear in both Recent and Installed.
+                            // Keep their row identities scoped to each section.
+                            Section {
+                                rows(section.models)
+                            } header: {
+                                Text(section.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                    .padding(.top, 10).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
+                            }
                         }
                     } else {
                         rows(matches)

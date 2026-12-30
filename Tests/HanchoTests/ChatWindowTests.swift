@@ -806,7 +806,9 @@ import XCTest
         try await capture(window, name: "picker-resident")
         XCTAssertEqual(workspace.history.chat.model, model.id)
         XCTAssertEqual(workspace.status?.phase, .loaded)
-        try click(action, in: window)
+        // The same model now appears twice. Exercise Unload on the second
+        // copy to catch a blank Installed row when Recent has the same ID.
+        try click(NSPoint(x: action.x, y: action.y - 67), in: window)
         try await waitUntil { workspace.status == nil }
         XCTAssertNil(workspace.status)
         XCTAssertEqual(workspace.history.chat.model, model.id)
