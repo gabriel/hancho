@@ -1,0 +1,124 @@
+# Using Hancho on your Mac
+
+## Install
+
+[Download the signed and notarized beta](https://hancho.app/download/beta) for
+Apple silicon and macOS 15 or later. Open the disk image, drag Hancho to
+Applications and open it there. [GitHub Releases](https://github.com/gabriel/hancho/releases)
+has the matching disk image, SHA-256 checksum and release notes.
+
+In **Hancho → Settings** choose **Beta** for early builds and stable releases,
+or **Release** for stable versions only. A fresh install starts on the channel
+you downloaded. Hancho remembers your choice across updates. Switching to Release
+keeps your installed build until a newer stable version is available.
+
+Sparkle checks for updates automatically. Turn off **Automatically Check for
+Updates** to check only when you choose **Hancho → Check for Updates**.
+Checking for updates contacts hancho.app without sending conversations or model
+files. You can continue chatting offline.
+
+The model catalog updates separately from the app. Hancho checks for signed
+metadata at launch, when Local Models becomes active and every six hours while
+the main window is open. In **Local Models**, click **Refresh Catalog** (⌘R)
+to check immediately and recalculate the memory budget. Compatible new models,
+hardware results and reasoning options appear automatically. The check sends
+no chat text, file paths or list of installed models. Downloading weights
+always requires your action.
+
+## Start a chat
+
+1. Open **Models → Local Models…**. From an empty chat, **Browse Local Models…**
+   opens the same list.
+2. Click a model in the list. If it has several variants, expand the group and
+   choose a file. The row shows the setup controls for that file.
+3. Choose **Use Model**, then type a message in the chat window and press Return.
+   **Load Model** selects the model and loads it into memory immediately.
+
+Already have a GGUF file? Choose **Models → Open GGUF…** (⌘O) to use it in
+place. To switch models from chat, search in the picker and press Return
+to select the first match.
+
+Choose **Load** beside an installed model in the chat picker to select and
+load it without sending a message. The row shows progress and **Cancel**
+while loading, then **Unload**. Unloading keeps the chat selection.
+
+Right-click a model in either picker to copy its name or open its entry
+in **Local Models**. Catalog models also offer **Copy Model ID**. Installed
+models offer **Show in Finder** and **Copy File Path**.
+
+## Manage model files
+
+Use the [model guide](local-model-discovery.md) to compare quantizations,
+read memory estimates and filter by family. For a short list of candidates
+with recorded chat checks, choose [For This Mac](local-model-discovery.md#for-this-mac).
+
+Click a row for details and **Download**. Click it again, use the disclosure
+arrow or press Escape to hide the details. Downloads continue with a small
+progress bar. Expand the row to see transfer speed, estimated time remaining
+and **Stop Download**.
+
+You can also import a public, single-file GGUF from Hugging Face.
+
+In **Hancho → Settings → Models**, choose the folder for downloads and
+Hugging Face imports. Hancho looks for catalog models in that folder immediately.
+Existing files stay where they are. Choose **Reset** to return to `~/Models`.
+
+Use **Archived Models** in the Local Models toolbar or on the [catalog page](https://hancho.app/catalog)
+to find older versions. Installed models stay in the main list and chat picker
+until you remove the files.
+
+## Appearance and theme
+
+In **Hancho → Settings → General**, choose **System** to follow macOS or
+select **Light** or **Dark** for Hancho. The theme sets the accent color
+and gives your messages and the composer the same background. The screenshot
+in the [README](../README.md#local-chat) uses the Ocean theme in Light mode.
+
+## Chat history
+
+**New Chat** (⌘N) archives the conversation and its draft. The fresh chat
+keeps your model and reasoning level. Empty, untitled chats are skipped.
+While a response is running, let it finish or stop it with Command–Period before
+starting or restoring a chat. The **Chat** menu lets you rename or
+permanently delete the current chat.
+
+In **Hancho → Settings → Archived Chats**, search by title, restore a chat
+or delete it permanently. Restoring a chat archives the current one and
+brings back the saved messages, draft and model choice. Hancho permanently
+removes archived chats after **30 days** by default. Enter a different
+number of days and choose **Apply** to change this. The clock starts when
+the chat enters the archive. Cleanup runs on launch, when Hancho becomes
+active, when you open the archive and hourly while running.
+
+## Check memory during a chat
+
+With no model loaded, the chat toolbar shows the percentage of RAM that’s
+free or cached. While a model loads, the toolbar shows its progress.
+Once loaded, the toolbar follows your [menu bar](menu-bar.md) readings,
+even if the menu bar item is off. By default it shows free RAM, model
+buffers and context size.
+
+Click for the same **Overview** and **Details** cards, including GPU limits,
+swap activity and prompt reuse. The info button beside the model opens
+[Model Status](unified-memory.md#read-model-status) for batch sizes, cache
+precision, time to first visible text and output tokens per second.
+**Recover Memory…** is available with or without a model.
+
+If the minimum window exceeds the budget, Hancho reports the limiting resource
+and estimated shortfall. See [how to check memory on a Mac](unified-memory.md)
+for a read-only diagnostic and real model runs. If macOS signals critical memory pressure, Hancho stops
+inference and unloads the model. An unanswered prompt returns to the composer
+unless you’ve already started a new draft. See [local inference measurements](local-inference.md)
+for the memory budgets and Qwen4 results.
+
+## Privacy and storage
+
+Chat runs locally. Explicit model searches on Hugging Face, imports and downloads
+require a network connection. Replies cannot automatically load image attachments.
+A link you click can open in your browser. Hancho has no account setup or
+built-in agent. The Local API can return function calls to a connected app.
+Only that app can decide whether to run them.
+
+Hancho saves chats, drafts and model choices in SQLite under
+`~/Library/Application Support/Hancho`. The optional [Local API](local-api.md)
+shares the loaded model. Requests from other apps stay out of your chat history.

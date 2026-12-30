@@ -21,8 +21,9 @@ Choose **Details** for more information. System readings refresh about once
 per second in the popover. The estimate for closable apps refreshes every
 five seconds while the bar is visible.
 
-- **Hancho GPU memory (Metal)** appears only while a model is loaded or
-  running. It includes GPU memory used by Hancho’s interface.
+- **Metal** compares Hancho’s GPU allocation with the recommended working
+  set. Click the reading to switch between the remaining margin and the
+  allocated amount, which includes memory used by Hancho’s interface.
   On Apple silicon the CPU and GPU share RAM, so adding this figure to
   the model buffers would count some memory twice.
 - **Apps** and **Other** share the pageable estimate. Apps may still
@@ -32,12 +33,12 @@ five seconds while the bar is visible.
   amount can remain after pressure returns to normal.
 - **Model memory** breaks the allocated buffers into model weights,
   conversation cache and working space. Weights read from disk on demand
-  are excluded. Select the model for batch sizes and cache precision.
+  are excluded. Click the info button beside the model for batch sizes and cache precision.
 
-**Context used** counts the input and output of the last call. Reused
+**Last turn** counts the input and output of the last call. Reused
 tokens count as input. The next reply also needs room in the window.
 For prompt reuse, swap activity, Metal allocations and other diagnostics,
-open **Details** in the [menu bar](menu-bar.md).
+open **Details** in the chat toolbar or [menu bar](menu-bar.md).
 
 Choose [**Recover Memory…**](menu-bar.md#recover-memory) to see which
 apps and jobs you could close. Expand an app to see its background processes.
