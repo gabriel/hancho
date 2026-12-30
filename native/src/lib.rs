@@ -3,12 +3,14 @@
 mod api;
 mod codex;
 
+pub use api::LocalServer;
+
 use anyhow::{Context, Result, ensure};
 use fritz_gguf::{
     catalog::{BUNDLED_VERSION, CHAT_MODELS, ChatCatalog, MAX_BYTES},
-    chat::ChatWindow,
+    chat::{ChatTiming, ChatWindow},
     hugging_face, literal_text,
-    native::{ContextFit, ContextOverflow, LocalMemoryWarning, Model, gguf_metadata},
+    native::{ContextFit, ContextOverflow, LocalMemoryWarning, Model, ModelMemory, gguf_metadata},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -60,16 +62,43 @@ enum Request {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Message {
-    role: Role,
-    content: String,
+pub struct Message {
+    pub role: Role,
+    pub content: String,
 }
 
 #[derive(Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
-enum Role {
+pub enum Role {
     User,
     Assistant,
+}
+
+/// Extra controls for a direct Rust client. The Swift bridge keeps its own
+/// strict request schema and the default output budget.
+#[derive(Default)]
+pub struct ChatOptions<'a> {
+    pub effort: Option<&'a str>,
+    pub system: Option<&'a str>,
+    pub max_tokens: Option<usize>,
+    /// Evaluate the entire prompt every time when comparing inference speeds.
+    pub fresh_prompt: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Usage {
+    pub input_tokens: u64,
+    pub cached_input_tokens: Option<u64>,
+    pub output_tokens: u64,
+}
+
+#[derive(Serialize)]
+pub struct Reply {
+    pub text: String,
+    pub truncated: bool,
+    pub timing: ChatTiming,
+    pub usage: Usage,
 }
 
 struct Loaded {
@@ -115,35 +144,33 @@ impl Loaded {
     async fn reply(
         &mut self,
         settings: &Value,
-        messages: &[Message],
+        limit: Option<usize>,
         emit: &(impl Fn(Value) + Sync),
-    ) -> Result<()> {
+    ) -> Result<Reply> {
         let mut request = settings.clone();
-        request["messages"] = json!(messages);
-        request["limit"] = json!(self.default_limit());
-        request["reuse_prompt"] = json!(true);
+        request["limit"] = json!(limit.unwrap_or_else(|| self.default_limit()));
         emit(json!({"type":"generating"}));
         let (result, timing) = self.model.timed_chat(request, emit).await?;
         let content = result["content"]
             .as_str()
             .filter(|s| !s.trim().is_empty())
             .context("The model returned no text. Try a shorter question or another model.")?;
-        self.used_tokens = (result["input_tokens"]
-            .as_u64()
-            .context("Missing input count")?
-            + result["output_tokens"]
+        let usage = Usage {
+            input_tokens: result["input_tokens"]
                 .as_u64()
-                .context("Missing output count")?) as usize;
-        emit(json!({
-            "type":"complete", "text":content, "truncated":result["truncated"],
-            "timing": timing,
-            "usage":{
-                "inputTokens":result["input_tokens"],
-                "cachedInputTokens":result["cached_input_tokens"],
-                "outputTokens":result["output_tokens"]
-            }
-        }));
-        Ok(())
+                .context("Missing input count")?,
+            cached_input_tokens: result["cached_input_tokens"].as_u64(),
+            output_tokens: result["output_tokens"]
+                .as_u64()
+                .context("Missing output count")?,
+        };
+        self.used_tokens = (usage.input_tokens + usage.output_tokens) as usize;
+        Ok(Reply {
+            text: content.to_owned(),
+            truncated: result["truncated"] == true,
+            timing,
+            usage,
+        })
     }
 }
 
@@ -293,6 +320,98 @@ impl Session {
         }
     }
 
+    /// Use the same verified catalog for discovery, downloads and inference.
+    pub fn with_catalog(catalog: ChatCatalog) -> Self {
+        Self {
+            catalog,
+            ..Self::default()
+        }
+    }
+
+    /// Fit the selected weights and context before timing a generation.
+    pub async fn prepare(
+        &mut self,
+        directory: &Path,
+        model: &str,
+        emit: &impl Fn(Value),
+    ) -> Result<ModelMemory> {
+        Ok(self.load(directory, model, None, emit).await?.model.memory)
+    }
+
+    pub fn unload(&mut self) {
+        self.hub.publish(None);
+        self.loaded = None;
+    }
+
+    /// Retains the model and prompt cache across calls. Callers own the
+    /// transcript and append a turn only after a successful reply.
+    pub async fn chat(
+        &mut self,
+        directory: &Path,
+        model: &str,
+        messages: &[Message],
+        options: ChatOptions<'_>,
+        emit: &(impl Fn(Value) + Sync),
+    ) -> Result<Reply> {
+        ensure!(
+            messages.len() % 2 == 1
+                && messages.iter().enumerate().all(|(i, message)| {
+                    (message.role == Role::User) == (i % 2 == 0)
+                        && !message.content.trim().is_empty()
+                }),
+            "The conversation is incomplete. Start a new chat."
+        );
+        ensure!(
+            messages.len() <= 1001
+                && messages.iter().map(|m| m.content.len()).sum::<usize>()
+                    + options.system.map_or(0, str::len)
+                    <= 2_000_000,
+            "This conversation is too large. Start a new chat."
+        );
+        ensure!(
+            options.max_tokens.is_none_or(|n| (1..=32768).contains(&n)),
+            "Choose an output limit from 1 to 32768 tokens."
+        );
+        let mut settings = if Path::new(model).is_absolute() {
+            ensure!(
+                options.effort.is_none(),
+                "This GGUF has no configured thinking levels."
+            );
+            json!({"disable_thinking":true})
+        } else {
+            self.catalog.find(model)?.thinking(options.effort)?
+        };
+        let mut dialogue = Vec::with_capacity(messages.len() + 1);
+        if let Some(system) = options.system {
+            ensure!(!system.trim().is_empty(), "Empty system message.");
+            dialogue.push(json!({"role":"system","content":literal_text(system)}));
+        }
+        dialogue.extend(
+            messages.iter().map(
+                |message| json!({"role":message.role,"content":literal_text(&message.content)}),
+            ),
+        );
+        settings["messages"] = Value::Array(dialogue);
+        settings["reuse_prompt"] = json!(!options.fresh_prompt);
+
+        let loaded = self.load(directory, model, None, emit).await?;
+        let error = match loaded.reply(&settings, options.max_tokens, emit).await {
+            Ok(reply) => return Ok(reply),
+            Err(error) => error,
+        };
+        // Only a measured overflow is guaranteed to precede any output.
+        // Retry once, without truncating history or changing models.
+        let Some(overflow) = error.downcast_ref::<ContextOverflow>() else {
+            return Err(error);
+        };
+        let window = ChatWindow::expanded(overflow.required_tokens, loaded.model_limit)
+            .context(CONTEXT_ERROR)?;
+        self.load(directory, model, Some(window), emit)
+            .await?
+            .reply(&settings, options.max_tokens, emit)
+            .await
+    }
+
     async fn run(&mut self, request: Request, emit: &(impl Fn(Value) + Sync)) -> Result<()> {
         match request {
             Request::Download { directory, model } => {
@@ -341,8 +460,7 @@ impl Session {
                 self.load(&directory, &model, None, emit).await?;
             }
             Request::Unload {} => {
-                self.hub.publish(None);
-                self.loaded = None;
+                self.unload();
                 emit(json!({"type":"unloaded"}));
             }
             Request::Resize { grow } => self.resize(grow, emit).await,
@@ -350,50 +468,19 @@ impl Session {
             Request::Chat {
                 directory,
                 model,
-                mut messages,
+                messages,
                 effort,
             } => {
-                ensure!(
-                    messages.len() % 2 == 1
-                        && messages.iter().enumerate().all(|(i, message)| {
-                            (message.role == Role::User) == (i % 2 == 0)
-                                && !message.content.trim().is_empty()
-                        }),
-                    "The conversation is incomplete. Start a new chat."
-                );
-                ensure!(
-                    messages.len() <= 1001
-                        && messages.iter().map(|m| m.content.len()).sum::<usize>() <= 2_000_000,
-                    "This conversation is too large. Start a new chat."
-                );
-                for message in &mut messages {
-                    message.content = literal_text(&message.content);
-                }
-                let settings = if Path::new(&model).is_absolute() {
-                    ensure!(
-                        effort.is_none(),
-                        "This GGUF has no configured thinking levels."
-                    );
-                    json!({"disable_thinking":true})
-                } else {
-                    self.catalog.find(&model)?.thinking(effort.as_deref())?
+                let options = ChatOptions {
+                    effort: effort.as_deref(),
+                    ..Default::default()
                 };
-                let loaded = self.load(&directory, &model, None, emit).await?;
-                let error = match loaded.reply(&settings, &messages, emit).await {
-                    Ok(()) => return Ok(()),
-                    Err(error) => error,
-                };
-                // Only a measured overflow is guaranteed to precede any output.
-                // Retry once, without truncating history or changing models.
-                let Some(overflow) = error.downcast_ref::<ContextOverflow>() else {
-                    return Err(error);
-                };
-                let window = ChatWindow::expanded(overflow.required_tokens, loaded.model_limit)
-                    .context(CONTEXT_ERROR)?;
-                self.load(&directory, &model, Some(window), emit)
-                    .await?
-                    .reply(&settings, &messages, emit)
+                let reply = self
+                    .chat(&directory, &model, &messages, options, emit)
                     .await?;
+                let mut event = json!(reply);
+                event["type"] = json!("complete");
+                emit(event);
             }
         }
         Ok(())

@@ -32,6 +32,9 @@ enum HanchoTheme: String, CaseIterable {
 struct GeneralSettings: View {
     @Environment(\.colorScheme) private var scheme
     private var preferences = AppearancePreferences()
+    private let command = TerminalCommand(.hancho)
+    @State private var status = TerminalCommand.Status.missing
+    @State private var commandError: String?
 
     var body: some View {
         SettingsForm {
@@ -51,7 +54,48 @@ struct GeneralSettings: View {
             } header: {
                 Text("General")
             }
+            Section {
+                SettingsRow("hancho", subtitle: "~/.local/bin/hancho") {
+                    switch status {
+                    case .available, .installed:
+                        Button(status == .installed ? "Uninstall" : "Install", action: toggleCommand)
+                    case .occupied, .missing:
+                        Text("Unavailable").foregroundStyle(.secondary)
+                    }
+                }
+            } header: {
+                Text("Command Line")
+            } footer: {
+                if let commandError {
+                    Text(commandError)
+                } else {
+                    switch status {
+                    case .available:
+                        Text("Search, download and run models in Terminal. Install creates a link for your account.")
+                    case .installed:
+                        Text("Run ~/.local/bin/hancho --help in Terminal. Add ~/.local/bin to your PATH to use hancho anywhere.")
+                            .textSelection(.enabled)
+                    case .occupied:
+                        Text("Another file already uses ~/.local/bin/hancho.")
+                    case .missing:
+                        Text("The command is included in packaged builds of Hancho.")
+                    }
+                }
+            }
+            .onAppear { status = command.status }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                status = command.status
+            }
         }
+    }
+
+    private func toggleCommand() {
+        do {
+            if status == .installed { try command.uninstall() }
+            else { try command.install() }
+            commandError = nil
+        } catch { commandError = error.localizedDescription }
+        status = command.status
     }
 
     private func themeButton(_ theme: HanchoTheme) -> some View {

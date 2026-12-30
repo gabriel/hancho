@@ -84,6 +84,7 @@ for index in 0..<samples {
     let cached = min(available, immediate, reclaimable * page)
     if json {
         var row: [String: Any] = [
+            "chip": device.name,
             "pressure": pressure.trimmingCharacters(in: .whitespaces),
             "total": ProcessInfo.processInfo.physicalMemory, "available": UInt64(available * gib),
             "freeAndCached": UInt64(cached * gib), "pageable": UInt64((available - cached) * gib),

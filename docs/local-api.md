@@ -4,6 +4,10 @@ Use the model already running in Hancho from OpenAI Chat Completions, Responses 
 Ollama clients on the same Mac. Both clients can stay connected to the same
 service. Hancho runs one generation at a time on the same model as chat.
 
+Use [`hancho status` and `hancho chat`](cli.md#use-the-loaded-model) to
+connect from Terminal. [`hancho serve`](cli.md#serve-a-model-without-the-app)
+hosts the same HTTP endpoints in the foreground without launching the app.
+
 ## Fritz
 
 Load a model in Hancho, then choose it in the Fritz model picker on the same

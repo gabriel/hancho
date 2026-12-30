@@ -15,6 +15,21 @@ the list and click **Use Model** once it’s ready. Type a message and press Ret
 [Open an existing GGUF](docs/getting-started.md#start-a-chat) ·
 [Privacy and storage](docs/getting-started.md#privacy-and-storage)
 
+## Use Hancho in Terminal
+
+In **Hancho → Settings → General → Command Line**, choose **Install**.
+The [Rust CLI](docs/cli.md) can run a GGUF directly, reuse the model loaded
+in the app or serve a model from a terminal.
+
+~~~sh
+hancho search --recommended --limit 5
+hancho pull qwen3.5-2b-q4_k_m
+hancho run qwen3.5-2b-q4_k_m "Explain why the sky is blue."
+~~~
+
+Already have weights? Run `hancho run ./model.gguf` for an interactive chat.
+See [installation, scripting and benchmarks](docs/cli.md) for more examples.
+
 ## Which model fits this Mac?
 
 **Recommended** shows one variant per model and publisher that likely fits

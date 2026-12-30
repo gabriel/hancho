@@ -31,11 +31,16 @@ checkout=$(printf '%s' "$PWD" | shasum -a 256 | cut -c 1-8)
 test "$(plutil -extract HanchoDataIdentifier raw "$app/Contents/Info.plist")" = "dev.fritz.Hancho.debug.$checkout"
 test "$(ls -1 "$app/Contents/MacOS")" = Hancho
 helper="$app/Contents/Helpers/hancho-memory"
-codesign --verify --strict "$helper"
+cli="$app/Contents/Helpers/hancho"
 minimum=$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")
+codesign --verify --strict "$cli"
+test "$(xcrun vtool -show-build "$cli" | awk '$1 == "minos" { print $2 }')" = "$minimum"
+"$cli" --version
+codesign --verify --strict "$helper"
 test "$(xcrun vtool -show-build "$helper" | awk '$1 == "minos" { print $2 }')" = "$minimum"
 "$helper" --help
 if [[ "${MACOS_RELEASE_RUNNER:-}" == self-hosted ]]; then
+  scripts/with-build.sh python3 -B Tests/Clients/cli.py "$cli"
   "$helper" --json | python3 -c '
 import json, sys
 row = json.load(sys.stdin)
