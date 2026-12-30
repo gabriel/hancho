@@ -96,7 +96,8 @@ requests from this Mac and keeps them out of chat history.
 
 - [Build from source](docs/development.md) · [SwiftDepot](docs/swiftdepot.md) ·
   [Components and tests](docs/development.md#components-and-tests) · [Mac mini CI](docs/runner-ci.md)
-- [Repeat the GGUF chat checks and Hancho–Ollama benchmarks](scripts/evals/README.md) ·
+- [Run the GGUF chat checks on your Mac with `mise eval`](scripts/evals/README.md) ·
+  [Compare Hancho and Ollama](scripts/evals/README.md#compare-hancho-and-ollama-on-one-mac) ·
   [Inspect the recorded trials](website/public/evals)
 - [Website](docs/development.md#website) · [Release process](docs/releases.md) ·
   [AGPL-3.0-only](LICENSE)

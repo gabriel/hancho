@@ -1,24 +1,27 @@
-"""Verify installed catalog GGUFs with one fixed streaming chat request per pin."""
+"""Verify catalog GGUFs with one fixed streaming chat request per pin."""
 
 import argparse
+from collections import Counter
+import hashlib
 import json
+import os
 import re
 import secrets
 import signal
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import tomllib
-from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter_ns as clock
 
 if __package__:
-    from . import compare
+    from . import compare, weights
 else:
-    import compare
+    import compare, weights
 
 TEST = dict(id="addition-v1", prompt="What is 17 + 25? Reply with only the number.",
             expected="42", max_tokens=128, think=False)
@@ -215,21 +218,16 @@ def report(machine_id, run_id, version):
     return dict(schema_version=1, machine=machine(machine_id), test=TEST, run=run, results=[])
 
 
-def artifacts(model):
-    return [dict(filename=f["file"], size_bytes=f["size"], sha256=f["sha256"])
-            for f in model.get("shards", [model])]
-
-
 def add_imports(models, run, path):
     """Supplement the bundled pins only with single GGUFs in a shared snapshot."""
-    with closing(sqlite3.connect(path.resolve(strict=True).as_uri() + "?mode=ro", uri=True)) as db:
-        db.execute("PRAGMA trusted_schema=OFF")
-        db.row_factory = sqlite3.Row
+    with weights.catalog(path) as db:
         [release] = db.execute("SELECT catalog_version FROM catalog WHERE schema_version=2")
         run.update(import_catalog_version=release[0], import_catalog_sha256=compare.digest(path))
-        for row in db.execute("""SELECT id, display_name, repository, quantization, archived, source, disk_backed_weight_bytes,
-                                 entry_file AS file, entry_sha256 AS sha256, size_bytes AS size
-                                 FROM chat_downloads WHERE file_count=1"""):
+        for row in db.execute("""SELECT d.id, d.display_name, d.repository, d.quantization, d.archived, d.source,
+                                 d.status, d.disk_backed_weight_bytes, d.entry_file AS file,
+                                 d.entry_sha256 AS sha256, d.size_bytes AS size, c.points
+                                 FROM chat_downloads d LEFT JOIN catalog_scores c ON c.model_id=d.id
+                                 WHERE d.file_count=1"""):
             if row["id"] in models:
                 continue
             if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*\.gguf", row["file"]):
@@ -239,7 +237,7 @@ def add_imports(models, run, path):
 
 def oversized_imports(models, directory, memory, done):
     """Account for absent standalone registry files without claiming a load attempt."""
-    return [dict(model_id=key, file=artifacts(pin)[0], reason="larger_than_memory")
+    return [dict(model_id=key, file=weights.artifacts(pin)[0], reason="larger_than_memory")
             for key, pin in sorted(models.items())
             if key not in done and pin.get("imported") and pin["source"] == "ollama"
             and pin["size"] > memory and not pin["disk_backed_weight_bytes"]
@@ -249,14 +247,7 @@ def oversized_imports(models, directory, memory, done):
 def identity(model):
     return dict(model_id=model["id"], display_name=model["display_name"], repository=model["repository"],
                 quantization=model["quantization"], archived=model.get("archived", False),
-                load_method="file" if model.get("imported") else "catalog", files=artifacts(model))
-
-
-def verify(directory, model):
-    for part in artifacts(model):
-        path = directory / part["filename"]
-        if path.stat().st_size != part["size_bytes"] or compare.digest(path) != part["sha256"]:
-            raise ValueError(f"Wrong size or SHA-256 for {path.name}")
+                load_method="file" if model.get("imported") else "catalog", files=weights.artifacts(model))
 
 
 def result(model, row):
@@ -292,60 +283,183 @@ def result(model, row):
 
 
 def save(path, data):
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False, indent=2) + "\n")
-    temp.replace(path)
+    with tempfile.TemporaryDirectory(dir=path.parent) as scratch:
+        temp = Path(scratch) / path.name
+        temp.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False, indent=2) + "\n")
+        temp.replace(path)
+
+
+def fingerprint(fields):
+    return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def public_id(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", value):
+        raise ValueError("Use 1–64 lowercase letters, digits and hyphens for machine and run IDs")
+    return value
+
+
+def local_id(hardware, plan):
+    # Key the local file by the public hardware fields so a migrated home on
+    # different hardware gets a new ID. Separate Macs with identical specs
+    # independently generate random aliases. Never read a serial or hostname.
+    root = Path(os.environ.get("HANCHO_DATA_DIR", Path.home() / "Library/Application Support/Hancho"))
+    path = root / "Evals" / (fingerprint({k: v for k, v in hardware.items() if k != "id"}) + ".id")
+    if not path.exists():
+        if plan:
+            return "new-mac"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=path.parent) as scratch:
+            new = Path(scratch) / "machine.id"
+            new.write_text("mac-" + secrets.token_hex(8) + "\n")
+            try:
+                os.link(new, path)
+            except FileExistsError:
+                pass
+    return public_id(path.read_text().strip())
+
+
+def resume(path, data, models):
+    done = set()
+    if path.exists():
+        previous = json.loads(path.read_text())
+        if (not isinstance(previous, dict) or not isinstance(previous.get("run"), dict)
+                or not isinstance(previous.get("results"), list) or not previous["results"]):
+            raise ValueError(f"Expected an existing chat report at {path}")
+        if data["run"]["id"] is None:
+            data["run"]["id"] = public_id(previous["run"].get("id"))
+        header = {k: v for k, v in previous.items() if k not in ("results", "not_run")}
+        if header | {"results": []} != data:
+            raise ValueError("Use a new output file for a different machine, build, run or test")
+        for row in previous["results"]:
+            if not isinstance(row, dict) or not row.get("status"):
+                raise ValueError("Missing trial outcome in previous results")
+            key = row.get("model_id")
+            if key in done or key not in models or any(row.get(k) != v for k, v in identity(models[key]).items()):
+                raise ValueError("Duplicate, unknown or changed pin in previous results")
+            done.add(key)
+        data = previous
+    elif data["run"]["id"] is None:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+        data["run"]["id"] = f"{stamp}-{data['machine']['id'][:32]}-{secrets.token_hex(4)}"
+    return data, done
+
+
+def priority(model):
+    score = model.get("points") if model.get("imported") else (
+        model.get("model_specs", {}).get("catalog_score", {}).get("points"))
+    return (-(score if score is not None else -1), model["size"], model["id"])
+
+
+def queue(args, directory, models, data, done):
+    if args.model:
+        unknown = set(args.model) - models.keys()
+        if unknown:
+            raise ValueError("Unknown catalog IDs: " + ", ".join(sorted(unknown)))
+        selected = set(args.model)
+    else:
+        selected = {key for key, m in models.items() if args.download or (directory / m["file"]).is_file()}
+        if "import_catalog_version" in data["run"]:
+            data["not_run"] = oversized_imports(models, directory, data["machine"]["memory_bytes"], done)
+            selected.difference_update(r["model_id"] for r in data["not_run"])
+        for key in sorted(selected - done):
+            if models[key].get("status") == "unavailable":
+                print(f"Skipping unavailable pin {key}", file=sys.stderr)
+                selected.remove(key)
+    return sorted((models[k] for k in selected - done), key=priority)
+
+
+def run(args):
+    directory = args.directory.expanduser().resolve()
+    if directory.exists() and not directory.is_dir():
+        raise ValueError(f"Expected a model directory at {directory}")
+    source = args.import_catalog.expanduser() if args.import_catalog else None
+    if args.shared and not source:
+        source = weights.locked_catalog()
+    catalog = json.loads(compare.output(HOST, "--catalog"))
+    data = report(args.machine_id, args.run_id, catalog["version"])
+    if not args.machine_id:
+        data["machine"]["id"] = data["run"]["machine_id"] = local_id(data["machine"], args.plan)
+    models = {m["id"]: m for m in catalog["models"]}
+    if source:
+        add_imports(models, data["run"], source)
+
+    # Keep the default path stable across interruptions, including overnight.
+    # New engine, test, OS or catalog revisions automatically start another file.
+    mac = data["machine"]
+    tag = args.run_id or fingerprint(data)
+    output = args.output or Path("dist/evals") / f"{mac['id']}-{tag}.json"
+    output = output.expanduser().absolute()
+    data, done = resume(output, data, models)
+    pending = queue(args, directory, models, data, done)
+    if not pending and not done:
+        raise ValueError(f"No matching GGUFs in {directory}. Pass a model folder or try "
+                         "mise eval --download --model qwen3.5-0.8b-q4_k_m")
+    print(f"{mac['id']} · {mac['chip']} · {mac['memory_bytes'] / 2**30:g} GiB · "
+          f"Hancho {data['run']['hancho_revision'][:12]} · {TEST['id']}")
+    print(f"Models in {directory}")
+    sizes = [weights.missing_bytes(directory, model) for model in pending]
+    print(f"{len(pending)} queued, {len(done)} recorded, {len(data.get('not_run', []))} above RAM and absent")
+    if args.download:
+        space = sum(sizes) if args.keep else max(sizes, default=0)
+        print(f"Downloads total {sum(sizes) / 2**30:.2f} GiB · up to {space / 2**30:.2f} GiB of new weights")
+    if args.plan:
+        for model, missing in zip(pending, sizes):
+            state = ("download" if args.download else "missing") if missing else "local"
+            print(f"{state:8} {model['size'] / 2**30:7.2f} GiB  {model['id']}  "
+                  f"{model['display_name']} {model['quantization']}")
+        return
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    print(f"Report {output}", flush=True)
+    failed = []
+    for index, model in enumerate(pending, 1):
+        key = model["id"]
+        print(f"[{index}/{len(pending)}] Checking {key}", file=sys.stderr, flush=True)
+        try:
+            with weights.prepared(directory, model, source if args.download else None, args.keep) as folder:
+                imported_file = folder / model["file"] if model.get("imported") else None
+                trial = result(model, measure(folder, key, imported_file))
+        except weights.DownloadError as error:
+            print(f"{key} unavailable for this run. {error}", file=sys.stderr)
+            failed.append(key)
+            continue
+        data["results"].append(trial)
+        if "not_run" in data:
+            data["not_run"] = [r for r in data["not_run"] if r["model_id"] != key]
+        save(output, data)
+        print(key, trial["status"], file=sys.stderr, flush=True)
+        if trial["status"] == "load_crash":
+            raise SystemExit("Native host crashed during load. Inspect the crash report before resuming.")
+    counts = Counter(row["status"] for row in data["results"])
+    print("Report totals · " + ", ".join(f"{n} {status}" for status, n in sorted(counts.items())))
+    if failed:
+        raise SystemExit("Repeat the command to retry missing downloads: " + ", ".join(failed))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path)
-    parser.add_argument("--machine-id", required=True, help="Public alias, e.g. test-mac-01")
-    parser.add_argument("--run-id", required=True, help="Unique ID for this batch")
-    parser.add_argument("--output", required=True, type=Path, help="Resume if this report exists")
-    parser.add_argument("--import-catalog", type=Path, help="Also open standalone GGUFs pinned by this catalog-v2.sqlite")
+    parser.add_argument("directory", nargs="?", type=Path, default=os.environ.get("HANCHO_MODELS_DIR") or "~/Models")
+    parser.add_argument("--machine-id", type=public_id, help="Override the saved public alias for this Mac")
+    parser.add_argument("--run-id", type=public_id, help="Use a separate run ID for a recheck")
+    parser.add_argument("--output", type=Path, help="Write or resume a JSON report (default under dist/evals)")
+    parser.add_argument("--shared", action="store_true", help="Include standalone pins from the locked catalog")
+    parser.add_argument("--import-catalog", type=Path, help="Use a trusted catalog-v2.sqlite for standalone files")
     parser.add_argument("--model", action="append", help="Catalog ID (repeatable). Default: all installed pins")
+    parser.add_argument("--plan", action="store_true", help="Preview the queue and transfer size")
+    parser.add_argument("--download", action="store_true", help="Stage missing weights one model at a time")
+    parser.add_argument("--keep", action="store_true", help="Keep verified downloads")
     args = parser.parse_args()
-    if not all(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", value) for value in (args.machine_id, args.run_id)):
-        parser.error("Use lowercase letters, digits and hyphens for machine and run IDs")
-    directory = args.directory.resolve(strict=True)
-    catalog = json.loads(compare.output(HOST, "--catalog"))
-    data = report(args.machine_id, args.run_id, catalog["version"])
-    models = {m["id"]: m for m in catalog["models"]}
-    if args.import_catalog:
-        add_imports(models, data["run"], args.import_catalog)
-    done = set()
-    if args.output.exists():
-        previous = json.loads(args.output.read_text())
-        header = {k: v for k, v in previous.items() if k not in ("results", "not_run")}
-        if header | {"results": []} != data:
-            parser.error("Use a new output file for a different machine, build, run or test")
-        for row in previous["results"]:
-            key = row["model_id"]
-            if key in done or key not in models or any(row.get(k) != v for k, v in identity(models[key]).items()):
-                parser.error("Duplicate, unknown or changed pin in previous results")
-            done.add(key)
-        data = previous
-    if args.import_catalog and not args.model:
-        data["not_run"] = oversized_imports(models, directory, data["machine"]["memory_bytes"], done)
-    ids = args.model or [key for key, model in models.items() if (directory / model["file"]).is_file()]
-    if not ids or set(ids) - models.keys():
-        parser.error("Choose installed catalog model IDs")
-    for key in sorted(set(ids) - done, key=lambda k: (
-            bool(models[k].get("imported")), -models[k].get("model_specs", {}).get("catalog_score", {}).get("points", -1),
-            models[k]["size"], k)):
-        model = models[key]
-        print(f"Verifying {key}", file=sys.stderr, flush=True)
-        verify(directory, model)
-        imported_file = directory / model["file"] if model.get("imported") else None
-        trial = result(model, measure(directory, key, imported_file))
-        data["results"].append(trial)
-        if "not_run" in data:
-            data["not_run"] = [r for r in data["not_run"] if r["model_id"] != key]
-        save(args.output, data)
-        print(key, trial["status"], file=sys.stderr, flush=True)
-        if trial["status"] == "load_crash":
-            raise SystemExit("Native host crashed during load. Inspect the crash report before resuming.")
+    if args.keep and not args.download:
+        parser.error("--keep requires --download")
+    if args.download and not (args.shared or args.import_catalog):
+        parser.error("--download requires --shared or --import-catalog")
+    try:
+        run(args)
+    except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as error:
+        parser.exit(1, f"{error}\n")
+    except KeyboardInterrupt:
+        parser.exit(130, "Interrupted. Repeat the command to resume completed trials.\n")
 
 
 if __name__ == "__main__":

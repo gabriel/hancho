@@ -53,6 +53,11 @@ run = "scripts/with-build.sh scripts/build-app.sh"
 description = "Compare SwiftDepot and Xcode restores, unsigned builds (--build) or signed builds (--signed)"
 run = "scripts/with-build.sh python3 -B scripts/benchmark-swiftdepot.py"
 
+[tasks.eval]
+alias = ["evals"]
+description = "Run the same chat check on each installed GGUF variant on this Mac"
+file = "scripts/evals/eval.sh"
+
 [tasks.dev-open]
 description = "Build and launch this checkout at the shared Hancho Debug path"
 run = "scripts/with-build.sh scripts/build-app.sh --open"

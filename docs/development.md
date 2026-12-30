@@ -125,6 +125,9 @@ Only in-process chat weights appear in its catalog. No model files ship in the a
 - `mise check` checks the shared macos-release workflow and CLI pins, the Swift
   component revision, the Fritz and model catalog pins, the chat-only Rust
   feature, formatting and Clippy.
+- [`mise eval`](../scripts/evals/README.md) checks installed GGUFs on this Mac
+  with the release library and saves hardware-linked reports under `dist/evals/`.
+  Use `mise eval --download --plan` to preview a full sweep before downloading weights.
 - Run `mise exec -- scripts/with-build.sh cargo test --locked` for Rust tests.
   After a CLI build, run `mise exec -- scripts/with-build.sh python3 -B Tests/Clients/cli.py dist/hancho`.
   The same tests exercise the signed app helper on the Mac mini. They use

@@ -1,49 +1,94 @@
 # Local inference evals
 
-## Check the installed GGUFs
+## Run the chat checks on another Mac
 
-The [chat checks](https://hancho.app/evals#checks) ask each variant one question.
-They exercise Hancho’s release library and authenticated streaming Local API in
-a fresh process. No app window, Ollama installation or external inference service
-is needed. Install the repo’s mise tools and Xcode on an Apple silicon Mac.
+Use an Apple silicon Mac with macOS 15 or later, full Xcode with Swift 6.3+
+and [mise](https://mise.jdx.dev/). From a clean Hancho checkout, run the
+first two commands once, then run the task from the repository root.
 
 ~~~sh
 mise trust mise.toml
 mise install
-mkdir -p dist
-mise exec -- scripts/evals/run.sh --smoke /Volumes/Builds/Models \
-  --machine-id test-mac-01 --run-id 20261230-test-mac-01 \
-  --output dist/checks.json
+mise eval
 ~~~
 
-Supply a public machine alias and a fresh run ID. Use the same machine alias on
-later runs of that Mac. Avoid serial numbers, account names and hostnames.
-The runner records the model identifier, chip, CPU and GPU core counts,
-unified memory and Metal recommendation. It records macOS and the engine
-revisions on the run so updates can be distinguished from hardware changes.
-Run from the revision under test with clean inference sources.
+`mise eval` builds this checkout’s release library and checks the installed
+catalog GGUFs in `~/Models`. It runs the same [one-turn test](https://hancho.app/evals#checks)
+in a fresh process per variant, with no app window or Ollama installation.
+Pass a model folder or set `HANCHO_MODELS_DIR` to use another drive.
 
-- Use `dist/eval-host --catalog` after a build to inspect the bundled models.
-  By default the runner checks installed catalog entries in descending score
-  order. Repeat `--model ID` to select specific IDs. Use Hancho to install
-  downloads in the chosen folder first. The script never downloads or removes
-  weights. A split model needs all its shards.
-- To also check standalone files outside the picker, pass
-  `--import-catalog /path/to/catalog-v2.sqlite` with a trusted
-  [shared catalog](https://github.com/gabriel/model-catalog). Existing bundled
-  IDs keep their normal settings. For additional IDs Hancho opens the pinned
-  file by path and uses the embedded template. This also applies to a GGUF
-  from the Ollama registry. It tests that file in Hancho, independently of
-  any Ollama server, template overrides or auxiliary layers. In a full sweep
-  the report lists absent standalone registry files larger than physical RAM
-  with no recorded disk-backed weights under `not_run`. Installed files still
-  receive an actual load attempt.
+~~~sh
+mise eval /Volumes/Builds/Models
+~~~
+
+**Starting with an empty folder?** Try a single 508 MiB download first.
+The command below keeps the verified model. Repeat `--model ID` for a selection.
+
+~~~sh
+mise eval --download --keep --model qwen3.5-0.8b-q4_k_m
+~~~
+
+### Preview or run a full sweep
+
+A full sweep can transfer **several terabytes**. Preview the queue, variant
+IDs, total transfer and peak space for new weights first. The preview builds
+the tools without fetching weights, running inference or writing a report.
+
+~~~sh
+mise eval /Volumes/Builds/Models --download --plan
+mise eval /Volumes/Builds/Models --download
+~~~
+
+- Without `--download`, the task only reads local weights. With it, the task
+  fetches missing files from Hugging Face or the Ollama registry, one model
+  at a time. It stages them under the selected folder and removes its
+  temporary files after each trial. Add `--keep` to retain every verified
+  download. Existing weights stay in place. Allow an extra 1 GiB free.
+- The task checks higher catalog scores first. It includes the bundled models
+  and standalone chat GGUFs from the shared catalog locked by Cargo. There’s
+  no need to clone another repository. Use `--import-catalog /path/to/catalog-v2.sqlite`
+  to select another trusted snapshot. Bundled IDs always use Hancho’s own pins.
+  Automatic sweeps skip standalone pins marked unavailable, including the
+  [known RNJ-1 crash](#what-ran-on-this-mac).
+- For standalone files, Hancho uses Open GGUF and the embedded template.
+  Registry files run independently of Ollama, template overrides and auxiliary
+  layers. In a sweep, absent registry files larger than this Mac’s RAM with
+  no recorded disk-backed weights appear under `not_run`. Installed variants
+  still receive a load attempt. Transfer failures are printed separately.
+  Other variants continue and the task exits unsuccessfully if downloads
+  remain outstanding.
+
+### Find and resume a report
+
+The task prints the absolute [JSON report](../../website/public/evals/chat-checks.schema.json)
+path under `dist/evals/` and saves after each trial. Repeat the command to
+resume, retry a missing download or add newly installed variants. A new build,
+test, catalog, macOS version or hardware configuration gets a separate report.
+Use `--output /path/to/checks.json` to choose a file. The runner checks an
+existing report’s identity and model pins before appending.
+
+Each Mac gets a random public alias saved under
+`~/Library/Application Support/Hancho/Evals/` (or `$HANCHO_DATA_DIR/Evals/`).
+Each report includes that ID, model identifier, chip, CPU and GPU core counts,
+unified memory, Metal recommendation, macOS and engine revisions. No serial
+number or hostname is needed. Use `--machine-id` for an existing public alias
+and `--run-id` for a distinct recheck. Choose globally unique IDs using up to
+64 lowercase letters, digits and hyphens. See `mise eval --help` for all options.
+
+~~~sh
+mise eval --machine-id lab-mac-02 --run-id lab-mac-02-recheck --model qwen3.5-0.8b-q4_k_m
+~~~
+
+Results stay local. To add a reviewed report to the [model catalog](https://github.com/gabriel/model-catalog),
+run `python3 -B -m scripts.import_hancho /path/to/checks.json` in the catalog
+checkout. Keep the original JSON with the other evals for publication.
+
+### What counts as a pass
+
 - Each trial verifies file sizes and SHA-256s, waits for the native load event,
   checks the API model and context, then streams one turn. A completed stream
   must agree with the native token counts. The runner closes the host and
-  saves the [report](../../website/public/evals/chat-checks.schema.json) after
-  each trial. Repeat the command to resume, including after installing another
-  batch of models. A changed machine, build, test or manifest needs a new report.
+  saves the result before continuing.
   A fatal signal during loading saves a `load_crash` result with just the
   pin, timestamp and signal. It stops the runner for investigation. Timeouts,
   critical memory pressure and malformed streams also stop the run and

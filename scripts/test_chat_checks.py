@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from evals import compare, smoke
+from evals import compare, smoke, weights
 
 
 def chunk(text="", **fields):
@@ -76,17 +76,20 @@ class ChatCheckTests(unittest.TestCase):
             db.executescript("""
                 CREATE TABLE catalog(schema_version, catalog_version);
                 INSERT INTO catalog VALUES(2, 3);
+                CREATE TABLE catalog_scores(model_id,points);
+                INSERT INTO catalog_scores VALUES('new',23);
                 CREATE TABLE chat_downloads(id,display_name,repository,quantization,archived,
-                    entry_file, entry_sha256, size_bytes, file_count, source, disk_backed_weight_bytes);
-                INSERT INTO chat_downloads VALUES('new','New','a/b','Q8_0',0,'a.gguf','a',100,1,'ollama',NULL),
-                    ('old','Old','a/b','Q8_0',0,'b.gguf','b',1,1,'hugging_face',NULL),
-                    ('split','Split','a/b','Q8_0',0,'c.gguf','c',2,2,'hugging_face',NULL);
+                    entry_file, entry_sha256, size_bytes, file_count, source, disk_backed_weight_bytes, status);
+                INSERT INTO chat_downloads VALUES('new','New','a/b','Q8_0',0,'a.gguf','a',100,1,'ollama',NULL,NULL),
+                    ('old','Old','a/b','Q8_0',0,'b.gguf','b',1,1,'hugging_face',NULL,NULL),
+                    ('split','Split','a/b','Q8_0',0,'c.gguf','c',2,2,'hugging_face',NULL,NULL);
             """)
             models, run = {"old": {"file": "original.gguf"}}, {}
             smoke.add_imports(models, run, path)
             self.assertEqual(set(models), {"old", "new"})
             self.assertEqual(models["old"], {"file": "original.gguf"})
             self.assertEqual(smoke.identity(models["new"])["load_method"], "file")
+            self.assertEqual(models["new"]["points"], 23)
             self.assertEqual(run, dict(import_catalog_version=3, import_catalog_sha256=compare.digest(path)))
             [excluded] = smoke.oversized_imports(models, path.parent, 90, set())
             self.assertEqual(excluded["model_id"], "new")
@@ -132,15 +135,15 @@ class ChatCheckTests(unittest.TestCase):
                 path.write_bytes(name.encode())
                 files.append(dict(file=name, size=path.stat().st_size, sha256=compare.digest(path)))
             pin = files[0] | dict(shards=files, size=sum(f["size"] for f in files))
-            self.assertEqual([p["filename"] for p in smoke.artifacts(pin)], ["entry.gguf", "lookup.gguf"])
-            smoke.verify(directory, pin)
-            smoke.verify(directory, files[0])
+            self.assertEqual([p["filename"] for p in weights.artifacts(pin)], ["entry.gguf", "lookup.gguf"])
+            weights.verify(directory, pin)
+            weights.verify(directory, files[0])
             (directory / "lookup.gguf").write_bytes(b"x" * files[1]["size"])
             with self.assertRaisesRegex(ValueError, "lookup.gguf"):
-                smoke.verify(directory, pin)
+                weights.verify(directory, pin)
             (directory / "lookup.gguf").unlink()
             with self.assertRaises(FileNotFoundError):
-                smoke.verify(directory, pin)
+                weights.verify(directory, pin)
 
     def test_a_declined_load_has_no_generation_measurements(self):
         pin = dict(id="tiny", display_name="Tiny", repository="example/tiny", quantization="Q8_0",
@@ -165,14 +168,16 @@ class ChatCheckTests(unittest.TestCase):
             report = Path(tmp) / "report.json"
             pin = dict(id="tiny", display_name="Tiny", repository="example/tiny", quantization="Q8_0",
                        file="tiny.gguf", size=1, sha256="a" * 64)
-            prior = dict(machine={"id": "mac-01"}, results=[smoke.identity(pin)])
+            prior = dict(machine=dict(id="mac-01", chip="Test", memory_bytes=2**30),
+                         run=dict(id="test", hancho_revision="a" * 40), results=[smoke.identity(pin) | {"status": "pass"}])
             smoke.save(report, prior)
             args = ["smoke", tmp, "--machine-id", "mac-01", "--run-id", "test", "--model", "tiny",
                     "--output", str(report)]
             catalog = dict(version=10, models=[pin])
             header = copy.deepcopy(prior) | dict(results=[])
             with (patch("sys.argv", args), patch.object(compare, "output", return_value=json.dumps(catalog)),
-                  patch.object(smoke, "report", return_value=header), patch.object(smoke, "measure") as measure):
+                  patch.object(smoke, "report", return_value=header), patch.object(smoke, "measure") as measure,
+                  patch("sys.stdout")):
                 smoke.main()
                 measure.assert_not_called()
                 header["machine"]["id"] = "different-mac"
