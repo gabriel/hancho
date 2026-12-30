@@ -723,7 +723,7 @@ import XCTest
         try await capture(window, name: "compact-qwen4")
         let previous = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
         let cell = list.frameOfCell(atColumn: 0, row: row + 1)
-        // Throughput is at the trailing end of the score explanation.
+        // Throughput stays at the trailing edge even without a file score.
         try click(list.convert(NSPoint(x: cell.maxX - 42, y: cell.minY + 36), to: nil), in: window)
         func results() -> NSWindow? {
             NSApp.windows.first { $0.isVisible && !previous.contains($0.windowNumber) && $0.frame.width > 300 }

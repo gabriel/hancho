@@ -44,9 +44,9 @@ In the model picker, type a search and press Return to select the first match.
 Open **Models → Local Models…** to compare downloads. The highest
 [**Score**](docs/local-model-discovery.md#how-the-score-works) comes first.
 Expand a model with multiple variants to compare its quantizations.
-Select a file to see the score source and download controls. Qwen4 35B A3B builds share the
-[Artificial Analysis Intelligence Index](https://artificialanalysis.ai/models/qwen4-35b-a3b)
-at Xhigh. A dash means the shared catalog has no score for that model.
+Hover over a base model’s score for the benchmark source and tested
+configuration. Individual quantizations leave **Score** blank. Select a file
+to see its chat checks, hardware measurements and download controls.
 
 Click [**Est. t/s**](docs/local-model-discovery.md#estimated-speed)
 to compare models by estimated output speed on this Mac. Hover over a
