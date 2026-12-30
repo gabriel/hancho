@@ -112,6 +112,7 @@ struct ModelSetup: View {
 
 struct LocalModelsView: View {
     @Bindable var workspace: Workspace
+    var hardwareSnapshot: (LocalModelMemory?) -> LocalModelHardware = LocalModelHardware.current(replacing:)
     var estimateSpeed: (LocalModel) -> GenerationSpeed? = { GenerationSpeed($0) }
     @State private var selection: (id: String, target: Workspace.ModelTarget?)?
     @State private var importing = false
@@ -141,7 +142,8 @@ struct LocalModelsView: View {
                 // Keep the original chat while the model downloads.
                 guard selection?.id != id else { return }
                 selection = id.map { ($0, workspace.modelTarget) }
-            }), showsEstimatedSpeed: true, openFile: workspace.chooseFile,
+            }), showsEstimatedSpeed: true, offersRecommendedVariants: true,
+            hardwareSnapshot: hardwareSnapshot, openFile: workspace.chooseFile,
             importStatus: workspace.importState.downloadStatus, importModel: { importing = true },
             isRefreshingCatalog: workspace.checkingCatalog,
             refreshCatalog: { await workspace.refreshCatalog(manual: true) },

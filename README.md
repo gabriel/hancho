@@ -17,6 +17,10 @@ the list and click **Use Model** once it’s ready. Type a message and press Ret
 
 ## Which model fits this Mac?
 
+**Recommended** shows one variant per model and publisher that likely fits
+the current memory budget. Choose **All Variants** to compare every matching
+file, including those that need more memory.
+
 ![Local Models comparing eight quantizations of Muse Glimmer](website/public/models.webp)
 
 - [How to read base model scores](docs/local-model-discovery.md#how-the-score-works)
