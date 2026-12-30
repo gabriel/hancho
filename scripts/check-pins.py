@@ -25,7 +25,7 @@ print(f"Mac mini workflow and CLI agree on macos-release {release}")
 project = Path("Hancho.xcodeproj")
 swift = json.loads((project / "project.xcworkspace/xcshareddata/swiftpm/Package.resolved").read_text())["pins"]
 rust = tomllib.loads(Path("Cargo.lock").read_text())["package"]
-fritz = tomllib.loads(Path("Cargo.toml").read_text())["dependencies"]["fritz-gguf"]["rev"]
+dependencies = tomllib.loads(Path("Cargo.toml").read_text())["dependencies"]
 
 specification = Path("project.yml").read_text()
 generated = (project / "project.pbxproj").read_text()
@@ -52,6 +52,6 @@ for repo, crate in (("fritz", "fritz-gguf"), ("model-catalog", "model-catalog"))
     url = f"https://github.com/gabriel/{repo}.git"
     revision = swift_pin(repo)
     sources = [p.get("source") for p in rust if p["name"] == crate]
-    if sources != [f"git+{url}?rev={revision}#{revision}"] or (repo == "fritz" and revision != fritz):
+    if sources != [f"git+{url}?rev={revision}#{revision}"] or revision != dependencies[crate]["rev"]:
         raise SystemExit(f"Resolve the same {repo} commit in the Swift and Cargo lockfiles.")
     print(f"Swift and Rust agree on {repo} {revision}")

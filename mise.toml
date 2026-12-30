@@ -35,6 +35,10 @@ run = "scripts/with-build.sh scripts/build-app.sh --setup"
 description = "Build and sign dist/Hancho.app (SwiftDepot by default for Debug)"
 run = "scripts/with-build.sh scripts/build-app.sh"
 
+[tasks.build-cli]
+description = "Build dist/hancho and its memory helper without building the app"
+run = "scripts/with-build.sh scripts/build-cli.sh"
+
 [tasks.build-xcode]
 description = "Resolve packages and build Hancho with Xcode only"
 env = { HANCHO_SWIFT_PM = "xcode" }

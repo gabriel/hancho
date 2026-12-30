@@ -61,8 +61,9 @@ def configure(pins):
         path.write_text(manifest)
     replace(Path("Cargo.toml"), r'fritz-gguf = \{ git = "[^"]+", rev = "[^"]+"',
             'fritz-gguf = { path = "Libraries/fritz/native"')
-    replace(fritz / "Cargo.toml", r'(model-catalog = \{ git = "[^"]+", rev = ")[a-f0-9]+',
-            r'\g<1>' + pins["model-catalog"]["state"]["revision"])
+    for manifest in (Path("Cargo.toml"), fritz / "Cargo.toml"):
+        replace(manifest, r'(model-catalog = \{ git = "[^"]+", rev = ")[a-f0-9]+',
+                r'\g<1>' + pins["model-catalog"]["state"]["revision"])
     Path("Libraries/pins.json").write_text(json.dumps({name: pins[name] for name in sorted(LOCAL)}, indent=2))
 
 

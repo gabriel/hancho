@@ -9,7 +9,7 @@ mod tools;
 mod wire;
 
 use crate::{Loaded, Session};
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use fritz_gguf::{catalog::ChatModel, native::ContextOverflow};
 use hyper::StatusCode;
 pub(crate) use queue::Hub;
@@ -173,7 +173,61 @@ impl input::Generation {
     }
 }
 
+/// A foreground host for a single model. Dropping the listener joins the
+/// HTTP thread and closes its connections before releasing the session.
+pub struct LocalServer {
+    _listener: server::Server,
+    session: Session,
+    pub port: u16,
+    pub model: String,
+}
+
+impl LocalServer {
+    pub async fn run(self) {
+        let hub = &self.session.hub;
+        loop {
+            if let Some(ticket) = hub.reserve() {
+                // Errors are already reported to the affected client. Always
+                // release the slot, including on disconnect or bad input.
+                let _ = self.session.serve(ticket.id, &|_| {}).await;
+                hub.finish(ticket.id);
+            } else {
+                hub.changed.notified().await;
+            }
+        }
+    }
+}
+
 impl Session {
+    pub async fn listen(
+        mut self,
+        directory: &Path,
+        model: &str,
+        port: u16,
+        secret: &str,
+        emit: &impl Fn(Value),
+    ) -> Result<LocalServer> {
+        ensure!(!secret.is_empty(), "Supply a Hancho API key.");
+        getrandom::fill(&mut self.namespace).context("Could not create a model namespace")?;
+        self.hub.authorize(1, Sha256::digest(secret).into());
+        let id = self
+            .load(directory, model, None, emit)
+            .await?
+            .info
+            .id
+            .clone();
+        let (listener, port) =
+            server::Server::start(self.hub.clone(), port, None).with_context(|| {
+                format!("Could not listen on 127.0.0.1:{port}. Try a different --port.")
+            })?;
+        Ok(LocalServer {
+            _listener: listener,
+            session: self,
+            port,
+            model: id,
+        })
+    }
+
     pub(crate) async fn serve(&self, id: u64, emit: &(impl Fn(Value) + Sync)) -> Result<()> {
         let Some(mut job) = self.hub.take(id) else {
             bail!("The API request expired.")
@@ -300,7 +354,7 @@ pub unsafe extern "C" fn hancho_api_start(
         return 0;
     }
     let notify = server::Signal { context, wake };
-    let Ok((server, bound)) = server::Server::start(api.hub.clone(), port, notify) else {
+    let Ok((server, bound)) = server::Server::start(api.hub.clone(), port, Some(notify)) else {
         return 0;
     };
     api.server = Some(server);

@@ -214,10 +214,10 @@ fn start(hub: Arc<Hub>) -> (server::Server, u16) {
     server::Server::start(
         hub,
         0,
-        server::Signal {
+        Some(server::Signal {
             context: std::ptr::null_mut(),
             wake,
-        },
+        }),
     )
     .unwrap()
 }
@@ -253,10 +253,10 @@ fn loopback_discovery_is_authenticated_and_filtered() {
         server::Server::start(
             hub.clone(),
             port,
-            server::Signal {
+            Some(server::Signal {
                 context: std::ptr::null_mut(),
                 wake
-            }
+            })
         )
         .is_err()
     );

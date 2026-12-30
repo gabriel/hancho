@@ -184,6 +184,7 @@ ddd refs/tags/2.0.0-beta.1"""
             cargo = tomllib.loads(Path("Cargo.toml").read_text())
             self.assertEqual(cargo["dependencies"]["fritz-gguf"]["path"], "Libraries/fritz/native")
             rev = model["state"]["revision"]
+            self.assertEqual(cargo["dependencies"]["model-catalog"]["rev"], rev)
             self.assertIn(rev, workspace.read_text())
             for manifest in Path("Libraries").glob("*/Package.swift"):
                 self.assertIn(rev, manifest.read_text())

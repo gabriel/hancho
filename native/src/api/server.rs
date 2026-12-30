@@ -110,7 +110,7 @@ impl Listener {
 }
 
 impl Server {
-    pub fn start(hub: Arc<Hub>, port: u16, signal: Signal) -> io::Result<(Self, u16)> {
+    pub fn start(hub: Arc<Hub>, port: u16, signal: Option<Signal>) -> io::Result<(Self, u16)> {
         let socket = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
         socket.set_nonblocking(true)?;
         let port = socket.local_addr()?.port();
@@ -126,7 +126,7 @@ impl Server {
         signal: Signal,
         verify: extern "C" fn(i32) -> bool,
     ) -> io::Result<Self> {
-        Self::listen(hub, signal, || {
+        Self::listen(hub, Some(signal), || {
             // A crashed app can leave a socket behind. Only its next owner
             // may remove it, and only while holding the per-edition lock.
             let lock = std::fs::File::options()
@@ -149,7 +149,7 @@ impl Server {
 
     fn listen(
         hub: Arc<Hub>,
-        signal: Signal,
+        signal: Option<Signal>,
         bind: impl FnOnce() -> io::Result<Listener>,
     ) -> io::Result<Self> {
         let runtime = Builder::new_current_thread()
@@ -169,7 +169,8 @@ impl Server {
                     tokio::select! {
                         biased;
                         _ = shutdown.cancelled() => break,
-                        _ = hub.changed.notified() => signal.send(),
+                        // In the CLI the session consumes notifications directly.
+                        _ = hub.changed.notified(), if signal.is_some() => signal.as_ref().unwrap().send(),
                         socket = listener.accept() => {
                             let Ok(accepted) = socket else {
                                 tokio::time::sleep(Duration::from_millis(100)).await;
