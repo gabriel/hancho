@@ -61,9 +61,8 @@ time to switch between relative and clock time.
 
 ## Recover memory
 
-Choose **Recover Memory…** from the menu bar panel or the chat toolbar’s
-memory popover. In tight spaces the button reads **Recover…**. Both open
-the same window, even with no model loaded.
+Choose **Recover Memory** from the menu bar panel or the chat toolbar’s
+memory popover. Both open the same window, even with no model loaded.
 
 The RAM bar shows **Unused** in green, **Cached** in teal, **Apps** in blue
 and **Other** recoverable memory in purple. Gray is the rest of installed

@@ -102,7 +102,7 @@ Click for the same **Overview** and **Details** cards, including GPU limits,
 swap activity and prompt reuse. The info button beside the model opens
 [Model Status](unified-memory.md#read-model-status) for batch sizes, cache
 precision, time to first visible text and output tokens per second.
-**Recover Memory…** is available with or without a model.
+**Recover Memory** is available with or without a model.
 
 If the minimum window exceeds the budget, Hancho reports the limiting resource
 and estimated shortfall. See [how to check memory on a Mac](unified-memory.md)

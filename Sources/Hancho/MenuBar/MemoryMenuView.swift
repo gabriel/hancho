@@ -154,18 +154,14 @@ struct MemoryMenuView: View {
             Spacer(minLength: 0)
             if !menu.customizing {
                 Button(action: menu.openRecovery) {
-                    ViewThatFits(in: .horizontal) {
-                        Text("Recover Memory…").fixedSize()
-                        Text("Recover…").fixedSize()
-                    }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.blue)
-                    .padding(.horizontal, 10)
-                    .frame(height: 28)
-                    .background(.blue.opacity(0.10), in: Capsule())
+                    Text("Recover Memory")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.blue)
+                        .fixedSize()
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(.blue.opacity(0.10), in: Capsule())
                 }
-                .layoutPriority(menu.tab == .overview ? 1 : 0)
-                .accessibilityLabel("Recover Memory")
                 .help("Review apps and processes you could close")
             }
             if menu.tab == .details {

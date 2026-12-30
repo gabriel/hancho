@@ -37,3 +37,11 @@ Hancho has a searchable chat picker and an installed-model picker in the menu ba
 ## Delegated picker identity fix
 
 > Please implement the proposed section-and-model composite ID fix in ModelPicker.swift in /Users/local/projects/hancho-window-memory, retaining the repeated row regression test. Include my updated prompt log with your commit, push, recheck all checks and verify the duplicate warnings disappear. Coordinate further edits. This prompt is logged.
+
+## User follow-up
+
+> Make it "Recover Memory" not "Recover Memory..."
+
+## Delegated PR recheck for the recovery label
+
+> Monitor the updated gabriel/hancho PR #76 for the Recover Memory label in /Users/local/projects/hancho-window-memory. Follow all checks with GitHub CLI through completion. Verify both recovery button tests, coordinate before edits, fix related failures, commit, push and recheck any updated head. No merge, deployments, app launches or local GUI tests. Clean up monitoring processes and report the tested SHA and run link. This prompt is logged.

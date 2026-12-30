@@ -217,7 +217,7 @@ struct ChatMemorySummary: View {
                 Text("Unified Memory").font(.system(size: 15, weight: .semibold))
                 Spacer()
                 FritzButton(action: menu.openRecovery) {
-                    Text("Recover Memory…").foregroundStyle(.primary)
+                    Text("Recover Memory").foregroundStyle(.primary)
                 }
             }
             .padding(.horizontal, 10)
