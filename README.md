@@ -19,7 +19,7 @@ the list and click **Use Model** once it’s ready. Type a message and press Ret
 
 ![Local Models comparing eight quantizations of Muse Glimmer](website/public/models.webp)
 
-- [How to read benchmark scores](docs/local-model-discovery.md#how-the-score-works)
+- [How to read base model scores](docs/local-model-discovery.md#how-the-score-works)
   and [compare quantizations](docs/local-model-discovery.md#compare-quantizations)
 - [How Hancho estimates tokens per second](docs/local-model-discovery.md#estimated-speed)
   from the chip and the fraction of weights active per token
