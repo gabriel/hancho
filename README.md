@@ -116,7 +116,7 @@ takes precedence over a past test.
 
 The memory chip in the chat toolbar shows the percentage of RAM that’s
 free or cached. Hover for model status or click to open **Model Status**.
-**Overview** shows free RAM, caches, apps you can close and other memory
+**Overview** shows unused RAM, caches, apps you can close and other memory
 macOS could recover through compression or swap. Choose **Recover Memory…**
 to review apps and jobs. **Details** also shows disk space used for swap,
 even with no model loaded.
@@ -213,7 +213,7 @@ Use **⌘Z** to undo a layout change. Right-click a reading to hide it.
 
 Choose **Recover Memory…** here or in the chat toolbar’s memory popover
 to see [what you could free](docs/menu-bar.md#recover-memory). The bar
-compares free and cached RAM now with the estimated share available after
+compares unused and cached RAM now with the estimated share available after
 recovery. Review apps and groups of jobs, then confirm which ones to close.
 
 Open **Memory Settings** from the gear or press **⌘,** in the panel. Choose

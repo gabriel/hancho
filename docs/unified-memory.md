@@ -13,9 +13,9 @@ much RAM is free or cached, and whether a local model is running. A loaded
 model also shows its buffers and context. If a load fails, any measured
 shortfall stays visible here.
 
-The bar splits RAM into free, cached, closable apps and other recoverable
-memory. **After recovery** includes both closing apps and reclaiming other
-pageable memory. Reclaiming other memory may require compression or swap.
+The **Free** percentage combines **Unused** (green) and **Cached** (teal)
+memory. **After recovery** also includes apps you can close and other
+memory macOS could reclaim through compression or swap.
 
 Choose **Details** for more information. System readings refresh about once
 per second in the popover. The estimate for closable apps refreshes every

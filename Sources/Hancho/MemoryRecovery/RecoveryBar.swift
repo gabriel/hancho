@@ -40,10 +40,10 @@ struct RecoveryBar: View {
     private var segments: [Segment] {
         var items: [Segment] = []
         if usage.free == nil, usage.current != nil {
-            items.append(Segment(id: "Free + cached", bytes: usage.current, color: .green,
+            items.append(Segment(id: "Unused + cached", bytes: usage.current, color: .green,
                                  detail: "Unused RAM and caches macOS can reclaim."))
         } else {
-            items.append(Segment(id: "Free", bytes: usage.free, color: .green,
+            items.append(Segment(id: MemoryMetric.unused.title, bytes: usage.free, color: .green,
                                  detail: "Unused physical memory."))
             items.append(Segment(id: "Cached", bytes: usage.cached, color: .teal,
                                  detail: "Caches macOS can reclaim when memory is needed."))
@@ -59,7 +59,7 @@ struct RecoveryBar: View {
         let parts = segments
         VStack(spacing: compact ? 7 : 12) {
             HStack(spacing: 4) {
-                amount("Free + cached", usage.current)
+                amount(MemoryMetric.ram.title, usage.current)
                 Spacer(minLength: 2)
                 amount("After recovery", usage.potential, estimated: true)
             }
@@ -112,8 +112,8 @@ struct RecoveryBar: View {
                 .foregroundStyle(estimated ? Color.primary : currentTint)
         }
         .accessibilityElement(children: .combine)
-        .help(estimated ? "Free and cached RAM plus apps and other recoverable memory. Actual recovery varies."
-              : "Free and cached RAM as a share of installed memory.")
+        .help(estimated ? "Unused and cached RAM plus apps and other recoverable memory. Actual recovery varies."
+              : "Free includes unused RAM and caches macOS can reclaim.")
     }
 }
 
