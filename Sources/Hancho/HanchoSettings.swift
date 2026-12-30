@@ -28,8 +28,8 @@ enum UpdatePreferences {
 }
 
 struct HanchoSettings: View {
-    private enum Pane { case models, localAPI, archivedChats, menuBar, updates }
-    @State private var selection: Pane? = .models
+    private enum Pane { case general, models, localAPI, archivedChats, menuBar, updates }
+    @State private var selection: Pane? = .general
     @ObservedObject var updater: AppUpdater
     let workspace: Workspace?
     var menu: MemoryMenuController?
@@ -44,6 +44,7 @@ struct HanchoSettings: View {
 
     var body: some View {
         SettingsSplitView(selection: $selection, sidebarWidth: (174, 192, 240)) {
+            SettingsSidebarRow("General", systemImage: "gearshape.fill", color: .gray, value: Pane.general)
             if workspace != nil {
                 SettingsSidebarRow("Models", systemImage: "cpu", color: .blue, value: Pane.models)
                 SettingsSidebarRow("Local API", systemImage: "network", color: .indigo, value: Pane.localAPI)
@@ -55,7 +56,9 @@ struct HanchoSettings: View {
             SettingsSidebarRow("Updates", systemImage: "arrow.down.circle.fill", color: .green, value: Pane.updates)
         } detail: {
             Group {
-                if let menu, selection == .menuBar {
+                if selection == .general {
+                    GeneralSettings()
+                } else if let menu, selection == .menuBar {
                     menuBar(menu)
                 } else if let workspace, selection != .updates {
                     if selection == .localAPI {
@@ -71,7 +74,6 @@ struct HanchoSettings: View {
             }
             .frame(minWidth: 440, maxWidth: .infinity, maxHeight: .infinity)
         }
-        .onAppear { if workspace == nil { selection = .updates } }
         .font(.system(size: 14))
         .frame(minWidth: 640, idealWidth: 720, minHeight: 400, idealHeight: 500)
         .fritzWindowBackground(resizable: true)
