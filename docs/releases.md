@@ -181,7 +181,7 @@ DMG and checksum, compares the GitHub asset digests, and checks the R2 copy
 before publishing the feed. Beta versions are GitHub prereleases. For the
 first deployment or a change to the site, prefix the publish command with
 `HANCHO_DEPLOY_SITE=1` to deploy the Worker and static assets after uploading
-the objects. For site-only changes use the website commands in the README.
+the objects. For site-only changes use the [website commands](development.md#website).
 
 Sparkle’s Release channel sees only untagged items. Beta allows both untagged
 items and items tagged `beta`. The feed is signed and bound to

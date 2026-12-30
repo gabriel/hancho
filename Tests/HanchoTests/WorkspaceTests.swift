@@ -169,7 +169,7 @@ import XCTest
         XCTAssertEqual(models.first?.name, "Example Full (8B-Q4_K-M)")
     }
 
-    func testExpandedCatalogKeepsBaseScoresAcrossWeightPrecisions() throws {
+    func testVariantGroupsAgreeOnBaseScoreAndAttribution() throws {
         let models = try NativeRuntime().initialCatalog.models
         let examples: [(String, String, String, Double)] = [
             ("unsloth/Inkling-2-Mini-GGUF", "UD-IQ2_XXS", "UD-IQ4_XS", 19),
@@ -182,7 +182,7 @@ import XCTest
             XCTAssertLessThan(small.size, large.size)
             XCTAssertNotEqual(small.modelSHA256, large.modelSHA256)
             XCTAssertEqual(small.comparison.score?.points, score)
-            XCTAssertEqual(large.comparison.score?.points, score)
+            XCTAssertEqual(large.comparison.score, small.comparison.score)
         }
     }
 
@@ -457,6 +457,33 @@ import XCTest
             }
         }
         return fit
+    }
+
+    func testLoadModelRespectsOriginalChatAndReusesResidentModel() async throws {
+        let root = try directory()
+        let workspace = try open(root)
+        let file = root.appending(path: "installed.gguf")
+        try TinyModel.write(to: file)
+        workspace.openFile(file, for: nil)
+        try await waitForOperation(workspace)
+        let model = try XCTUnwrap(workspace.files.first)
+        let target = workspace.modelTarget
+        workspace.editDraft("Keep this", chat: workspace.history.chat.id)
+        workspace.newChat()
+        workspace.use(model, for: target, loadImmediately: true)
+        XCTAssertNil(workspace.history.chat.model)
+        XCTAssertNil(workspace.memoryAttempt)
+
+        workspace.use(model, for: workspace.modelTarget, loadImmediately: true)
+        XCTAssertFalse(workspace.canLoadModel)
+        try await waitForOperation(workspace)
+        XCTAssertEqual(workspace.status?.id, model.id)
+        workspace.selectModel(root.appending(path: "another.gguf").path)
+        workspace.use(model, for: workspace.modelTarget, loadImmediately: true)
+        XCTAssertEqual(workspace.history.chat.model, model.id)
+        XCTAssertFalse(workspace.busy)
+        XCTAssertEqual(workspace.status?.phase, .loaded)
+        await workspace.shutdown()
     }
 
     func testManualLoadAndChatChooseCacheAutomatically() async throws {

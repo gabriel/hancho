@@ -222,6 +222,39 @@ import XCTest
         return try XCTUnwrap(window.childWindows?.first(where: \.isVisible))
     }
 
+    func testAppearanceOverrideUpdatesOpenWindowsAndReturnsToSystem() async throws {
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: "appearance")
+        defer { defaults.set(previous, forKey: "appearance") }
+
+        let settings = NSHostingController(rootView: HanchoSettings(updater: AppUpdater(), workspace: nil))
+        let window = NSWindow(contentViewController: settings)
+        window.isReleasedWhenClosed = false
+        window.setContentSize(NSSize(width: 640, height: 400))
+        window.makeKeyAndOrderFront(nil)
+        defer { close(window) }
+
+        for (choice, expected) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            defaults.set(choice, forKey: "appearance")
+            try await waitUntil { NSApp.appearance?.name == expected }
+            XCTAssertEqual(NSApp.appearance?.name, expected)
+            XCTAssertEqual(window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), expected)
+        }
+        defaults.set("system", forKey: "appearance")
+        try await waitUntil { NSApp.appearance == nil }
+        XCTAssertNil(NSApp.appearance)
+    }
+
+    func testThemeFillsAreOpaqueInBothAppearances() {
+        var environment = EnvironmentValues()
+        for scheme in [ColorScheme.light, .dark] {
+            environment.colorScheme = scheme
+            let fills = HanchoTheme.allCases.map { $0.chatBackground(in: scheme).resolve(in: environment) }
+            XCTAssertTrue(fills.allSatisfy { $0.opacity == 1 })
+            XCTAssertEqual(Set(fills).count, HanchoTheme.allCases.count)
+        }
+    }
+
     func testNewChatArchivesTheDraftAndSettingsShowsTheArchive() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -258,16 +291,20 @@ import XCTest
         panel.setContentSize(NSSize(width: 720, height: 500))
         panel.makeKeyAndOrderFront(nil)
         defer { close(panel) }
-        try await capture(panel, name: "settings-models")
+        try await capture(panel, name: "settings-general")
         let split = try XCTUnwrap(find(NSSplitView.self, in: settings.view))
         let sidebar = try XCTUnwrap(find(NSTableView.self, in: try XCTUnwrap(split.arrangedSubviews.first)))
-        XCTAssertEqual(sidebar.numberOfRows, 5)
+        XCTAssertEqual(sidebar.numberOfRows, 6)
+        XCTAssertEqual(sidebar.selectedRow, 0)
         sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
-        try await capture(panel, name: "settings-api-off")
+        try await capture(panel, name: "settings-models")
         XCTAssertEqual(sidebar.selectedRow, 1)
         sidebar.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
-        try await capture(panel, name: "settings-archive")
+        try await capture(panel, name: "settings-api-off")
         XCTAssertEqual(sidebar.selectedRow, 2)
+        sidebar.selectRowIndexes(IndexSet(integer: 3), byExtendingSelection: false)
+        try await capture(panel, name: "settings-archive")
+        XCTAssertEqual(sidebar.selectedRow, 3)
         XCTAssertEqual(settings.view.bounds.width, 720, accuracy: 1)
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.setContentSize(NSSize(width: 640, height: 400))
@@ -277,13 +314,13 @@ import XCTest
         XCTAssertEqual(workspace.history.draft, "What should I take on a short hike?")
         workspace.deleteArchivedChat(try XCTUnwrap(workspace.history.archived.first?.id))
         try await capture(panel, name: "settings-archive-empty")
-        sidebar.selectRowIndexes(IndexSet(integer: 3), byExtendingSelection: false)
-        try await capture(panel, name: "settings-menu-bar")
-        XCTAssertEqual(sidebar.selectedRow, 3)
-        try assertMinimumSettingsLayout(settings.view)
         sidebar.selectRowIndexes(IndexSet(integer: 4), byExtendingSelection: false)
-        try await capture(panel, name: "settings-updates")
+        try await capture(panel, name: "settings-menu-bar")
         XCTAssertEqual(sidebar.selectedRow, 4)
+        try assertMinimumSettingsLayout(settings.view)
+        sidebar.selectRowIndexes(IndexSet(integer: 5), byExtendingSelection: false)
+        try await capture(panel, name: "settings-updates")
+        XCTAssertEqual(sidebar.selectedRow, 5)
         await workspace.shutdown()
     }
 
@@ -316,9 +353,9 @@ import XCTest
         try await Task.sleep(for: .milliseconds(180))
         let split = try XCTUnwrap(find(NSSplitView.self, in: settings.view))
         let sidebar = try XCTUnwrap(find(NSTableView.self, in: try XCTUnwrap(split.arrangedSubviews.first)))
-        sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        sidebar.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
         try await capture(panel, name: "settings-api")
-        XCTAssertEqual(sidebar.selectedRow, 1)
+        XCTAssertEqual(sidebar.selectedRow, 2)
         XCTAssertNil(api.codexClient)
         // The 720 × 560 fixture places Connect to Codex in the first
         // trailing button of the detail pane. Window coordinates include the title bar.
@@ -374,7 +411,7 @@ import XCTest
         defer { defaults.removePersistentDomain(forName: suite) }
         let workspace = try Workspace(database: url, modelStorage: .init(defaults: defaults, defaultDirectory: root),
                                       runtime: NativeRuntime())
-        let window = chatWindow(workspace)
+        let window = chatWindow(workspace, defaults: defaults)
         let host = try XCTUnwrap(window.contentView)
         window.appearance = NSAppearance(named: .aqua)
         NSApp.activate()
@@ -393,6 +430,12 @@ import XCTest
         try await capture(window, name: "conversation")
         XCTAssertEqual(window.title, "Hancho")
         XCTAssertTrue(try XCTUnwrap(window.toolbar).items.contains { $0.label == "Models" })
+
+        defaults.set("ocean", forKey: "theme")
+        try await capture(window, name: "conversation-ocean")
+        window.appearance = NSAppearance(named: .darkAqua)
+        try await capture(window, name: "conversation-ocean-dark")
+        defaults.removeObject(forKey: "theme")
 
         // Exercise truncation separately from the ordinary conversation.
         let model = try XCTUnwrap(workspace.models.max(by: { $0.displayName.count < $1.displayName.count }))
@@ -458,6 +501,11 @@ import XCTest
         try FileManager.default.createDirectory(at: custom, withIntermediateDirectories: true)
         try workspace.setModelsDirectory(custom)
         window.setContentSize(NSSize(width: 640, height: 400))
+        try await capture(window, name: "settings-general-dark")
+        try assertMinimumSettingsLayout(settings.view)
+        let split = try XCTUnwrap(find(NSSplitView.self, in: settings.view))
+        let sidebar = try XCTUnwrap(find(NSTableView.self, in: try XCTUnwrap(split.arrangedSubviews.first)))
+        sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
         try await capture(window, name: "settings-dark")
         try assertMinimumSettingsLayout(settings.view)
         await workspace.shutdown()
@@ -572,6 +620,21 @@ import XCTest
         try await capture(window, name: "catalog-speed-unavailable")
         XCTAssertEqual(list.rect(ofRow: row + 1).height, downloadHeight)
 
+        func clickSummary() throws {
+            let cell = list.frameOfCell(atColumn: 0, row: row)
+            try click(list.convert(NSPoint(x: cell.midX, y: cell.midY), to: nil), in: window)
+        }
+        try clickSummary()
+        try await capture(window, name: "catalog-click-collapsed")
+        XCTAssertEqual(list.selectedRow, -1)
+        XCTAssertEqual(list.numberOfRows, count)
+        XCTAssertEqual(workspace.transferID, model.id)
+        XCTAssertFalse(operation.isCancelled)
+        try clickSummary()
+        try await capture(window, name: "catalog-click-reopened")
+        XCTAssertEqual(list.selectedRow, row)
+        XCTAssertEqual(list.rect(ofRow: row + 1).height, downloadHeight)
+
         // Keyboard traversal skips the detail row and leaves the transfer running.
         func press(_ characters: String, code: UInt16, flags: NSEvent.ModifierFlags = []) throws {
             let key = try XCTUnwrap(NSEvent.keyEvent(
@@ -657,6 +720,37 @@ import XCTest
         try clickAction(in: row + 1)
         try await capture(window, name: "catalog-used")
         XCTAssertEqual(workspace.history.chat.model, model.id)
+        XCTAssertNil(workspace.memoryAttempt)
+        XCTAssertEqual(list.selectedRow, -1)
+        await workspace.shutdown()
+    }
+
+    func testLocalModelsLoadButtonSelectsAndLoadsWithoutSending() async throws {
+        let (workspace, window, _) = try modelsWindow()
+        defer { close(window) }
+        let file = workspace.modelsDirectory.appending(path: "Example.gguf")
+        try FileManager.default.createDirectory(at: workspace.modelsDirectory, withIntermediateDirectories: true)
+        try TinyModel.write(to: file)
+        workspace.openFile(file, for: nil)
+        await workspace.task?.value
+        let model = try XCTUnwrap(workspace.files.first)
+        try await capture(window, name: "catalog-file")
+        let list = try modelList(in: window)
+        let row = try reveal(model.name, in: list)
+        list.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        try await capture(window, name: "catalog-load-actions")
+        XCTAssertNil(workspace.history.chat.model)
+        // Load Model is immediately to the left of Use Model.
+        let rect = list.rect(ofRow: row + 1)
+        try click(list.convert(NSPoint(x: rect.maxX - 170, y: rect.maxY - 24), to: nil), in: window)
+        // The queued mouse-up can trigger the action after click() returns.
+        try await waitUntil { workspace.history.chat.model == model.id }
+        await workspace.task?.value
+        try await capture(window, name: "catalog-loaded")
+        XCTAssertEqual(workspace.history.chat.model, model.id)
+        XCTAssertEqual(workspace.status?.id, model.id)
+        XCTAssertEqual(workspace.status?.phase, .loaded)
+        XCTAssertTrue(workspace.history.turns.isEmpty)
         XCTAssertEqual(list.selectedRow, -1)
         await workspace.shutdown()
     }
@@ -677,7 +771,7 @@ import XCTest
         try await capture(window, name: "compact-qwen4")
         let previous = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
         let cell = list.frameOfCell(atColumn: 0, row: row + 1)
-        // Throughput is at the trailing end of the score explanation.
+        // Throughput stays at the trailing edge even without a file score.
         try click(list.convert(NSPoint(x: cell.maxX - 42, y: cell.minY + 36), to: nil), in: window)
         func results() -> NSWindow? {
             NSApp.windows.first { $0.isVisible && !previous.contains($0.windowNumber) && $0.frame.width > 300 }
@@ -1053,8 +1147,10 @@ import XCTest
         await workspace.shutdown()
     }
 
-    private func chatWindow(_ workspace: Workspace, openRecovery: @escaping () -> Void = {}) -> NSWindow {
-        let controller = NSHostingController(rootView: ChatWindow(workspace: workspace, openRecovery: openRecovery))
+    private func chatWindow(_ workspace: Workspace, defaults: UserDefaults = .standard,
+                            openRecovery: @escaping () -> Void = {}) -> NSWindow {
+        let controller = NSHostingController(rootView: ChatWindow(workspace: workspace, openRecovery: openRecovery)
+            .defaultAppStorage(defaults))
         controller.sizingOptions = []
         // Match the app scene so the transcript can scroll beneath the unified toolbar.
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 700),
@@ -1070,15 +1166,16 @@ import XCTest
         return window
     }
 
+    private func waitUntil(_ ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !ready() && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
     func testRefreshFromEmptyResultsShowsFailureWithoutClearingSearch() async throws {
         let (workspace, window, _) = try modelsWindow()
         defer { close(window) }
-        func waitUntil(_ ready: () -> Bool) async throws {
-            let deadline = ContinuousClock.now + .seconds(2)
-            while !ready() && ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(20))
-            }
-        }
         window.layoutIfNeeded()
         try await waitUntil { window.toolbar?.items.contains { $0 is NSSearchToolbarItem } == true }
         let search = try XCTUnwrap(window.toolbar?.items.compactMap { $0 as? NSSearchToolbarItem }.first?.searchField)

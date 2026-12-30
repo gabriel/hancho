@@ -4,12 +4,13 @@ import SwiftUI
 struct ChatWindow: View {
     @Bindable var workspace: Workspace
     let openRecovery: () -> Void
+    var preferences = AppearancePreferences()
     @Environment(\.openWindow) private var openWindow
     @State private var selectedStatus: LocalModelStatus?
 
     var body: some View {
         let chat = workspace.history.chat
-        ConversationView(workspace: workspace, chat: chat)
+        ConversationView(workspace: workspace, chat: chat, theme: preferences.theme)
             .id(chat.id)
             .frame(minWidth: ChatLayout.minimumWindowWidth, maxWidth: .infinity, minHeight: 440, maxHeight: .infinity)
             .overlay {
@@ -26,6 +27,7 @@ struct ChatWindow: View {
             }
             .navigationTitle("Hancho")
             .toolbar { toolbar }
+            .tint(preferences.theme.accent)
             .containerBackground(FritzWindowStyle.workspaceBackground, for: .window)
             .sheet(item: $selectedStatus) { ModelStatusView(workspace: workspace, model: $0) }
             .sheet(item: $workspace.renamingChat) { RenameChat(workspace: workspace, chat: $0) }

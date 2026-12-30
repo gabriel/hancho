@@ -89,9 +89,16 @@ extension Workspace {
 
     var modelTarget: ModelTarget? { canReplaceChat ? history.chat.id : nil }
 
-    func use(_ model: LocalModel, for target: ModelTarget?) {
-        guard let target, target == modelTarget, installed.contains(model.id) else { return }
+    var canLoadModel: Bool { !busy && modelChange == nil }
+
+    func use(_ model: LocalModel, for target: ModelTarget?, loadImmediately: Bool = false) {
+        guard let target, target == modelTarget, installed.contains(model.id),
+              !loadImmediately || canLoadModel else { return }
         selectModel(model.id)
+        // Never toggle off the resident model or load after a failed selection.
+        if loadImmediately, history.chat.model == model.id, status?.id != model.id {
+            toggle(model.id)
+        }
     }
 
     var models: [LocalModel] { files + catalog.models }

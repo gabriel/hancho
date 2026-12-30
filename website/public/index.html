@@ -54,46 +54,51 @@
   <main>
     <section class="tour" id="app" aria-labelledby="tour-title">
       <div class="wrap">
-        <div class="tour-copy">
-          <h2 id="tour-title">Inside <em>Hancho</em></h2>
-          <fieldset>
-            <legend class="sr-only">Choose a screenshot</legend>
-            <label>
-              <input type="radio" name="window" value="models" aria-controls="models-preview" checked>
-              <strong>Model list</strong>
-              <span>Compare scores, speed and estimated RAM.</span>
-            </label>
-            <label>
-              <input type="radio" name="window" value="families" aria-controls="families-preview">
-              <strong>Model families</strong>
-              <span>Browse versions and compare download sizes.</span>
-            </label>
-            <label>
-              <input type="radio" name="window" value="chat" aria-controls="chat-preview">
-              <strong>Main window</strong>
-              <span>Chat with a model running on your Mac.</span>
-            </label>
-            <label>
-              <input type="radio" name="window" value="menu-bar" aria-controls="menu-bar-preview">
-              <strong>Menu bar</strong>
-              <span>Check memory and context from any app.</span>
-            </label>
-          </fieldset>
-        </div>
-        <div class="windows">
-          <a id="models-preview" href="/models.webp" title="View full-size model list">
-            <img src="/models.webp" alt="Local Models in List view, sorted by score with speed and RAM estimates" width="2360" height="1344" loading="lazy">
+        <h2 id="tour-title">Inside <em>Hancho</em></h2>
+        <figure>
+          <figcaption>
+            <h3>Model list</h3>
+            <p>Expand Muse Glimmer to compare eight quantizations. The <strong>Score</strong> comes from the base model. Each file stores the weights at a different precision, which affects memory use and speed.</p>
+            <p><strong>Est. t/s</strong> estimates output tokens per second from your Mac’s chip and the weights active for each token. <strong>Est. RAM</strong> includes the conversation cache when its size is known.</p>
+            <a href="https://github.com/gabriel/hancho/blob/main/docs/local-model-discovery.md#estimated-speed">How Hancho estimates speed</a>
+          </figcaption>
+          <a href="/models.webp" title="View full-size model list">
+            <img src="/models.webp" alt="Local Models list with Muse Glimmer expanded to show eight variants and their speed and RAM estimates" width="2360" height="1344" loading="lazy">
           </a>
-          <a id="families-preview" href="/families.webp" title="View full-size model families">
-            <img src="/families.webp" alt="Local Models in Families view with Muse Glimmer and Qwen expanded to show their versions" width="2360" height="1344" loading="lazy">
+        </figure>
+        <figure>
+          <figcaption>
+            <h3>Model families</h3>
+            <p>Expand <strong>Qwen → 4.x</strong> to compare builds from the same generation. Search and filters apply to individual files, so you can narrow the family to builds that fit your Mac.</p>
+            <p>Some Qwen4 builds store a lookup table in a second GGUF file. Hancho counts both files in <strong>Download</strong> but excludes the disk-backed table from its estimate of resident weights.</p>
+            <a href="https://github.com/gabriel/hancho/blob/main/docs/local-model-discovery.md#compare-one-family">Compare Qwen4 file sizes</a>
+          </figcaption>
+          <a href="/families.webp" title="View full-size model families">
+            <img src="/families.webp" alt="Qwen models grouped under versions 4.x and 3.x with memory recommendations and download sizes" width="2360" height="1344" loading="lazy">
           </a>
-          <a id="chat-preview" href="/chat.webp" title="View full-size chat window">
-            <img src="/chat.webp" alt="A local model answering questions about packing for a hike in Hancho" width="1800" height="1240" loading="lazy">
+        </figure>
+        <figure>
+          <figcaption>
+            <h3>Local chat</h3>
+            <p>When you ask about lunch after planning a hike, Hancho keeps the model loaded. It checks how much of the new prompt matches the previous exchange, including the model’s reply.</p>
+            <p>For matching tokens, Hancho can reuse the attention keys and values it computed earlier. That leaves only the new part of the prompt to process before the first word appears.</p>
+            <a href="https://github.com/gabriel/hancho/blob/main/docs/local-inference.md#follow-up-performance">See follow-up timings</a>
+          </figcaption>
+          <a href="/chat.webp" title="View full-size chat window">
+            <img src="/chat.webp" alt="Muse Glimmer suggests what to pack for a short hike and how to make a trail lunch" width="1800" height="1240" loading="lazy">
           </a>
-          <a id="menu-bar-preview" href="/menu-bar.webp" title="View full-size menu bar panel">
-            <img src="/menu-bar.webp" alt="Menu bar Overview showing a low memory warning, model buffers and context window size" width="712" height="728" loading="lazy">
+        </figure>
+        <figure>
+          <figcaption>
+            <h3>Memory in the menu bar</h3>
+            <p><strong>Model buffers</strong> shows the memory used by weights, cache, state and working space. <strong>Window</strong> shows the current context size. Here, an 8-bit cache holds up to 32,768 tokens.</p>
+            <p><strong>Free</strong> combines unused and cached RAM. <strong>After recovery</strong> estimates how much could be available if you closed apps and macOS compressed or swapped other pages.</p>
+            <a href="https://github.com/gabriel/hancho/blob/main/docs/menu-bar.md#recover-memory">How memory recovery works</a>
+          </figcaption>
+          <a class="menu-preview" href="/menu-bar.webp" title="View full-size menu bar panel">
+            <img src="/menu-bar.webp" alt="Menu bar Overview showing free memory, estimated memory after recovery and the model’s context window" width="712" height="922" loading="lazy">
           </a>
-        </div>
+        </figure>
       </div>
     </section>
     <section class="benefits wrap" id="models" aria-labelledby="benefits-title">
@@ -133,7 +138,8 @@
           <h3>Install on your Mac</h3>
           <p>Open the downloaded disk image, drag Hancho to Applications and open it from there.</p>
           <h3>Start your first chat</h3>
-          <p>Choose <strong>Browse Local Models…</strong>, download a model and click <strong>Use Model</strong>. Already have a GGUF? Choose <strong>Models → Open GGUF…</strong></p>
+          <p>Open <strong>Models → Local Models…</strong> and choose a model from the list. Complete any setup in that row, then click <strong>Use Model</strong>. In the chat window, type a message and press Return.</p>
+          <p>Already have a GGUF file? Choose <strong>Models → Open GGUF…</strong></p>
           <h3>Choose your updates</h3>
           <p>The beta includes early builds and stable releases. For stable versions only, choose <strong>Release</strong> in <strong>Hancho → Settings</strong>.</p>
         </div>
