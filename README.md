@@ -117,13 +117,13 @@ takes precedence over a past test.
 The memory chip in the chat toolbar shows the percentage of RAM that’s
 free or cached. Hover for model status or click to open **Model Status**.
 **Overview** shows free RAM and caches macOS can reuse. **Details**
-shows Hancho’s GPU memory, an estimate of app memory macOS can compress
-or move to disk, and how much disk space is in use for swap. These
-readings are available even with no model loaded.
+estimates how much app memory macOS could compress or move to disk and
+shows disk space used for swap, even with no model loaded.
 
-For a loaded model, **Details** breaks its memory down into weights,
-conversation cache and working space. Select the model for batch sizes,
-cache precision, time to first visible text and output tokens per second.
+When a model is loaded, **Details** also shows Hancho’s GPU memory and
+breaks down model memory into weights, conversation cache and working
+space. Select the model for batch sizes, cache precision, time to first
+visible text and output tokens per second.
 For swap activity, GPU limits and prompt reuse, open **Details** in the
 [menu bar](#memory-in-the-menu-bar).
 

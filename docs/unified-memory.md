@@ -16,8 +16,8 @@ shortfall stays visible here.
 Choose **Details** for a breakdown of memory use.
 The readings refresh about once per second while the popover is open.
 
-- **Hancho GPU memory (Metal)** shows how much memory Hancho has allocated
-  for GPU work. The interface can use some even when no model is loaded.
+- **Hancho GPU memory (Metal)** appears only while a model is loaded or
+  running. It includes GPU memory used by Hancho’s interface.
   On Apple silicon the CPU and GPU share RAM, so adding this figure to
   the model buffers would count some memory twice.
 - **Pageable apps** estimates how much memory macOS could compress
