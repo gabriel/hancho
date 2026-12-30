@@ -247,18 +247,18 @@ struct MemorySettingsView: View {
                     ForEach(preferences.layout.ordered(source), id: \.self) { id in
                         let hidden = preferences.layout.hidden.contains(id)
                         let selected = preferences.layout.pins.contains(id)
-                        row(id.rawValue) {
+                        row(id.title) {
                             HStack(spacing: 12) {
                                 Button { preferences.togglePin(id) } label: {
                                     Image(systemName: selected ? "pin.fill" : "pin")
                                 }
                                 .foregroundStyle(selected ? Color.blue : .secondary)
-                                .accessibilityLabel("\(selected ? "Unpin" : "Pin") \(id.rawValue)")
+                                .accessibilityLabel("\(selected ? "Unpin" : "Pin") \(id.title)")
                                 .disabled(hidden)
                                 Button { preferences.edit { $0.hidden.formSymmetricDifference([id]) } } label: {
                                     Image(systemName: hidden ? "eye.slash" : "eye").frame(width: 18)
                                 }
-                                .accessibilityLabel("\(hidden ? "Show" : "Hide") \(id.rawValue)")
+                                .accessibilityLabel("\(hidden ? "Show" : "Hide") \(id.title)")
                             }
                         }
                     }
