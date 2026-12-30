@@ -11,3 +11,11 @@
 ## Delegated CI fix
 
 > Please apply the proposed test-only fix on Hancho #70. Wait for the queued click to select the file, then await the load task and retain the loaded assertion. Include the prompt log I updated in the commit, push and monitor the new head through completion.
+
+## User follow-up
+
+> merge all three in order and update the pins
+
+## Delegated PR recheck
+
+> Monitor the updated gabriel/hancho PR #70 after the merge-request pin update. Follow all automatic checks on the new head through completion with GitHub CLI. Coordinate before editing, fix any related failures and recheck any new pushes. Do not merge, deploy, launch apps or run GUI tests locally. Clean up your own processes and report the verified SHA and run link. This prompt is logged.
