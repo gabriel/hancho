@@ -101,6 +101,8 @@ import XCTest
             Fixture.process(95, "\(shell)/Contents/MacOS/Terminal"),
             Fixture.process(96, "/usr/bin/ruby", parent: 95, terminal: true),
             Fixture.process(97, Fixture.ruby, parent: 95, terminal: true),
+            Fixture.process(111, "/opt/homebrew/bin/zsh", parent: 95),
+            Fixture.process(112, Fixture.ruby, parent: 111),
             Fixture.process(98, "/Applications/Safari.app.bak/Contents/Helper"),
             Fixture.process(99, "/usr/local/Agent.xpc/Contents/MacOS/Agent")
         ]
@@ -108,8 +110,8 @@ import XCTest
                     RecoveryApp(pid: 95, name: "Terminal", bundle: shell)]
         let groups = RecoveryGroup.groups(processes: processes, apps: apps, ownPID: 90)
         XCTAssertEqual(groups.map(\.name), ["ruby", "Terminal"])
-        XCTAssertEqual(groups.first?.targets.map(\.pid), [96, 97])
-        XCTAssertEqual(groups.last?.processes.map(\.id.pid), [95])
+        XCTAssertEqual(groups.first?.targets.map(\.pid), [96, 97, 112])
+        XCTAssertEqual(groups.last?.processes.map(\.id.pid), [95, 111])
     }
 
     func testRevalidatesIdentityAndGroupBeforeSendingAnyRequests() async throws {

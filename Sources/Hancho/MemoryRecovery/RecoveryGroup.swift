@@ -24,9 +24,13 @@ struct RecoveryProcess: Identifiable, Sendable {
         return String(id.executable[..<end.upperBound].dropLast())
     }
 
+    var isShell: Bool {
+        ["sh", "bash", "dash", "zsh", "ksh", "csh", "tcsh", "fish", "nu"].contains(name)
+    }
+
     var isUserCommand: Bool {
         let path = id.executable
-        guard bundle == nil, !path.contains(".xpc/"), !path.contains(".appex/") else { return false }
+        guard bundle == nil, !isShell, !path.contains(".xpc/"), !path.contains(".appex/") else { return false }
         // Include user-installed tools and jobs in a terminal, never offer
         // background macOS services or login shells as standalone targets.
         if path.hasPrefix("/usr/bin/") || path.hasPrefix("/System/Library/Frameworks/") {
@@ -90,8 +94,9 @@ struct RecoveryGroup: Identifiable, Sendable {
                     if bundle == ownBundle { return nil }
                     if byBundle[bundle] != nil { return .app(bundle) }
                 }
-                // Don't bury independent terminal jobs under their terminal app.
-                guard !node.hasTerminal, let parent = byPID[node.parent],
+                // Editors and launchers can run independent shell jobs with
+                // no controlling terminal. Stop attribution at either boundary.
+                guard !node.hasTerminal, let parent = byPID[node.parent], !parent.isShell,
                       parent.id.start <= node.id.start else { break }
                 node = parent
             }
