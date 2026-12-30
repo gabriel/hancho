@@ -40,6 +40,13 @@ always requires your action.
 3. Type a message in the main window and press Return.
 
 In the model picker, type a search and press Return to select the first match.
+Choose **Load** beside an installed model to select it and load it without
+sending a message. The row shows progress and **Cancel** while loading,
+then **Unload**. Unloading keeps the chat selection.
+
+Right-click a model in either picker to copy its name or open its entry
+in **Local Models**. Catalog models also offer **Copy Model ID**. Installed
+models offer **Show in Finder** and **Copy File Path**.
 
 Open **Models → Local Models…** to compare downloads. The highest
 [**Score**](docs/local-model-discovery.md#how-the-score-works) comes first.
@@ -127,7 +134,7 @@ When a model is loaded or generating, the toolbar follows your
 [menu bar](#memory-in-the-menu-bar) readings, even if the menu bar item
 is off. By default it shows free RAM, model buffers and context size.
 Click for the same **Overview** and **Details** cards, including GPU limits,
-swap activity and prompt reuse. Select the model name below the cards for
+swap activity and prompt reuse. Click the info button beside the model for
 batch sizes, cache precision, time to first visible text and output tokens
 per second. **Recover Memory…** is available with or without a model.
 

@@ -40,14 +40,7 @@ struct ConversationView: View {
                 background: FritzWindowStyle.chatInputBackground, cornerRadius: FritzWindowStyle.cornerRadius,
                 send: { workspace.send() }, stop: workspace.stop
             ) {
-                HStack(spacing: 6) {
-                    if let id = chat.model, workspace.installed.contains(id) {
-                        ChatLocalModelButton(status: controlStatus(id), modelName: workspace.modelName(id),
-                                             action: { workspace.toggle(id) })
-                            .disabled(!workspace.canToggle(id))
-                    }
-                    picker.disabled(isResponding)
-                }
+                picker.disabled(isResponding)
             }
             .padding([.horizontal, .bottom], 8)
         }
@@ -62,27 +55,19 @@ struct ConversationView: View {
         .onExitCommand { if isResponding { workspace.stop() } }
     }
 
-    private func controlStatus(_ id: String) -> ChatLocalModelButton.Status {
-        guard let status = workspace.status, status.id == id else { return .stopped }
-        switch status.phase {
-        case .starting: return .starting
-        case .stopping: return .stopping
-        case .loaded, .running: return .running
-        }
-    }
-
     private var picker: some View {
         let selected = workspace.selectedModel
         let guidance = selected?.guidance
         let efforts = guidance?.efforts ?? []
+        let loading = workspace.status.flatMap { $0.id == chat.model && $0.phase == .starting ? $0.title : nil }
         return ChatModelPickerButton(title: selected?.displayName ?? chat.model.map(workspace.modelName),
-                                     details: efforts.isEmpty ? [] : [workspace.effort.displayName],
+                                     details: loading.map { [$0] } ?? (efforts.isEmpty ? [] : [workspace.effort.displayName]),
                                      isPresented: $isChoosing) {
             ChatModelConfiguration(
                 efforts: efforts, defaultEffort: guidance?.defaultEffort,
                 selectedEffort: Binding(get: { workspace.effort }, set: { workspace.setEffort($0) })
             ) {
-                LocalModelPicker(workspace: workspace, selection: chat.model, showsRecents: true) { model in
+                LocalModelPicker(workspace: workspace, selection: chat.model) { model in
                     isChoosing = false
                     if workspace.installed.contains(model.id) { workspace.selectModel(model.id) }
                     else { setup = SetupRequest(model: model, target: chat.id) }

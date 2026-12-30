@@ -95,7 +95,7 @@ private struct ChatMemoryButton: View {
         .onDisappear { menu.chatVisible = false }
         .popover(isPresented: $menu.chatPresented, arrowEdge: .bottom) {
             Group {
-                if menu.board.sample.model != nil {
+                if menu.board.sample.model != nil || menu.pickingModel {
                     MemoryMenuView(menu: menu) { model in
                         menu.dismiss()
                         selectModel(model)

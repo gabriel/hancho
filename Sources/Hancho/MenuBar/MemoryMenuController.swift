@@ -42,8 +42,7 @@ final class MemoryMenuController: NSObject {
     var tab: MemoryOptions.Tab = .overview
     var settings: MemorySettingsPage?
     var customizing = false
-    // Loading a model from the menu should leave the current chat untouched.
-    var loadModelID: String?
+    var pickingModel = false
     var expanded = Set<MemorySource>()
     var recording = false
     var shortcutError: String?
@@ -289,6 +288,7 @@ final class MemoryMenuController: NSObject {
     // same preferences, readings and actions, and start with fresh navigation.
     private func resetDashboard(tab: MemoryOptions.Tab, page: MemorySettingsPage? = nil) {
         self.tab = tab
+        pickingModel = false
         settings = page
         customizing = false
         expanded.removeAll()
@@ -406,13 +406,18 @@ final class MemoryMenuController: NSObject {
     }
 
     func back() {
-        if recording { recording = false }
+        if pickingModel { pickingModel = false }
+        else if recording { recording = false }
         else if settings != nil { settings = nil }
         else if customizing { customizing = false }
         else { dismiss() }
     }
 
     func keyDown(_ event: NSEvent) -> Bool {
+        if pickingModel {
+            if event.keyCode == kVK_Escape { back(); return true }
+            return false
+        }
         if recording {
             if event.keyCode == kVK_Escape { recording = false }
             else if event.keyCode == kVK_Delete { clearShortcut() }

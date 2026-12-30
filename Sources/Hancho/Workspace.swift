@@ -40,6 +40,7 @@ final class Workspace {
     var transferID: String?
     var transfers: [String: LocalModelInstallState] = [:]
     var modelError: String?
+    var catalogRequest: SetupRequest?
     var choosingFile = false
     var fileTarget: ModelTarget?
     var task: Task<Void, Never>?

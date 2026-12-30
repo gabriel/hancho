@@ -113,6 +113,14 @@ import XCTest
         workspace.observeLoad(ModelEvent(type: .loading, fraction: 0.52), model: model)
         XCTAssertNil(workspace.memoryAttempt?.failure)
         try await capture(popover, name: "memory-loading")
+        let progress = try XCTUnwrap(menu.board.rows.first { $0.id == .buffers })
+        XCTAssertEqual(progress.fraction, 0.52)
+        XCTAssertEqual(progress.compact, "52%")
+        XCTAssertEqual(menu.board.chatStrip.groups.first { $0.symbol == "cpu" }?.columns, [["52%"]])
+        try await capture(window, name: "memory-toolbar-loading")
+        workspace.observeLoad(ModelEvent(type: .loading, fraction: 1), model: model)
+        try await waitUntil { menu.board.sample.model?.loadProgress == 1 }
+        XCTAssertEqual(menu.board.rows.first { $0.id == .buffers }?.value, "Preparing context…")
         workspace.memoryPressureChanged(.warning)
         let loaded = try JSONDecoder().decode(ModelEvent.self, from: Data("""
             {"type":"loaded","modelMemory":{"weightBytes":13111281664,"contextBytes":141852672,
@@ -465,7 +473,7 @@ import XCTest
         window.contentViewController = nil
         window.toolbar = nil
         window.title = ""
-        let picker = LocalModelPicker(workspace: workspace, selection: model.id, showsRecents: true,
+        let picker = LocalModelPicker(workspace: workspace, selection: model.id,
                                       select: { _ in }, configure: {})
         window.contentViewController = NSHostingController(rootView: picker)
         window.setContentSize(NSSize(width: 440, height: 520))
@@ -703,6 +711,58 @@ import XCTest
         XCTAssertEqual(workspace.history.chat.model, model.id)
         XCTAssertNil(workspace.memoryAttempt)
         XCTAssertEqual(list.selectedRow, -1)
+        await workspace.shutdown()
+    }
+
+    func testPickerOpensExactCatalogVariantAndKeepsSavedFilters() async throws {
+        let (workspace, window, defaults) = try modelsWindow()
+        defer { close(window) }
+        let model = try XCTUnwrap(workspace.models.first { $0.id == "qwen4-35b-a3b-iq3_xxs" })
+        workspace.catalogRequest = SetupRequest(model: model, target: workspace.modelTarget)
+        try await capture(window, name: "picker-catalog", afterDisclosure: true)
+        let list = try modelList(in: window)
+        let selected = try XCTUnwrap(list.selectedRowIndexes.first)
+        XCTAssertEqual(try modelName(at: selected, in: list), model.name)
+        XCTAssertTrue(list.visibleRect.intersects(list.rect(ofRow: selected + 1)))
+        XCTAssertNil(workspace.history.chat.model)
+        defaults.set("Downloaded", forKey: "localModels.downloadFilter")
+        try await waitUntil { list.selectedRow == -1 }
+        workspace.catalogRequest = SetupRequest(model: model, target: workspace.modelTarget)
+        try await waitUntil { window.attachedSheet != nil }
+        XCTAssertNotNil(window.attachedSheet)
+        XCTAssertEqual(defaults.string(forKey: "localModels.downloadFilter"), "Downloaded")
+        if let sheet = window.attachedSheet { window.endSheet(sheet) }
+        await workspace.shutdown()
+    }
+
+    func testChatPickerLoadsAndUnloadsWithoutSending() async throws {
+        let (workspace, window, _) = try modelsWindow()
+        defer { close(window) }
+        let file = workspace.modelsDirectory.appending(path: "Picker.gguf")
+        try FileManager.default.createDirectory(at: workspace.modelsDirectory, withIntermediateDirectories: true)
+        try TinyModel.write(to: file)
+        workspace.openFile(file, for: nil)
+        await workspace.task?.value
+        let model = try XCTUnwrap(workspace.files.first)
+        let picker = LocalModelPicker(workspace: workspace, selection: nil, select: { _ in
+            XCTFail("Clicking the action should not also trigger the model row")
+        }, configure: {})
+        window.contentViewController = NSHostingController(rootView: picker)
+        window.setContentSize(NSSize(width: 440, height: 380))
+        try await capture(window, name: "picker-install")
+        // Installed is the first section before any model has been selected.
+        let action = NSPoint(x: 394, y: 286)
+        try click(action, in: window)
+        try await waitUntil { workspace.history.chat.model == model.id }
+        await workspace.task?.value
+        try await capture(window, name: "picker-resident")
+        XCTAssertEqual(workspace.history.chat.model, model.id)
+        XCTAssertEqual(workspace.status?.phase, .loaded)
+        try click(action, in: window)
+        try await waitUntil { workspace.status == nil }
+        XCTAssertNil(workspace.status)
+        XCTAssertEqual(workspace.history.chat.model, model.id)
+        XCTAssertTrue(workspace.history.turns.isEmpty)
         await workspace.shutdown()
     }
 
