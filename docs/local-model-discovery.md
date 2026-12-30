@@ -231,6 +231,14 @@ priority, and the expanded row keeps the recorded measurements. The
 including compute buffers. It chooses the window and cache precision
 automatically and can decline a load if memory is tight.
 
+The [GGUF chat checks](https://hancho.app/evals#checks) show the selected
+window, cache, memory and actual reply to one short prompt. For example,
+[Qwen4 UD-IQ4_NL](https://hancho.app/evals?model=qwen4-35b-a3b-ud-iq4_nl#checks)
+exceeded the available Metal budget by 498 MiB on the first attempt.
+With more free and cached memory on the same 32 GB M2 Pro, it answered
+correctly at 4,096 tokens with an 8-bit KV cache. Pressure reached the
+warning level. Both attempts are visible in the table.
+
 ## Why these controls
 
 - **List and Families** present the same results. A [segmented control](https://developer.apple.com/design/human-interface-guidelines/segmented-controls)

@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Hancho GGUF chat checks",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "machine", "test", "run", "results"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "machine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "model", "chip", "architecture", "cpu_cores", "performance_cores", "efficiency_cores", "gpu_cores", "memory_bytes", "metal_working_set_bytes"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "model": { "$ref": "#/$defs/text" },
+        "chip": { "$ref": "#/$defs/text" },
+        "architecture": { "$ref": "#/$defs/text" },
+        "cpu_cores": { "$ref": "#/$defs/positive" },
+        "performance_cores": { "$ref": "#/$defs/count" },
+        "efficiency_cores": { "$ref": "#/$defs/count" },
+        "gpu_cores": { "$ref": "#/$defs/positive" },
+        "memory_bytes": { "$ref": "#/$defs/positive" },
+        "metal_working_set_bytes": { "$ref": "#/$defs/positive" }
+      }
+    },
+    "test": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "prompt", "expected", "max_tokens", "think"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "prompt": { "$ref": "#/$defs/text" },
+        "expected": { "$ref": "#/$defs/text" },
+        "max_tokens": { "type": "integer", "minimum": 1, "maximum": 32768 },
+        "think": { "type": "boolean" }
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "dependentRequired": {
+        "import_catalog_version": ["import_catalog_sha256"],
+        "import_catalog_sha256": ["import_catalog_version"]
+      },
+      "required": ["id", "test_id", "machine_id", "catalog_version", "hancho_revision", "fritz_revision", "llama_cpp_revision", "macos", "macos_build", "memory_interval_ms"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "test_id": { "$ref": "#/$defs/id" },
+        "machine_id": { "$ref": "#/$defs/id" },
+        "catalog_version": { "$ref": "#/$defs/positive" },
+        "import_catalog_version": { "$ref": "#/$defs/positive" },
+        "import_catalog_sha256": { "$ref": "#/$defs/sha256" },
+        "hancho_revision": { "$ref": "#/$defs/commit" },
+        "fritz_revision": { "$ref": "#/$defs/commit" },
+        "llama_cpp_revision": { "$ref": "#/$defs/commit" },
+        "macos": { "$ref": "#/$defs/text" },
+        "macos_build": { "$ref": "#/$defs/text" },
+        "memory_interval_ms": { "$ref": "#/$defs/positive" }
+      }
+    },
+    "not_run": {
+      "description": "Uninstalled registry weights screened by size. These are not measured outcomes.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["model_id", "file", "reason"],
+        "properties": {
+          "model_id": { "$ref": "#/$defs/text" },
+          "file": { "$ref": "#/$defs/file" },
+          "reason": { "const": "larger_than_memory" }
+        }
+      }
+    },
+    "results": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/result" } }
+  },
+  "if": {
+    "anyOf": [
+      { "required": ["not_run"] },
+      { "properties": { "results": { "contains": { "properties": { "load_method": { "const": "file" } } } } } }
+    ]
+  },
+  "then": { "properties": { "run": { "required": ["import_catalog_version", "import_catalog_sha256"] } } },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+    "text": { "type": "string", "minLength": 1 },
+    "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "count": { "type": "integer", "minimum": 0 },
+    "positive": { "type": "integer", "minimum": 1 },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["filename", "size_bytes", "sha256"],
+      "properties": {
+        "filename": { "type": "string", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.gguf$" },
+        "size_bytes": { "$ref": "#/$defs/positive" },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "result": {
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": ["model_id", "display_name", "repository", "quantization", "archived", "load_method", "files", "tested_at", "status"],
+      "properties": {
+        "model_id": { "$ref": "#/$defs/text" },
+        "display_name": { "$ref": "#/$defs/text" },
+        "repository": { "$ref": "#/$defs/text" },
+        "quantization": { "$ref": "#/$defs/text" },
+        "archived": { "type": "boolean" },
+        "load_method": { "enum": ["catalog", "file"] },
+        "files": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/file" } },
+        "tested_at": { "type": "string", "format": "date-time" },
+        "status": { "enum": ["pass", "mismatch", "truncated", "empty", "memory", "load_error", "load_crash", "generation_error"] }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "status": { "const": "load_crash" } } },
+          "then": {
+            "required": ["crash_signal"],
+            "properties": { "crash_signal": { "enum": ["SIGABRT", "SIGBUS", "SIGFPE", "SIGILL", "SIGSEGV", "SIGTRAP"] } }
+          },
+          "else": {
+            "required": ["load_ns", "memory_samples", "peak_pressure", "start_available_bytes", "min_available_bytes", "start_free_cached_bytes", "min_free_cached_bytes"],
+            "properties": {
+              "load_ns": { "$ref": "#/$defs/positive" },
+              "memory_samples": { "type": "integer", "minimum": 2 },
+              "peak_pressure": { "enum": ["normal", "warning"] },
+              "start_available_bytes": { "$ref": "#/$defs/count" },
+              "min_available_bytes": { "$ref": "#/$defs/count" },
+              "start_free_cached_bytes": { "$ref": "#/$defs/count" },
+              "min_free_cached_bytes": { "$ref": "#/$defs/count" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "load_method": { "const": "file" } } },
+          "then": { "properties": { "files": { "maxItems": 1 } } }
+        },
+        {
+          "if": { "properties": { "status": { "const": "memory" } } },
+          "then": {
+            "required": ["resource"],
+            "properties": { "resource": { "enum": ["metal", "system", "pressure"] } },
+            "if": { "properties": { "resource": { "enum": ["metal", "system"] } } },
+            "then": {
+              "required": ["attempted_context_tokens", "required_system_bytes", "system_limit_bytes", "required_metal_bytes", "metal_limit_bytes"],
+              "properties": {
+                "attempted_context_tokens": { "$ref": "#/$defs/positive" },
+                "required_system_bytes": { "$ref": "#/$defs/positive" },
+                "system_limit_bytes": { "$ref": "#/$defs/count" },
+                "required_metal_bytes": { "$ref": "#/$defs/count" },
+                "metal_limit_bytes": { "$ref": "#/$defs/count" }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "status": { "not": { "enum": ["memory", "load_error", "load_crash"] } } } },
+          "then": {
+            "required": ["context_tokens", "microbatch_tokens", "kv_cache", "weight_bytes", "context_bytes", "compute_bytes", "mapped_bytes", "pageable"],
+            "properties": {
+              "context_tokens": { "$ref": "#/$defs/positive" },
+              "microbatch_tokens": { "$ref": "#/$defs/positive" },
+              "kv_cache": { "enum": ["standard", "q8_0"] },
+              "weight_bytes": { "$ref": "#/$defs/positive" },
+              "context_bytes": { "$ref": "#/$defs/count" },
+              "compute_bytes": { "$ref": "#/$defs/count" },
+              "mapped_bytes": { "$ref": "#/$defs/count" },
+              "pageable": { "type": "boolean" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "status": { "enum": ["pass", "mismatch", "truncated", "empty"] } } },
+          "then": {
+            "required": ["answer", "input_tokens", "output_tokens", "reply_ns", "ttft_ns"],
+            "properties": {
+              "answer": { "type": "string" },
+              "input_tokens": { "$ref": "#/$defs/positive" },
+              "output_tokens": { "$ref": "#/$defs/count" },
+              "reply_ns": { "$ref": "#/$defs/positive" },
+              "ttft_ns": { "anyOf": [{ "$ref": "#/$defs/positive" }, { "type": "null" }] }
+            },
+            "if": { "properties": { "answer": { "const": "" } } },
+            "then": { "properties": {
+              "status": { "enum": ["empty", "truncated"] },
+              "ttft_ns": { "type": "null" }
+            } },
+            "else": { "properties": {
+              "status": { "enum": ["pass", "mismatch", "truncated"] },
+              "output_tokens": { "$ref": "#/$defs/positive" },
+              "ttft_ns": { "$ref": "#/$defs/positive" }
+            } }
+          }
+        }
+      ]
+    }
+  }
+}

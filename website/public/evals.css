@@ -11,6 +11,7 @@ p { margin-top: .4rem; }
 #model { min-width: 8rem; }
 #run-info { color: var(--body); }
 section { margin-top: 1.8rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .title, .toolbar, .toolbar label, .thresholds, .files { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1.35rem; }
 .title { justify-content: space-between; }
 #csv, .toolbar, .thresholds, output, #limits p { font-size: .91rem; }
@@ -112,4 +113,33 @@ dd { margin: 0; color: var(--body); max-width: 90ch; }
   #selection label { grid-template-columns: 4.5rem minmax(0, 1fr); }
   #selection select { padding-inline: .25rem; }
   #run-info { font-size: .81rem; text-wrap: balance; }
+}
+
+/* One pinned download per row. Long replies wrap within their own cell. */
+#checks { margin-block: 1.5rem 2rem; }
+#comparison { border-top: 1px solid var(--line); padding-top: 1.5rem; font-size: 1.6rem; }
+.check-links { display: flex; flex-wrap: wrap; gap: .5rem 1rem; font-size: .91rem; }
+#checks summary { cursor: pointer; color: var(--rust); }
+#check-method { margin-top: .5rem; font-size: .92rem; }
+#check-method p { font-size: .9rem; max-width: 95ch; }
+#check-exclusions { font-size: .9rem; overflow-wrap: anywhere; }
+#check-excluded-list { padding-inline-start: 1.2rem; color: var(--body); }
+#check-excluded-list :target { background: #f9edda; color: var(--ink); font-weight: 600; }
+#check-search { background: white; border: 1px solid #97a9a8; border-radius: .3rem; padding: .4rem .65rem; width: 14rem; max-width: 100%; }
+#check-count { font-size: .86rem; margin-top: .7rem; }
+#checks .sheet { max-height: min(58vh, 29rem); overflow: auto; margin-top: .4rem; }
+#checks thead th { position: sticky; top: 0; z-index: 1; background: #e8efec; }
+#checks th:first-child { position: sticky; left: 0; min-width: 10rem; width: 19%; }
+#checks thead th:first-child { z-index: 2; }
+#checks tbody th { background: inherit; line-height: 1.25; }
+#checks th span { display: block; color: var(--body); font-weight: 400; font-size: .8rem; overflow-wrap: anywhere; }
+#checks tr > :is(:nth-child(2), :nth-child(3)) { text-align: left; }
+#checks td details div { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 17rem; margin-top: .35rem; }
+#checks td summary { text-decoration: underline; text-underline-offset: .15em; }
+@media (max-width: 50rem) {
+  #checks .toolbar label { flex: 1 1 auto; }
+  #check-search { width: 100%; min-width: 0; font-size: 1rem; }
+  #checks th:first-child { min-width: 7.5rem; }
+  #checks th span { font-size: .72rem; }
+  #checks td details div { max-width: 10rem; }
 }
