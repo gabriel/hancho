@@ -19,22 +19,31 @@ test("links point to published files, downloads or the shared catalog", () => {
   }
 });
 
-test("each app tour choice has a distinct full-size screenshot", () => {
+test("the homepage shows each README screenshot with its own technical explanation", () => {
   const { document } = parseHTML(read("index.html"));
   const tour = document.querySelector("#app");
-  const choices = [...tour.querySelectorAll('input[type="radio"][name="window"]')];
-  assert.deepEqual(choices.map(input => input.value), ["models", "families", "chat", "menu-bar"]);
-  assert.equal(tour.querySelectorAll("input[checked]").length, 1);
-  assert.equal(tour.querySelectorAll("img").length, choices.length);
-  const images = new Set();
-  for (const input of choices) {
-    const link = document.getElementById(input.getAttribute("aria-controls"));
-    const image = link.querySelector("img");
+  assert.equal(tour.querySelector("input, select, button, [hidden]"), null);
+  const figures = [...tour.querySelectorAll("figure")];
+  const sources = figures.map(figure => {
+    const caption = figure.querySelector("figcaption");
+    assert.ok(caption.querySelector("h3").textContent.trim());
+    assert.ok(caption.querySelector("p").textContent.trim());
+    assert.ok(caption.querySelector('a[href*="/docs/"]'));
+    const image = figure.querySelector("a > img");
     assert.ok(image.alt.trim());
-    assert.equal(link.href, image.src);
-    images.add(image.src);
-  }
-  assert.equal(images.size, choices.length);
+    assert.equal(image.parentElement.href, image.src);
+    return image.src;
+  });
+  assert.deepEqual(sources, ["/models.webp", "/families.webp", "/chat.webp", "/menu-bar.webp"]);
+  const readme = read("../../README.md");
+  for (const src of sources) assert.ok(readme.includes(`website/public${src}`), src);
+});
+
+test("first chat starts in the Local Models list", () => {
+  const { document } = parseHTML(read("index.html"));
+  const steps = document.querySelector("#start .setup").textContent;
+  assert.match(steps, /Models → Local Models….*list.*Use Model.*Return/s);
+  assert.doesNotMatch(steps, /download a model/i);
 });
 
 test("both buttons show the size of the actual beta and tolerate a missing download", async t => {
