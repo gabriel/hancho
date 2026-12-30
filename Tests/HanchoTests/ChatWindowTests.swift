@@ -259,6 +259,39 @@ import XCTest
         return try XCTUnwrap(window.childWindows?.first(where: \.isVisible))
     }
 
+    func testAppearanceOverrideUpdatesOpenWindowsAndReturnsToSystem() async throws {
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: "appearance")
+        defer { defaults.set(previous, forKey: "appearance") }
+
+        let settings = NSHostingController(rootView: HanchoSettings(updater: AppUpdater(), workspace: nil))
+        let window = NSWindow(contentViewController: settings)
+        window.isReleasedWhenClosed = false
+        window.setContentSize(NSSize(width: 640, height: 400))
+        window.makeKeyAndOrderFront(nil)
+        defer { close(window) }
+
+        for (choice, expected) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            defaults.set(choice, forKey: "appearance")
+            try await waitUntil { NSApp.appearance?.name == expected }
+            XCTAssertEqual(NSApp.appearance?.name, expected)
+            XCTAssertEqual(window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), expected)
+        }
+        defaults.set("system", forKey: "appearance")
+        try await waitUntil { NSApp.appearance == nil }
+        XCTAssertNil(NSApp.appearance)
+    }
+
+    func testThemeFillsAreOpaqueInBothAppearances() {
+        var environment = EnvironmentValues()
+        for scheme in [ColorScheme.light, .dark] {
+            environment.colorScheme = scheme
+            let fills = HanchoTheme.allCases.map { $0.chatBackground(in: scheme).resolve(in: environment) }
+            XCTAssertTrue(fills.allSatisfy { $0.opacity == 1 })
+            XCTAssertEqual(Set(fills).count, HanchoTheme.allCases.count)
+        }
+    }
+
     func testNewChatArchivesTheDraftAndSettingsShowsTheArchive() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -295,16 +328,20 @@ import XCTest
         panel.setContentSize(NSSize(width: 720, height: 500))
         panel.makeKeyAndOrderFront(nil)
         defer { close(panel) }
-        try await capture(panel, name: "settings-models")
+        try await capture(panel, name: "settings-general")
         let split = try XCTUnwrap(find(NSSplitView.self, in: settings.view))
         let sidebar = try XCTUnwrap(find(NSTableView.self, in: try XCTUnwrap(split.arrangedSubviews.first)))
-        XCTAssertEqual(sidebar.numberOfRows, 5)
+        XCTAssertEqual(sidebar.numberOfRows, 6)
+        XCTAssertEqual(sidebar.selectedRow, 0)
         sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
-        try await capture(panel, name: "settings-api-off")
+        try await capture(panel, name: "settings-models")
         XCTAssertEqual(sidebar.selectedRow, 1)
         sidebar.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
-        try await capture(panel, name: "settings-archive")
+        try await capture(panel, name: "settings-api-off")
         XCTAssertEqual(sidebar.selectedRow, 2)
+        sidebar.selectRowIndexes(IndexSet(integer: 3), byExtendingSelection: false)
+        try await capture(panel, name: "settings-archive")
+        XCTAssertEqual(sidebar.selectedRow, 3)
         XCTAssertEqual(settings.view.bounds.width, 720, accuracy: 1)
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.setContentSize(NSSize(width: 640, height: 400))
@@ -314,13 +351,13 @@ import XCTest
         XCTAssertEqual(workspace.history.draft, "What should I take on a short hike?")
         workspace.deleteArchivedChat(try XCTUnwrap(workspace.history.archived.first?.id))
         try await capture(panel, name: "settings-archive-empty")
-        sidebar.selectRowIndexes(IndexSet(integer: 3), byExtendingSelection: false)
-        try await capture(panel, name: "settings-menu-bar")
-        XCTAssertEqual(sidebar.selectedRow, 3)
-        try assertMinimumSettingsLayout(settings.view)
         sidebar.selectRowIndexes(IndexSet(integer: 4), byExtendingSelection: false)
-        try await capture(panel, name: "settings-updates")
+        try await capture(panel, name: "settings-menu-bar")
         XCTAssertEqual(sidebar.selectedRow, 4)
+        try assertMinimumSettingsLayout(settings.view)
+        sidebar.selectRowIndexes(IndexSet(integer: 5), byExtendingSelection: false)
+        try await capture(panel, name: "settings-updates")
+        XCTAssertEqual(sidebar.selectedRow, 5)
         await workspace.shutdown()
     }
 
@@ -353,9 +390,9 @@ import XCTest
         try await Task.sleep(for: .milliseconds(180))
         let split = try XCTUnwrap(find(NSSplitView.self, in: settings.view))
         let sidebar = try XCTUnwrap(find(NSTableView.self, in: try XCTUnwrap(split.arrangedSubviews.first)))
-        sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        sidebar.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
         try await capture(panel, name: "settings-api")
-        XCTAssertEqual(sidebar.selectedRow, 1)
+        XCTAssertEqual(sidebar.selectedRow, 2)
         XCTAssertNil(api.codexClient)
         // The 720 × 560 fixture places Connect to Codex in the first
         // trailing button of the detail pane. Window coordinates include the title bar.
@@ -411,7 +448,7 @@ import XCTest
         defer { defaults.removePersistentDomain(forName: suite) }
         let workspace = try Workspace(database: url, modelStorage: .init(defaults: defaults, defaultDirectory: root),
                                       runtime: NativeRuntime())
-        let window = chatWindow(workspace)
+        let window = chatWindow(workspace, defaults: defaults)
         let host = try XCTUnwrap(window.contentView)
         window.appearance = NSAppearance(named: .aqua)
         NSApp.activate()
@@ -430,6 +467,12 @@ import XCTest
         try await capture(window, name: "conversation")
         XCTAssertEqual(window.title, "Hancho")
         XCTAssertTrue(try XCTUnwrap(window.toolbar).items.contains { $0.label == "Models" })
+
+        defaults.set("ocean", forKey: "theme")
+        try await capture(window, name: "conversation-ocean")
+        window.appearance = NSAppearance(named: .darkAqua)
+        try await capture(window, name: "conversation-ocean-dark")
+        defaults.removeObject(forKey: "theme")
 
         // Exercise truncation separately from the ordinary conversation.
         let model = try XCTUnwrap(workspace.models.max(by: { $0.displayName.count < $1.displayName.count }))
@@ -495,6 +538,11 @@ import XCTest
         try FileManager.default.createDirectory(at: custom, withIntermediateDirectories: true)
         try workspace.setModelsDirectory(custom)
         window.setContentSize(NSSize(width: 640, height: 400))
+        try await capture(window, name: "settings-general-dark")
+        try assertMinimumSettingsLayout(settings.view)
+        let split = try XCTUnwrap(find(NSSplitView.self, in: settings.view))
+        let sidebar = try XCTUnwrap(find(NSTableView.self, in: try XCTUnwrap(split.arrangedSubviews.first)))
+        sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
         try await capture(window, name: "settings-dark")
         try assertMinimumSettingsLayout(settings.view)
         await workspace.shutdown()
@@ -1188,9 +1236,11 @@ import XCTest
         await workspace.shutdown()
     }
 
-    private func chatWindow(_ workspace: Workspace, menu: MemoryMenuController? = nil) -> NSWindow {
+    private func chatWindow(_ workspace: Workspace, defaults: UserDefaults = .standard,
+                            menu: MemoryMenuController? = nil) -> NSWindow {
         let menu = menu ?? MemoryMenuController(workspace: workspace, updater: AppUpdater())
-        let controller = NSHostingController(rootView: ChatWindow(workspace: workspace, memoryMenu: menu))
+        let controller = NSHostingController(rootView: ChatWindow(workspace: workspace, memoryMenu: menu)
+            .defaultAppStorage(defaults))
         controller.sizingOptions = []
         // Match the app scene so the transcript can scroll beneath the unified toolbar.
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 700),

@@ -17,6 +17,7 @@ struct HanchoApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+    private var preferences = AppearancePreferences()
 
     var body: some Scene {
         Window("Hancho", id: "main") {
@@ -41,6 +42,9 @@ struct HanchoApp: App {
         }
         .defaultSize(width: 960, height: 760)
         .windowToolbarStyle(.unified)
+        .onChange(of: preferences.appearance, initial: true) {
+            preferences.appearance.apply(to: NSApplication.shared)
+        }
         .commands {
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesCommand(updater: delegate.updater)
@@ -86,6 +90,7 @@ struct HanchoApp: App {
         }
         Settings {
             HanchoSettings(updater: delegate.updater, workspace: try? delegate.workspace.get(), menu: delegate.memoryMenu)
+                .tint(preferences.theme.accent)
                 .onAppear(perform: connectMenu)
         }
         .defaultSize(width: 720, height: 500)
@@ -93,7 +98,7 @@ struct HanchoApp: App {
         .fritzWindowStyle()
 
         Window("Memory Recovery", id: "memory-recovery") {
-            MemoryRecoveryView()
+            MemoryRecoveryView().tint(preferences.theme.accent)
         }
         .defaultSize(width: 640, height: 580)
         .windowResizability(.contentMinSize)
@@ -101,7 +106,7 @@ struct HanchoApp: App {
 
         LocalModelsWindow {
             switch delegate.workspace {
-            case .success(let workspace): LocalModelsView(workspace: workspace)
+            case .success(let workspace): LocalModelsView(workspace: workspace).tint(preferences.theme.accent)
             case .failure(let error):
                 ContentUnavailableView("Couldn’t Open Models", systemImage: "exclamationmark.triangle",
                                        description: Text(error.localizedDescription))

@@ -89,6 +89,10 @@ into memory right away, without sending a message. You can also import a
 public, single-file GGUF from Hugging Face or use **Models → Open GGUF…**
 to open one in place.
 
+In **Hancho → Settings → General**, choose **System** to follow macOS or
+select **Light** or **Dark** for Hancho. The theme sets the accent color
+and gives your messages and the composer the same background.
+
 In **Hancho → Settings → Models**, choose the folder for downloads and
 Hugging Face imports. Hancho looks for catalog models in that folder immediately.
 Existing files stay where they are. Choose **Reset** to return to `~/Models`.

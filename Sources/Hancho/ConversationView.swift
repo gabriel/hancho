@@ -5,6 +5,8 @@ import SwiftUI
 struct ConversationView: View {
     let workspace: Workspace
     let chat: Chat
+    let theme: HanchoTheme
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.openWindow) private var openWindow
     @FocusState private var focused: Bool
     @State private var transcript = ChatTranscript(idType: Int64.self)
@@ -22,9 +24,11 @@ struct ConversationView: View {
     }
 
     private var conversation: some View {
-        ChatConversation(transcript: transcript, isResponding: isResponding) {
+        let background = theme.chatBackground(in: scheme)
+        return ChatConversation(transcript: transcript, isResponding: isResponding) {
             ForEach(workspace.history.turns) { turn in
-                ExchangeView(turn: turn, reply: workspace.reply?.turn == turn.id ? workspace.reply : nil)
+                ExchangeView(turn: turn, reply: workspace.reply?.turn == turn.id ? workspace.reply : nil,
+                             background: background)
             }
             if workspace.waitingForAPI {
                 ChatActivityIndicator(label: "Waiting for the Local API request to finish")
@@ -37,7 +41,7 @@ struct ConversationView: View {
                 draft: Binding(get: { workspace.history.draft }, set: { workspace.editDraft($0, chat: chat.id) }),
                 placeholder: workspace.history.turns.isEmpty ? "Ask a question" : "Ask a follow-up",
                 canSend: workspace.canSend, isResponding: isResponding, isFocused: $focused,
-                background: FritzWindowStyle.chatInputBackground, cornerRadius: FritzWindowStyle.cornerRadius,
+                background: background, cornerRadius: FritzWindowStyle.cornerRadius,
                 send: { workspace.send() }, stop: workspace.stop
             ) {
                 picker.disabled(isResponding)
@@ -83,10 +87,20 @@ struct ConversationView: View {
 private struct ExchangeView: View {
     let turn: Turn
     let reply: Workspace.Reply?
+    let background: Color
 
     var body: some View {
         VStack(alignment: .leading, spacing: ChatLayout.transcriptSpacing) {
-            ChatUserMessage(content: turn.prompt)
+            HStack {
+                Spacer(minLength: 52)
+                Text(turn.prompt)
+                    .font(.body)
+                    .chatTextSelection()
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(background, in: .rect(cornerRadius: 16))
+                    .frame(maxWidth: 620, alignment: .trailing)
+            }
             if let reply {
                 ChatActivityIndicator(label: reply.loading.map { LocalModelStatus.startupTitle(loadProgress: $0) } ?? "Thinking")
             }
