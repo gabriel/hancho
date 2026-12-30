@@ -144,7 +144,7 @@ struct MemoryOverviewView: View {
                     if row.id == .ram, board.options.amount == .left, row.fraction != nil {
                         Button { menu?.flipAmount() } label: {
                             RecoveryBar(usage: .init(system: board.sample.system, appEstimate: menu?.recoveryPreview.bytes ?? appEstimate),
-                                        peak: row.peak)
+                                        peak: row.peak, currentTint: row.level == .regular ? .primary : row.tint)
                                 .padding(10).memoryUsageCard()
                         }
                         .buttonStyle(.plain)
@@ -357,7 +357,7 @@ struct MemoryCardView: View {
     @ViewBuilder private func reading(_ row: MemoryReading) -> some View {
         if row.id == .ram, board.options.amount == .left, row.fraction != nil {
             RecoveryBar(usage: .init(system: board.sample.system, appEstimate: menu?.recoveryPreview.bytes ?? appEstimate),
-                        peak: row.peak)
+                        peak: row.peak, currentTint: row.level == .regular ? .primary : row.tint)
                 .padding(.vertical, 5)
                 .contentShape(Rectangle())
                 .onTapGesture { menu?.flipAmount() }

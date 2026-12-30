@@ -12,7 +12,7 @@ struct MemoryRecoveryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            RecoveryBar(usage: .init(system: recovery.system, appEstimate: recovery.appEstimate), compact: false)
+            RecoveryBar(usage: recovery.breakdown, compact: false)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 18)
             Divider()
@@ -65,12 +65,13 @@ struct MemoryRecoveryView: View {
             ContentUnavailableView("No Apps to Close", systemImage: "checkmark.circle",
                                    description: Text("Hancho and system services are excluded."))
         } else {
+            let usage = recovery.breakdown
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(visible) { group in
-                        row(group)
+                        row(group, usage: usage)
                         if expanded.contains(group.id) {
-                            ForEach(group.processes) { process in member(process, in: group) }
+                            ForEach(group.processes) { process in member(process, in: group, usage: usage) }
                         }
                         Divider().padding(.leading, 66)
                     }
@@ -81,7 +82,7 @@ struct MemoryRecoveryView: View {
         }
     }
 
-    private func row(_ group: RecoveryGroup) -> some View {
+    private func row(_ group: RecoveryGroup, usage: RecoveryBreakdown) -> some View {
         let count = group.processes.count
         let open = expanded.contains(group.id)
         return HStack(spacing: 10) {
@@ -103,7 +104,7 @@ struct MemoryRecoveryView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 2)
-                    columns(MemoryReading.bytes(group.footprint), MemoryReading.bytes(group.estimate))
+                    columns(MemoryReading.bytes(group.footprint), MemoryReading.bytes(usage.cappedEstimate(group.estimate)))
                 }
                 .contentShape(Rectangle())
             }
@@ -123,16 +124,17 @@ struct MemoryRecoveryView: View {
         }
     }
 
-    private func member(_ process: RecoveryProcess, in group: RecoveryGroup) -> some View {
+    private func member(_ process: RecoveryProcess, in group: RecoveryGroup, usage: RecoveryBreakdown) -> some View {
         HStack(spacing: 8) {
             if case .command = group.id {
                 Toggle("Select \(group.name) PID \(process.id.pid)", isOn: binding(process.id))
                     .toggleStyle(.checkbox).labelsHidden()
             }
             Text(process.name).lineLimit(1).truncationMode(.middle)
+                .help(process.id.executable)
             Text("PID \(String(process.id.pid))").foregroundStyle(.secondary).fixedSize()
             Spacer(minLength: 2)
-            columns(MemoryReading.bytes(process.footprint), MemoryReading.bytes(process.estimate))
+            columns(MemoryReading.bytes(process.footprint), MemoryReading.bytes(usage.cappedEstimate(process.estimate)))
         }
         .font(.callout)
         .padding(.leading, 46)
@@ -163,7 +165,8 @@ struct MemoryRecoveryView: View {
                 if plan.groups.isEmpty {
                     Text("Select apps or processes to see how much you could free.").foregroundStyle(.secondary)
                 } else {
-                    Text("Could free about \(MemoryReading.bytes(plan.estimate))").fontWeight(.semibold)
+                    Text("\(plan.targetCount) selected · Could free ≈\(MemoryReading.bytes(plan.estimate))")
+                        .fontWeight(.semibold)
                     Button("Clear") { recovery.selection.removeAll() }.buttonStyle(.link)
                 }
                 Spacer()
@@ -189,30 +192,19 @@ private struct RecoveryConfirmation: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Close the selected items?").font(.headline)
             Text("You could free about \(MemoryReading.bytes(plan.estimate)). Save your work first.")
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(plan.groups) { group in
-                        switch group.id {
-                        case .app:
-                            Text("Quit \(group.name)").fontWeight(.medium)
-                        case .command:
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Stop \(group.name) (\(group.targets.count))").fontWeight(.medium)
-                                Text("PID " + group.targets.map { String($0.pid) }.joined(separator: ", "))
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .vertical) {
+                items
+                ScrollView { items }
             }
             .frame(maxHeight: 160)
-            .scrollBounceBehavior(.basedOnSize)
             if plan.hasApps {
                 Text("Apps can ask you to save changes. Some helpers may stay open.")
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if plan.hasCommands {
-                Text("Stopping processes can interrupt jobs and lose unsaved work. They may stop without asking.")
+                Text("Processes can stop without asking. You may lose unsaved work or interrupt running jobs.")
+                    .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()
@@ -220,7 +212,28 @@ private struct RecoveryConfirmation: View {
                 Button(plan.action, role: .destructive, action: confirm)
             }
         }
+        .lineLimit(nil)
         .padding(22)
         .frame(width: 410)
+    }
+
+    private var items: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(plan.groups) { group in
+                switch group.id {
+                case .app:
+                    Text(group.targets.count == 1 ? "Quit \(group.name)" : "Quit \(group.name) (\(group.targets.count))")
+                        .fontWeight(.medium)
+                case .command:
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Stop \(group.name) (\(group.targets.count))").fontWeight(.medium)
+                        Text("PID " + group.targets.map { String($0.pid) }.joined(separator: ", "))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }

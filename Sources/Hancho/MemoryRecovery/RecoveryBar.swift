@@ -28,6 +28,7 @@ struct RecoveryBar: View {
     let usage: RecoveryBreakdown
     var compact = true
     var peak: Double?
+    var currentTint: Color = .primary
 
     private struct Segment: Identifiable {
         let id: String
@@ -93,6 +94,7 @@ struct RecoveryBar: View {
                         Text(size).fontWeight(.medium)
                     }
                     .accessibilityElement(children: .combine)
+                    .accessibilityHint(part.detail)
                     .help(part.detail)
                 }
             }
@@ -107,6 +109,7 @@ struct RecoveryBar: View {
             Text(title).font(.system(size: compact ? 12 : 14, weight: .medium))
             Text((estimated && bytes != nil ? "≈" : "") + usage.percent(bytes))
                 .font(.system(size: compact ? 14 : 20, weight: .semibold))
+                .foregroundStyle(estimated ? Color.primary : currentTint)
         }
         .accessibilityElement(children: .combine)
         .help(estimated ? "Free and cached RAM plus apps and other recoverable memory. Actual recovery varies."
@@ -119,6 +122,24 @@ struct ChatMemorySummary: View {
     let openRecovery: () -> Void
     @State private var preview = RecoveryPreview()
     @Environment(\.dismiss) private var dismiss
+
+    private var pressureColor: Color {
+        switch reading.pressure {
+        case .normal: .green
+        case .warning: .orange
+        case .critical: .red
+        default: .secondary
+        }
+    }
+
+    private var explanation: String {
+        switch reading.pressure {
+        case .normal: "Other memory may require compression or swap."
+        case .warning: "Memory is running low. Consider closing unused apps."
+        case .critical: "Close unused apps before loading a model."
+        default: "Memory pressure is unavailable."
+        }
+    }
 
     var body: some View {
         let system = SystemMemorySample(total: reading.totalBytes, freeAndCached: reading.freeAndCachedBytes,
@@ -137,14 +158,13 @@ struct ChatMemorySummary: View {
             .padding(.horizontal, 10)
             .frame(minHeight: 20)
             VStack(spacing: 8) {
-                RecoveryBar(usage: RecoveryBreakdown(system: system, appEstimate: preview.bytes))
+                RecoveryBar(usage: RecoveryBreakdown(system: system, appEstimate: preview.bytes),
+                            currentTint: reading.pressure == .warning || reading.pressure == .critical ? pressureColor : .primary)
                 HStack {
                     Text("\(MemoryReading.bytes(system.total)) installed").foregroundStyle(.secondary)
                     Spacer()
                     Text("Pressure")
-                    Text(MemoryReading.pressure(system.pressure))
-                        .foregroundStyle(system.pressure == .normal ? Color.green : system.pressure == .critical
-                                         ? .red : system.pressure == .warning ? .orange : .secondary)
+                    Text(MemoryReading.pressure(system.pressure)).foregroundStyle(pressureColor)
                 }
                 .font(.system(size: 12))
                 .accessibilityElement(children: .combine)
@@ -153,7 +173,7 @@ struct ChatMemorySummary: View {
             .padding(.vertical, 9)
             .memoryUsageCard()
             if reading.expanded {
-                Text("Other memory may require compression or swap.")
+                Text(explanation)
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 10)

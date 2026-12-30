@@ -5,31 +5,40 @@ import Observation
 /// the pageable part of that pool, so the same pages can't extend the bar twice.
 struct RecoveryBreakdown {
     let total: UInt64
-    let current: UInt64?
-    let free: UInt64?
-    let cached: UInt64?
-    let apps: UInt64?
-    let other: UInt64?
-    let potential: UInt64?
+    private(set) var current: UInt64?
+    private(set) var free: UInt64?
+    private(set) var cached: UInt64?
+    private(set) var apps: UInt64?
+    private(set) var other: UInt64?
+    private(set) var potential: UInt64?
 
     init(system: SystemMemorySample, appEstimate: UInt64?) {
-        let total = system.total
-        self.total = total
-        let current = total > 0 ? system.freeAndCached.map { min($0, total) } : nil
-        self.current = current
-        let free = current.flatMap { available in system.unused.map { min($0, available) } }
-        self.free = free
-        cached = current.flatMap { available in free.map { available - $0 } }
-        let pageable = current.flatMap { available in system.pageable.map { min($0, total - available) } }
-        let apps = pageable.flatMap { pages in appEstimate.map { min($0, pages) } }
-        self.apps = apps
-        other = pageable.flatMap { pages in apps.map { pages - $0 } }
-        potential = current.flatMap { available in pageable.map { available + $0 } }
+        total = system.total
+        guard total > 0, let freeAndCached = system.freeAndCached else { return }
+        let available = min(total, freeAndCached)
+        current = available
+        if let unused = system.unused {
+            let unused = min(unused, available)
+            free = unused
+            cached = available - unused
+        }
+        guard let pageable = system.pageable else { return }
+        let recoverable = min(pageable, total - available)
+        potential = available + recoverable
+        if let appEstimate {
+            let closable = min(appEstimate, recoverable)
+            apps = closable
+            other = recoverable - closable
+        }
     }
 
     func percent(_ bytes: UInt64?) -> String {
         guard let bytes, total > 0 else { return "—" }
         return (Double(bytes) / Double(total)).formatted(.percent.precision(.fractionLength(0)))
+    }
+
+    func cappedEstimate(_ bytes: UInt64) -> UInt64 {
+        min(apps ?? .max, bytes)
     }
 }
 
@@ -38,14 +47,19 @@ struct RecoveryPlan: Identifiable {
     let groups: [RecoveryGroup]
     let estimate: UInt64
 
-    init(groups: [RecoveryGroup], selection: Set<RecoveryProcess.ID>, limit: UInt64?) {
+    init(groups: [RecoveryGroup], selection: Set<RecoveryProcess.ID>, usage: RecoveryBreakdown) {
         self.groups = groups.compactMap { $0.selected(in: selection) }
-        estimate = min(limit ?? .max, self.groups.reduce(0) { $0 + $1.estimate })
+        estimate = usage.cappedEstimate(self.groups.reduce(0) { $0 + $1.estimate })
     }
 
+    var targetCount: Int { groups.reduce(0) { $0 + $1.targets.count } }
     var hasCommands: Bool { groups.contains { if case .command = $0.id { true } else { false } } }
     var hasApps: Bool { groups.contains { if case .app = $0.id { true } else { false } } }
-    var action: String { hasCommands ? (hasApps ? "Quit & Stop" : "Stop Processes") : "Quit Apps" }
+    var action: String {
+        if hasApps && hasCommands { return "Quit & Stop" }
+        if hasApps { return targetCount == 1 ? "Quit App" : "Quit Apps" }
+        return targetCount == 1 ? "Stop Process" : "Stop Processes"
+    }
 
     // Resolve the exact reviewed targets again, including their role. Never
     // extend a request to new members of a group or a newly relaunched app.
@@ -86,9 +100,10 @@ final class MemoryRecovery {
 
     var appEstimate: UInt64? { failed ? nil : groups.reduce(0) { $0 + $1.estimate } }
 
+    var breakdown: RecoveryBreakdown { .init(system: system, appEstimate: appEstimate) }
+
     var plan: RecoveryPlan {
-        let breakdown = RecoveryBreakdown(system: system, appEstimate: appEstimate)
-        return RecoveryPlan(groups: groups, selection: selection, limit: breakdown.apps)
+        RecoveryPlan(groups: groups, selection: selection, usage: breakdown)
     }
 
     func refresh() async {
@@ -109,7 +124,7 @@ final class MemoryRecovery {
             let current = try await scan()
             try Task.checkCancellation()
             let sent = review.send(validating: current, request: request)
-            let skipped = review.groups.reduce(0) { $0 + $1.targets.count } - sent.count
+            let skipped = review.targetCount - sent.count
             if !sent.isEmpty { try await Task.sleep(for: .seconds(1)) }
             await reload()
             let remaining = sent.intersection(groups.flatMap(\.targets)).count

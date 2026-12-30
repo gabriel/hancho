@@ -26,6 +26,9 @@ struct MemoryMenuView: View {
         // Keep the dashboard mounted behind Settings so Back preserves the
         // scroll position, expanded rows and in-progress customization.
         let inSettings = menu.settings != nil
+        let showsRecoveryBar = !inSettings && !menu.customizing && menu.board.options.amount == .left
+            && !menu.board.layout.hidden.contains(.ram)
+            && (menu.tab == .details || menu.board.layout.pins.contains(.ram) || menu.board.priority.contains { $0.id == .ram })
         ZStack(alignment: .top) {
             dashboard
                 .opacity(inSettings ? 0 : 1)
@@ -47,9 +50,8 @@ struct MemoryMenuView: View {
         .environment(\.colorScheme, theme)
         .font(.system(size: 13))
         .buttonStyle(.plain)
-        .task(id: inSettings || menu.customizing || menu.board.layout.hidden.contains(.ram)) {
-            guard !inSettings, !menu.customizing, !menu.board.layout.hidden.contains(.ram) else { return }
-            await menu.recoveryPreview.observe()
+        .task(id: showsRecoveryBar) {
+            if showsRecoveryBar { await menu.recoveryPreview.observe() }
         }
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
             // NSWindow.setFrame lays out its content synchronously. Finish

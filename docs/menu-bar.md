@@ -32,7 +32,8 @@ with a chevron for details such as the context fit, resize or last attempt.
 Click a capacity reading to flip between used and left. Click an attempt
 time to switch between relative and clock time.
 
-- **Free** under **Unified Memory** includes cached memory, as in the chat toolbar.
+- The **Free** reading in the strip and customization settings includes cached
+  memory. The bar separates unused RAM from caches.
   Pageable app memory is in use. Including it shows how much macOS might
   make available through compression or swap. Click the heading for up
   to one minute of readings. Hover over the graph to inspect a sample.
@@ -72,8 +73,8 @@ the row to select individual jobs by process ID. Hancho excludes itself,
 Finder, other users’ processes and system services.
 
 **Memory** shows the group’s memory footprint. **Could free** uses the
-smaller of the footprint and resident size for each process. The bar and
-selection total cap this estimate at the pageable portion of RAM. Shared
+smaller of the footprint and resident size for each process. The bar, rows
+and selection total cap estimates at the pageable portion of RAM. Shared
 pages, compression, swap and helpers that stay open can change the actual
 gain. **Other** is what remains of the pageable estimate.
 

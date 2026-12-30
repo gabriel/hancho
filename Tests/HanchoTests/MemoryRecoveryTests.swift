@@ -51,6 +51,7 @@ import XCTest
 
         let overlap = RecoveryBreakdown(system: Fixture.system, appEstimate: .max)
         XCTAssertEqual(overlap.apps, 6 * gib)
+        XCTAssertEqual(overlap.cappedEstimate(7 * gib), 6 * gib)
         XCTAssertEqual(overlap.other, 0)
         XCTAssertEqual(overlap.potential, usage.potential)
         let noApps = RecoveryBreakdown(system: Fixture.system, appEstimate: 0)
@@ -83,8 +84,11 @@ import XCTest
         XCTAssertEqual(jobs.targets.count, 10)
         XCTAssertEqual(jobs.estimate, 1_100 * Fixture.mib)
         XCTAssertEqual(Set(groups.flatMap(\.processes).map(\.id)).count, Fixture.processes.count)
-        let plan = RecoveryPlan(groups: groups, selection: Set(app.targets + jobs.targets.prefix(2)), limit: nil)
+        let usage = RecoveryBreakdown(system: Fixture.system, appEstimate: app.estimate + jobs.estimate)
+        let plan = RecoveryPlan(groups: groups, selection: Set(app.targets + jobs.targets.prefix(2)), usage: usage)
         XCTAssertEqual(plan.estimate, 2_580 * Fixture.mib)
+        XCTAssertEqual(plan.targetCount, 3)
+        XCTAssertEqual(plan.action, "Quit & Stop")
         XCTAssertTrue(plan.hasApps && plan.hasCommands)
         let sent = plan.send(validating: groups) { _, _ in true }
         XCTAssertEqual(Set(sent.map(\.pid)), [20, 100, 101])
@@ -112,6 +116,26 @@ import XCTest
         XCTAssertEqual(groups.map(\.name), ["ruby", "Terminal"])
         XCTAssertEqual(groups.first?.targets.map(\.pid), [96, 97, 112])
         XCTAssertEqual(groups.last?.processes.map(\.id.pid), [95, 111])
+    }
+
+    func testAppSelectionCoversOnlyReviewedInstancesAndNeverTheirHelpers() throws {
+        let path = "\(Fixture.browser)/Contents/MacOS/Safari"
+        let apps = Fixture.apps + [RecoveryApp(pid: 40, name: "Safari", bundle: Fixture.browser)]
+        let processes = Fixture.processes + [Fixture.process(40, path)]
+        let groups = RecoveryGroup.groups(processes: processes, apps: apps, ownPID: 88)
+        let browser = try XCTUnwrap(groups.first { $0.id == .app(Fixture.browser) })
+        XCTAssertEqual(Set(browser.targets.map(\.pid)), [20, 40])
+        XCTAssertEqual(Set(browser.processes.map(\.id.pid)), [20, 21, 22, 40])
+        let usage = RecoveryBreakdown(system: Fixture.system, appEstimate: browser.estimate)
+        let plan = RecoveryPlan(groups: groups, selection: Set(browser.targets), usage: usage)
+        XCTAssertEqual(plan.action, "Quit Apps")
+        let live = RecoveryGroup.groups(
+            processes: processes + [Fixture.process(50, path)],
+            apps: apps + [RecoveryApp(pid: 50, name: "Safari", bundle: Fixture.browser)],
+            ownPID: 88
+        )
+        let sent = plan.send(validating: live) { _, _ in true }
+        XCTAssertEqual(Set(sent.map(\.pid)), [20, 40])
     }
 
     func testRevalidatesIdentityAndGroupBeforeSendingAnyRequests() async throws {
@@ -144,6 +168,34 @@ import XCTest
         XCTAssertNil(model.review)
         XCTAssertTrue(model.selection.isEmpty)
         XCTAssertTrue(model.message?.contains("0 requests sent") == true)
+    }
+
+    func testConfirmationKeepsNewJobsOutAndRefreshesAfterRequests() async throws {
+        let initial = Fixture.groups
+        let jobs = try XCTUnwrap(initial.first { $0.id == .command("ruby") })
+        let running = Fixture.processes + [Fixture.process(125, Fixture.ruby)]
+        var requests: [pid_t] = []
+        var scans = 0
+        let model = MemoryRecovery(scan: {
+            scans += 1
+            if scans == 1 { return initial }
+            let current = running.filter { !requests.contains($0.id.pid) }
+            return RecoveryGroup.groups(processes: current, apps: Fixture.apps, ownPID: 88)
+        }, readSystem: { Fixture.system }, request: { target, _ in
+            requests.append(target.pid)
+            return true
+        })
+        await model.refresh()
+        model.selection = Set(jobs.targets)
+        model.review = model.plan
+        XCTAssertTrue(requests.isEmpty)
+        await model.confirm()
+        XCTAssertEqual(requests, Array(100...109))
+        XCTAssertEqual(model.groups.first { $0.id == jobs.id }?.targets.map(\.pid), [125])
+        XCTAssertTrue(model.message?.contains("10 requests sent") == true)
+        XCTAssertTrue(model.selection.isEmpty)
+        XCTAssertNil(model.review)
+        XCTAssertFalse(model.busy)
     }
 
     func testScanFailureClosesNothingAndCanBeRetried() async {
@@ -195,22 +247,36 @@ extension ChatWindowTests {
         try await capture(window, name: "memory-recovery")
         XCTAssertTrue(model.selection.isEmpty)
         let jobs = try XCTUnwrap(model.groups.first { $0.name == "ruby" })
-        model.selection = Set(jobs.targets)
+        // Exercise the group checkbox, disclosure and first child in the
+        // hosted fixture window. Even the confirmation uses a fake request.
+        try click(NSPoint(x: 32, y: window.frame.height - 294), in: window)
         window.appearance = NSAppearance(named: .darkAqua)
         window.setContentSize(NSSize(width: 540, height: 420))
         try await capture(window, name: "memory-recovery-small")
+        XCTAssertEqual(model.selection, Set(jobs.targets))
         XCTAssertEqual(model.plan.estimate, 1_100 * RecoveryFixture.mib)
-        model.review = model.plan
+        try click(NSPoint(x: 110, y: window.frame.height - 294), in: window)
+        try await Task.sleep(for: .milliseconds(160))
+        try click(NSPoint(x: 78, y: window.frame.height - 335), in: window)
+        window.setContentSize(NSSize(width: 640, height: 580))
+        try await capture(window, name: "memory-recovery-expanded")
+        XCTAssertEqual(model.selection, Set(jobs.targets.dropFirst()))
+        XCTAssertEqual(model.plan.estimate, 990 * RecoveryFixture.mib)
+        try click(NSPoint(x: window.frame.width - 88, y: 47), in: window)
         let deadline = ContinuousClock.now + .seconds(2)
         while window.attachedSheet == nil && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
         let confirmation = try XCTUnwrap(window.attachedSheet)
         try await capture(confirmation, name: "memory-recovery-confirm")
-        model.review = nil
-        while window.attachedSheet != nil && ContinuousClock.now < deadline {
+        XCTAssertEqual(model.review?.groups.first?.targets, Array(jobs.targets.dropFirst()))
+        try click(NSPoint(x: 225, y: 34), in: confirmation)
+        let dismissDeadline = ContinuousClock.now + .seconds(2)
+        while window.attachedSheet != nil && ContinuousClock.now < dismissDeadline {
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTAssertNil(window.attachedSheet)
+        XCTAssertNil(model.review)
+        XCTAssertEqual(model.selection, Set(jobs.targets.dropFirst()))
     }
 }

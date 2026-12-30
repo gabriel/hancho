@@ -13,16 +13,21 @@ much RAM is free or cached, and whether a local model is running. A loaded
 model also shows its buffers and context. If a load fails, any measured
 shortfall stays visible here.
 
-Choose **Details** for a breakdown of memory use.
-The readings refresh about once per second while the popover is open.
+The bar splits RAM into free, cached, closable apps and other recoverable
+memory. **After recovery** includes both closing apps and reclaiming other
+pageable memory. Reclaiming other memory may require compression or swap.
+
+Choose **Details** for more information. System readings refresh about once
+per second in the popover. The estimate for closable apps refreshes every
+five seconds while the bar is visible.
 
 - **Hancho GPU memory (Metal)** shows how much memory Hancho has allocated
   for GPU work. The interface can use some even when no model is loaded.
   On Apple silicon the CPU and GPU share RAM, so adding this figure to
   the model buffers would count some memory twice.
-- **Pageable apps** estimates how much memory macOS could compress
-  or move to disk. Apps may still need that memory, so counting all of
-  it as free can overstate how much room you have for a model.
+- **Apps** and **Other** share the pageable estimate. Apps may still
+  need that memory, so counting all of it as free can overstate how
+  much room you have for a model.
 - **Swap on disk** is disk space macOS uses to free up RAM. A nonzero
   amount can remain after pressure returns to normal.
 - **Model memory** breaks the allocated buffers into model weights,
