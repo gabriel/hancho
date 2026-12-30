@@ -18,3 +18,7 @@
 ## Delegated PR checks
 
 > Monitor the gabriel/hancho PR for branch menu-bar-model-picker through all automatic checks using GitHub CLI. Work in /Users/local/projects/hancho-menubar-picker. Coordinate before editing, fix change-related failures, commit, push and recheck every new head. No merge or local GUI tests. Clean up any monitoring processes and report the tested SHA, results and run link. This prompt is logged.
+
+## Delegated follow-up checks
+
+> Recheck gabriel/hancho PR #62 after the picker alignment and spacing changes in /Users/local/projects/hancho-menubar-picker. Monitor every automatic check on the new head with GitHub CLI, coordinate before edits, fix related failures, commit, push and recheck any updated head. No merge or local GUI tests. Clean up monitors and report the SHA, results and run link. This prompt is logged.

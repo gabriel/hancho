@@ -7,6 +7,7 @@ struct MemoryMenuView: View {
     @ObservedObject private var updater: AppUpdater
     @Environment(\.colorScheme) private var system
     @State private var contentHeight: CGFloat = 310
+    @State private var actionsHeight: CGFloat = 0
 
     init(menu: MemoryMenuController) {
         self.menu = menu
@@ -93,33 +94,31 @@ struct MemoryMenuView: View {
                     }
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 12)
+                .padding(.top, 12)
+                .padding(.bottom, menu.customizing ? 12 : 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { contentHeight = ceil($0) }
             }
             .id(menu.tab)
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(contentHeight, max(0, menu.panelLimit - 96 - actionsHeight)))
-            if !menu.customizing {
-                VStack(spacing: 8) {
+            VStack(spacing: 8) {
+                if !menu.customizing {
                     if let workspace = menu.workspace {
                         MemoryModelActions(menu: menu, workspace: workspace)
                             .frame(height: 28)
                     }
                     appActions.frame(height: 28)
                 }
-                .buttonStyle(.bordered)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 12)
             }
+            .buttonStyle(.bordered)
+            .padding(.horizontal, 16)
+            .padding(.top, menu.customizing ? 0 : 8)
+            .padding(.bottom, menu.customizing ? 0 : 12)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { actionsHeight = ceil($0) }
             Divider()
             footer.frame(height: 50)
         }
-    }
-
-    private var actionsHeight: CGFloat {
-        if menu.customizing { return 0 }
-        return (menu.workspace == nil ? 0 : 28 + 8) + 28 + 12
     }
 
     private var footer: some View {
@@ -248,7 +247,8 @@ private struct MemoryModelActions: View {
         }
         .labelsHidden()
         .pickerStyle(.menu)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help(menu.board.options.privacy ? "Model to load" : selected?.name ?? "Install a model in Local Models")
         .disabled(models.isEmpty || workspace.busy)
         Button("Load") {
             if let selected, workspace.status == nil { workspace.toggle(selected.id) }
