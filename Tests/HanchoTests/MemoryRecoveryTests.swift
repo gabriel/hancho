@@ -38,7 +38,7 @@ import XCTest
 
     func testPartitionsPhysicalMemoryWithoutCountingAppPagesTwice() {
         let gib: UInt64 = 1 << 30
-        let usage = RecoveryBreakdown(system: Fixture.system, appEstimate: 4 * gib)
+        let usage = RecoveryBreakdown(system: Fixture.system, appEstimate: .init(resident: 4 * gib))
         XCTAssertEqual(usage.total, 16 * gib)
         XCTAssertEqual(usage.current, 5 * gib)
         XCTAssertEqual(usage.free, gib)
@@ -49,12 +49,12 @@ import XCTest
         XCTAssertEqual(usage.percent(usage.current), "31%")
         XCTAssertEqual(usage.percent(usage.potential), "69%")
 
-        let overlap = RecoveryBreakdown(system: Fixture.system, appEstimate: .max)
+        let overlap = RecoveryBreakdown(system: Fixture.system, appEstimate: .init(resident: .max))
         XCTAssertEqual(overlap.apps, 6 * gib)
-        XCTAssertEqual(overlap.cappedEstimate(7 * gib), 6 * gib)
+        XCTAssertEqual(overlap.cappedEstimate(.init(resident: 7 * gib)), 6 * gib)
         XCTAssertEqual(overlap.other, 0)
         XCTAssertEqual(overlap.potential, usage.potential)
-        let noApps = RecoveryBreakdown(system: Fixture.system, appEstimate: 0)
+        let noApps = RecoveryBreakdown(system: Fixture.system, appEstimate: .init(resident: 0))
         XCTAssertEqual(noApps.apps, 0)
         XCTAssertEqual(noApps.other, 6 * gib)
         let unknown = RecoveryBreakdown(system: Fixture.system, appEstimate: nil)
@@ -62,14 +62,79 @@ import XCTest
         XCTAssertNil(unknown.other)
         XCTAssertEqual(unknown.potential, usage.potential)
         let stale = RecoveryBreakdown(system: .init(total: 100, freeAndCached: 70, pageable: .max, unused: 90),
-                                      appEstimate: .max)
+                                      appEstimate: .init(resident: .max))
         XCTAssertEqual(stale.free, 70)
         XCTAssertEqual(stale.cached, 0)
         XCTAssertEqual(stale.apps, 30)
         XCTAssertEqual(stale.potential, 100)
-        let missing = RecoveryBreakdown(system: .init(total: 0), appEstimate: 200)
+        let missing = RecoveryBreakdown(system: .init(total: 0), appEstimate: .init(resident: 200))
         XCTAssertNil(missing.current)
         XCTAssertEqual(missing.percent(missing.potential), "—")
+    }
+
+    func testCompressionUsesPhysicalShareForGroupsAndSelections() throws {
+        let mib = Fixture.mib
+        var processes = [
+            Fixture.process(10, Fixture.ruby, size: 1_000, resident: 300),
+            Fixture.process(11, Fixture.ruby, size: 500, resident: 800),
+            Fixture.process(12, Fixture.ruby, size: 500, resident: 350)
+        ]
+        // Only a quarter of the logical bytes currently occupy compressor RAM.
+        RecoveryProcess.apportionCompression(&processes, occupied: 400 * mib, logical: 1_600 * mib) { pid in
+            switch pid {
+            case 10: 600 * mib
+            case 11: 400 * mib
+            default: nil
+            }
+        }
+        XCTAssertEqual(processes[0].estimate.total, 450 * mib)
+        XCTAssertEqual(processes[1].estimate.total, 200 * mib) // Shared mappings can't fill the compressed portion.
+        XCTAssertEqual(processes[2].estimate.total, 350 * mib) // No task access.
+        let groups = RecoveryGroup.groups(processes: processes, apps: [], ownPID: 88)
+        let jobs = try XCTUnwrap(groups.first)
+        XCTAssertEqual(jobs.targets.map(\.pid), [10, 12, 11])
+        XCTAssertEqual(jobs.footprint, 2_000 * mib)
+        XCTAssertEqual(jobs.estimate.total, 1_000 * mib)
+        let usage = RecoveryBreakdown(system: Fixture.system, appEstimate: jobs.estimate)
+        let plan = RecoveryPlan(groups: groups, selection: [processes[0].id], usage: usage)
+        XCTAssertEqual(plan.estimate, 450 * mib)
+    }
+
+    func testCompressionBoundsStaleReadingsAndFallsBackWithoutCounters() {
+        let mib = Fixture.mib
+        var processes = [Fixture.process(10, Fixture.ruby), Fixture.process(11, Fixture.ruby)]
+        RecoveryProcess.apportionCompression(&processes, occupied: 0, logical: 0) { _ in
+            XCTFail("No compressor sample")
+            return nil
+        }
+        XCTAssertEqual(processes[0].estimate.total, 100 * mib)
+        RecoveryProcess.apportionCompression(&processes, occupied: 60 * mib, logical: 100 * mib) { _ in 100 * mib }
+        XCTAssertEqual(processes.map { $0.estimate.total }, [30 * mib, 30 * mib])
+        RecoveryProcess.apportionCompression(&processes, occupied: 500 * mib, logical: 400 * mib) { _ in 200 * mib }
+        XCTAssertEqual(processes[0].estimate.total, processes[0].footprint)
+
+        let gib: UInt64 = 1 << 30
+        var large = [Fixture.process(12, Fixture.ruby, size: 8_192, resident: 0)]
+        RecoveryProcess.apportionCompression(&large, occupied: 6 * gib, logical: 12 * gib) { _ in 8 * gib }
+        XCTAssertEqual(large[0].estimate.total, 4 * gib)
+        RecoveryProcess.apportionCompression(&large, occupied: 6 * gib, logical: 12 * gib) { _ in nil }
+        XCTAssertEqual(large[0].estimate.total, 0)
+    }
+
+    func testOnlyAttributedCompressorRAMExtendsThePageablePool() {
+        var system = SystemMemorySample(total: 100, freeAndCached: 30, pageable: 40, compressed: 20)
+        let usage = RecoveryBreakdown(system: system, appEstimate: .init(resident: 10, compressed: 15))
+        XCTAssertEqual(usage.apps, 25)
+        XCTAssertEqual(usage.other, 30)
+        XCTAssertEqual(usage.potential, 85)
+        let capped = RecoveryBreakdown(system: system, appEstimate: .init(resident: 60, compressed: 25))
+        XCTAssertEqual(capped.apps, 60)
+        XCTAssertEqual(capped.other, 0)
+        XCTAssertEqual(capped.potential, 90)
+        XCTAssertEqual(capped.cappedEstimate(.init(resident: 50)), 40)
+        XCTAssertEqual(capped.cappedEstimate(.init(compressed: 25)), 20)
+        system.compressed = 50
+        XCTAssertEqual(RecoveryBreakdown(system: system, appEstimate: .init(compressed: 50)).potential, 100)
     }
 
     func testGroupsNestedHelpersAndDescendantsButOnlyQuitsTheApp() throws {
@@ -79,10 +144,10 @@ import XCTest
         XCTAssertEqual(Set(app.processes.map(\.id.pid)), [20, 21, 22])
         XCTAssertEqual(app.targets.map(\.pid), [20])
         XCTAssertEqual(app.footprint, 2_564 * Fixture.mib)
-        XCTAssertEqual(app.estimate, 2_360 * Fixture.mib)
+        XCTAssertEqual(app.estimate.total, 2_360 * Fixture.mib)
         let jobs = groups[1]
         XCTAssertEqual(jobs.targets.count, 10)
-        XCTAssertEqual(jobs.estimate, 1_100 * Fixture.mib)
+        XCTAssertEqual(jobs.estimate.total, 1_100 * Fixture.mib)
         XCTAssertEqual(Set(groups.flatMap(\.processes).map(\.id)).count, Fixture.processes.count)
         let usage = RecoveryBreakdown(system: Fixture.system, appEstimate: app.estimate + jobs.estimate)
         let plan = RecoveryPlan(groups: groups, selection: Set(app.targets + jobs.targets.prefix(2)), usage: usage)
@@ -222,6 +287,7 @@ import XCTest
     }
 
     func testCannotRequestTerminationOfTheTestHost() throws {
+        XCTAssertNotNil(RecoveryProcesses.compressedBytes(getpid()))
         let own = try XCTUnwrap(RecoveryProcesses.read(getpid()))
         XCTAssertFalse(RecoveryProcesses.requestClose(own.id, in: .command(own.name)))
         XCTAssertNil(RecoveryProcesses.read(1))

@@ -53,7 +53,7 @@ private struct MemoryRing: View {
 struct MemoryOverviewView: View {
     let board: MemoryBoard
     var menu: MemoryMenuController?
-    var appEstimate: UInt64?
+    var appEstimate: RecoveryEstimate?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
@@ -216,7 +216,7 @@ struct MemoryCardView: View {
     let card: MemoryCard
     let board: MemoryBoard
     var menu: MemoryMenuController?
-    var appEstimate: UInt64?
+    var appEstimate: RecoveryEstimate?
     @Environment(\.colorScheme) private var scheme
     @State private var hovered = false
     @State private var target: String?

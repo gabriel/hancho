@@ -1,15 +1,15 @@
 import FritzChatUI
 import SwiftUI
 
-/// The two popovers retain just a byte count. Keep the more expensive process
+/// The two popovers retain only aggregate byte counts. Keep the more expensive process
 /// scan off the menu bar's timer and stop it as soon as the popover closes.
 @MainActor @Observable
 final class RecoveryPreview {
-    private(set) var bytes: UInt64?
-    private let estimate: () async throws -> UInt64
+    private(set) var bytes: RecoveryEstimate?
+    private let estimate: () async throws -> RecoveryEstimate
 
-    init(estimate: @escaping () async throws -> UInt64 = {
-        try await RecoveryProcesses.scan().reduce(0) { $0 + $1.estimate }
+    init(estimate: @escaping () async throws -> RecoveryEstimate = {
+        try await RecoveryProcesses.scan().reduce(RecoveryEstimate()) { $0 + $1.estimate }
     }) {
         self.estimate = estimate
     }
@@ -49,7 +49,7 @@ struct RecoveryBar: View {
                                  detail: "Caches macOS can reclaim when memory is needed."))
         }
         items.append(Segment(id: compact ? "Apps" : "Apps you can close", bytes: usage.apps, color: .blue,
-                             detail: "Estimated RAM you could recover by closing listed apps and processes."))
+                             detail: "Estimated RAM you could recover by closing apps and processes, including their share of compressed RAM."))
         items.append(Segment(id: compact ? "Other" : "Other recoverable", bytes: usage.other, color: .purple,
                              detail: "Other pages macOS could compress or move to disk."))
         return items

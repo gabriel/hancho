@@ -32,13 +32,40 @@ enum RecoveryProcesses {
             proc_listpids(kind, user, buffer.baseAddress, Int32(buffer.count))
         }
         guard count > 0 else { throw ScanError.unavailable }
-        let processes = try pids.prefix(Int(count) / stride).compactMap { pid in
+        var processes = try pids.prefix(Int(count) / stride).compactMap { pid in
             try Task.checkCancellation()
             return read(pid)
         }
         guard !processes.isEmpty else { throw ScanError.unavailable }
+        if let (vm, page) = SystemMemorySample.readVM() {
+            try RecoveryProcess.apportionCompression(
+                &processes, occupied: UInt64(vm.compressor_page_count) * page,
+                logical: vm.total_uncompressed_pages_in_compressor * page
+            ) { pid in
+                try Task.checkCancellation()
+                return compressedBytes(pid)
+            }
+        }
         let apps = NSWorkspace.shared.runningApplications.compactMap(RecoveryApp.init)
         return RecoveryGroup.groups(processes: processes, apps: apps, ownPID: getpid())
+    }
+
+    static func compressedBytes(_ pid: pid_t) -> UInt64? {
+        var port = mach_port_t()
+        guard task_name_for_pid(mach_task_self_, pid, &port) == KERN_SUCCESS else { return nil }
+        defer { mach_port_deallocate(mach_task_self_, port) }
+        var vm = task_vm_info_data_t()
+        let capacity = MemoryLayout.size(ofValue: vm) / MemoryLayout<integer_t>.stride
+        var count = mach_msg_type_number_t(capacity)
+        let status = withUnsafeMutablePointer(to: &vm) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: capacity) {
+                task_info(port, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        // The original TASK_VM_INFO revision ends just before phys_footprint.
+        guard status == KERN_SUCCESS, let required = MemoryLayout<task_vm_info_data_t>.offset(of: \.phys_footprint),
+              Int(count) * MemoryLayout<integer_t>.stride >= required else { return nil }
+        return vm.compressed
     }
 
     static func read(_ pid: pid_t) -> RecoveryProcess? {

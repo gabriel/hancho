@@ -1,18 +1,20 @@
 import Foundation
 import Observation
 
-/// The available pool is free + cached + pageable. App estimates partition
-/// the pageable part of that pool, so the same pages can't extend the bar twice.
+/// Resident estimates partition pageable memory. Only the compressor RAM
+/// attributed to closable processes can extend the bar beyond that pool.
 struct RecoveryBreakdown {
     let total: UInt64
     private(set) var current: UInt64?
     private(set) var free: UInt64?
     private(set) var cached: UInt64?
-    private(set) var apps: UInt64?
+    var apps: UInt64? { limits?.total }
     private(set) var other: UInt64?
     private(set) var potential: UInt64?
 
-    init(system: SystemMemorySample, appEstimate: UInt64?) {
+    private var limits: RecoveryEstimate?
+
+    init(system: SystemMemorySample, appEstimate: RecoveryEstimate?) {
         total = system.total
         guard total > 0, let freeAndCached = system.freeAndCached else { return }
         let available = min(total, freeAndCached)
@@ -26,9 +28,11 @@ struct RecoveryBreakdown {
         let recoverable = min(pageable, total - available)
         potential = available + recoverable
         if let appEstimate {
-            let closable = min(appEstimate, recoverable)
-            apps = closable
-            other = recoverable - closable
+            let resident = min(appEstimate.resident, recoverable)
+            let compressed = min(appEstimate.compressed, system.compressed ?? .max, total - available - recoverable)
+            limits = RecoveryEstimate(resident: resident, compressed: compressed)
+            other = recoverable - resident
+            potential = available + recoverable + compressed
         }
     }
 
@@ -37,8 +41,9 @@ struct RecoveryBreakdown {
         return (Double(bytes) / Double(total)).formatted(.percent.precision(.fractionLength(0)))
     }
 
-    func cappedEstimate(_ bytes: UInt64) -> UInt64 {
-        min(apps ?? .max, bytes)
+    func cappedEstimate(_ estimate: RecoveryEstimate) -> UInt64 {
+        guard let limits else { return estimate.total }
+        return min(limits.resident, estimate.resident) + min(limits.compressed, estimate.compressed)
     }
 }
 
@@ -49,7 +54,7 @@ struct RecoveryPlan: Identifiable {
 
     init(groups: [RecoveryGroup], selection: Set<RecoveryProcess.ID>, usage: RecoveryBreakdown) {
         self.groups = groups.compactMap { $0.selected(in: selection) }
-        estimate = usage.cappedEstimate(self.groups.reduce(0) { $0 + $1.estimate })
+        estimate = usage.cappedEstimate(self.groups.reduce(RecoveryEstimate()) { $0 + $1.estimate })
     }
 
     var targetCount: Int { groups.reduce(0) { $0 + $1.targets.count } }
@@ -98,7 +103,7 @@ final class MemoryRecovery {
         self.request = request
     }
 
-    var appEstimate: UInt64? { failed ? nil : groups.reduce(0) { $0 + $1.estimate } }
+    var appEstimate: RecoveryEstimate? { failed ? nil : groups.reduce(RecoveryEstimate()) { $0 + $1.estimate } }
 
     var breakdown: RecoveryBreakdown { .init(system: system, appEstimate: appEstimate) }
 
