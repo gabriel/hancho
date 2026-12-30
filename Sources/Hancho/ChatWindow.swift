@@ -3,7 +3,7 @@ import SwiftUI
 
 struct ChatWindow: View {
     @Bindable var workspace: Workspace
-    let openRecovery: () -> Void
+    let memoryMenu: MemoryMenuController
     @Environment(\.openWindow) private var openWindow
     @State private var selectedStatus: LocalModelStatus?
 
@@ -66,23 +66,46 @@ struct ChatWindow: View {
             ToolbarSpacer(.fixed, placement: .primaryAction)
         }
         ToolbarItem(placement: .primaryAction) {
-            ModelStatusButton(
-                models: workspace.status.map { [$0] } ?? [], chatModel: workspace.status,
-                modelWeights: workspace.status.flatMap { status in
-                    guard status.memory == nil else { return nil }
-                    return workspace.models.first { $0.id == status.id }?.residentWeightBytes
-                },
-                attempt: workspace.memoryAttempt, inProcess: true, compactLabel: true,
-                selectModel: { selectedStatus = $0 }
-            )
-            .unifiedMemory { reading in
-                ChatMemorySummary(reading: reading, openRecovery: openRecovery)
-            }
+            ChatMemoryButton(menu: memoryMenu) { selectedStatus = $0 }
         }
     }
 
     private func openLocalModels() {
         openWindow(id: "local-models")
+    }
+}
+
+private struct ChatMemoryButton: View {
+    @Bindable var menu: MemoryMenuController
+    let selectModel: (LocalModelStatus) -> Void
+
+    var body: some View {
+        let strip = menu.board.chatStrip
+        Button(action: menu.toggleChatPopover) {
+            MemoryStripView(strip: strip)
+                .padding(.horizontal, 8)
+                .frame(minHeight: 36)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Model Status")
+        .accessibilityValue(strip.spoken)
+        .help(strip.spoken)
+        .onAppear { menu.chatVisible = true }
+        .onDisappear { menu.chatVisible = false }
+        .popover(isPresented: $menu.chatPresented, arrowEdge: .bottom) {
+            Group {
+                if menu.board.sample.model != nil {
+                    MemoryMenuView(menu: menu) { model in
+                        menu.dismiss()
+                        selectModel(model)
+                    }
+                } else {
+                    ChatMemorySummary(menu: menu)
+                }
+            }
+            .presentationSizing(.fitted)
+        }
     }
 }
 

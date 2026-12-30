@@ -4,12 +4,14 @@ import SwiftUI
 
 struct MemoryMenuView: View {
     let menu: MemoryMenuController
+    let selectModel: ((LocalModelStatus) -> Void)?
     @ObservedObject private var updater: AppUpdater
     @Environment(\.colorScheme) private var system
     @State private var contentHeight: CGFloat = 310
     @State private var actionsHeight: CGFloat = 0
 
-    init(menu: MemoryMenuController) {
+    init(menu: MemoryMenuController, selectModel: ((LocalModelStatus) -> Void)? = nil) {
+        self.selectModel = selectModel
         self.menu = menu
         updater = menu.updater
     }
@@ -73,7 +75,7 @@ struct MemoryMenuView: View {
                             Button("Open Settings") { menu.settings = .display }.foregroundStyle(.blue)
                         }
                         .padding(.horizontal, 10)
-                    } else if let version = menu.updateVersion, version != menu.dismissedUpdate {
+                    } else if selectModel == nil, let version = menu.updateVersion, version != menu.dismissedUpdate {
                         HStack {
                             Text("Update \(version) available").lineLimit(1)
                             Spacer()
@@ -106,10 +108,10 @@ struct MemoryMenuView: View {
             VStack(spacing: 8) {
                 if !menu.customizing {
                     if let workspace = menu.workspace {
-                        MemoryModelActions(menu: menu, workspace: workspace)
+                        MemoryModelActions(menu: menu, workspace: workspace, selectModel: selectModel)
                             .frame(height: 28)
                     }
-                    appActions.frame(height: 28)
+                    if selectModel == nil { appActions.frame(height: 28) }
                 }
             }
             .buttonStyle(.bordered)
@@ -228,16 +230,31 @@ struct MemoryCircle: View {
 private struct MemoryModelActions: View {
     let menu: MemoryMenuController
     let workspace: Workspace
+    let selectModel: ((LocalModelStatus) -> Void)?
 
     var body: some View {
         HStack(spacing: 8) {
             if let model = workspace.status {
                 let name = menu.board.options.privacy ? "Local Model" : model.name
-                Label(name, systemImage: "cpu")
+                let label = Label(name, systemImage: "cpu")
+                    .labelStyle(.titleAndIcon)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .help("\(name) · \(model.title)")
+                if let selectModel {
+                    Button { selectModel(model) } label: {
+                        HStack(spacing: 4) {
+                            label
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens Model Status")
+                } else {
+                    label
+                }
                 activeAction(model).fixedSize()
             } else if workspace.reply != nil {
                 Text("Starting…").frame(maxWidth: .infinity, alignment: .leading)

@@ -118,19 +118,18 @@ Mac’s installed RAM. It accounts for other apps and Metal and uses at most
 alone would exhaust the Mac’s maximum model budget. The current estimate
 takes precedence over a past test.
 
-The memory chip in the chat toolbar shows the percentage of RAM that’s
-free or cached. Hover for model status or click to open **Model Status**.
-**Overview** shows unused RAM, caches, apps you can close and other memory
-macOS could recover through compression or swap. Choose **Recover Memory…**
-to review apps and jobs. **Details** also shows disk space used for swap,
-even with no model loaded.
+With no model loaded, the chat toolbar shows the percentage of RAM that’s
+free or cached. Click it to see unused RAM, caches, apps you can close and
+other memory macOS could recover through compression or swap. **Details**
+also shows disk space used for swap.
 
-When a model is loaded, **Details** also shows Hancho’s GPU memory and
-breaks down model memory into weights, conversation cache and working
-space. Select the model for batch sizes, cache precision, time to first
-visible text and output tokens per second.
-For swap activity, GPU limits and prompt reuse, open **Details** in the
-[menu bar](#memory-in-the-menu-bar).
+When a model is loaded or generating, the toolbar follows your
+[menu bar](#memory-in-the-menu-bar) readings, even if the menu bar item
+is off. By default it shows free RAM, model buffers and context size.
+Click for the same **Overview** and **Details** cards, including GPU limits,
+swap activity and prompt reuse. Select the model name below the cards for
+batch sizes, cache precision, time to first visible text and output tokens
+per second. **Recover Memory…** is available with or without a model.
 
 If a load fails, the summary keeps the model name and any measured shortfall
 until the next attempt or app exit. A warning or critical peak stays visible

@@ -13,7 +13,9 @@ import XCTest
         let workspace = try Workspace(database: database, modelStorage: .init(override: root), runtime: NativeRuntime())
         removeFixture(root, afterClosing: workspace)
         var openedRecovery = false
-        let window = chatWindow(workspace) { openedRecovery = true }
+        let menu = MemoryMenuController(workspace: workspace, updater: AppUpdater())
+        menu.openWindow = { openedRecovery = $0 == "memory-recovery" }
+        let window = chatWindow(workspace, menu: menu)
         window.appearance = NSAppearance(named: .darkAqua)
         window.makeKeyAndOrderFront(nil)
         defer { close(window) }
@@ -65,7 +67,12 @@ import XCTest
         XCTAssertNil(workspace.status)
         XCTAssertEqual(workspace.memoryAttempt?.failure?.shortfallBytes, 1_434_188_800)
 
-        let window = chatWindow(workspace)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: root.lastPathComponent))
+        defer { defaults.removePersistentDomain(forName: root.lastPathComponent) }
+        let preferences = MemoryPreferences(defaults: defaults)
+        preferences.options.enabled = false
+        let menu = MemoryMenuController(workspace: workspace, updater: AppUpdater(), preferences: preferences)
+        let window = chatWindow(workspace, menu: menu)
         window.appearance = NSAppearance(named: .darkAqua)
         window.makeKeyAndOrderFront(nil)
         defer { close(window) }
@@ -119,13 +126,25 @@ import XCTest
         workspace.status?.lastUsage = LocalModelUsage(inputTokens: 2656, cachedInputTokens: 2614, outputTokens: 152)
         workspace.finishInference()
         try await capture(window, name: "memory-toolbar-loaded")
-        try assertCompactMemoryButton(in: window)
+        XCTAssertNil(menu.item)
+        XCTAssertEqual(menu.board.chatStrip.groups.map(\.symbol), ["memorychip", "cpu", "square.stack.3d.up"])
+        let toolbar = try XCTUnwrap(window.toolbar?.visibleItems)
+        XCTAssertTrue(toolbar.contains { $0.label == "Models" })
+        let button = try XCTUnwrap(toolbar.last?.view)
+        XCTAssertGreaterThan(button.bounds.width, 110)
+        XCTAssertLessThan(button.bounds.width, 300)
+        XCTAssertTrue(popover.isVisible)
+        workspace.status?.phase = .running
+        try await waitUntil { menu.board.sample.model?.phase == .running }
+        XCTAssertTrue(menu.board.chatStrip.spoken.contains("Running"))
         try await capture(popover, name: "memory-context-summary", afterDisclosure: true)
         let contextHeight = popover.frame.height
         try selectMemoryTab(.details, in: popover)
         try await capture(popover, name: "memory-context", afterDisclosure: true)
         XCTAssertGreaterThan(popover.frame.height, contextHeight)
-        try assertMemoryDetailsFit(in: popover)
+        try assertScrollableMemoryDetails(in: popover)
+        XCTAssertEqual(menu.tab, .details)
+        workspace.status?.phase = .loaded
         XCTAssertEqual(workspace.memoryAttempt?.peakPressure, .warning)
         XCTAssertEqual(workspace.memoryAttempt?.outcome, "Loaded")
         XCTAssertEqual(workspace.status?.memory?.extraContextTokens, 200)
@@ -176,10 +195,15 @@ import XCTest
         try await capture(popover, name: "memory-idle-growth", afterDisclosure: true)
         workspace.status?.memory = expanded.modelMemory
 
-        // The model breakdown and system explanation should fit together
-        // without scrolling, even after resizing the context with details open.
+        // All source cards remain reachable below the fixed tabs, even after
+        // resizing the context while Details is open.
         try await capture(popover, name: "memory-system", afterDisclosure: true)
-        try assertMemoryDetailsFit(in: popover)
+        try assertScrollableMemoryDetails(in: popover)
+        XCTAssertEqual(menu.board.chatStrip.groups.last?.columns, [["32K"]])
+        preferences.options.privacy = true
+        try await waitUntil { menu.board.chatStrip.groups.isEmpty }
+        XCTAssertEqual(menu.board.chatStrip.spoken, "Hancho")
+        preferences.options.privacy = false
         workspace.memoryPressureChanged(.critical)
         await workspace.task?.value
         XCTAssertNil(workspace.status)
@@ -187,6 +211,10 @@ import XCTest
         XCTAssertEqual(workspace.memoryAttempt?.outcome, "Released")
         XCTAssertNil(workspace.memoryAttempt?.failure)
         try await capture(popover, name: "memory-released", afterDisclosure: true)
+        XCTAssertTrue(popover.isVisible)
+        try assertCompactMemoryButton(in: window)
+        XCTAssertNil(menu.board.sample.model)
+        XCTAssertNil(menu.item)
         await workspace.shutdown()
     }
 
@@ -196,11 +224,12 @@ import XCTest
         XCTAssertLessThan(status.bounds.width, 110, file: file, line: line)
     }
 
-    private func assertMemoryDetailsFit(in popover: NSWindow, file: StaticString = #filePath, line: UInt = #line) throws {
+    private func assertScrollableMemoryDetails(in popover: NSWindow, file: StaticString = #filePath, line: UInt = #line) throws {
         let content = try XCTUnwrap(popover.contentView, file: file, line: line)
         let scroll = try XCTUnwrap(find(NSScrollView.self, in: content), file: file, line: line)
         let document = try XCTUnwrap(scroll.documentView, file: file, line: line)
-        XCTAssertLessThanOrEqual(document.bounds.height, scroll.contentView.bounds.height + 1, file: file, line: line)
+        XCTAssertGreaterThan(scroll.contentView.bounds.height, 200, file: file, line: line)
+        XCTAssertGreaterThan(document.bounds.height, scroll.contentView.bounds.height, file: file, line: line)
         XCTAssertLessThan(popover.frame.height, 580, file: file, line: line)
     }
 
@@ -1099,8 +1128,9 @@ import XCTest
         await workspace.shutdown()
     }
 
-    private func chatWindow(_ workspace: Workspace, openRecovery: @escaping () -> Void = {}) -> NSWindow {
-        let controller = NSHostingController(rootView: ChatWindow(workspace: workspace, openRecovery: openRecovery))
+    private func chatWindow(_ workspace: Workspace, menu: MemoryMenuController? = nil) -> NSWindow {
+        let menu = menu ?? MemoryMenuController(workspace: workspace, updater: AppUpdater())
+        let controller = NSHostingController(rootView: ChatWindow(workspace: workspace, memoryMenu: menu))
         controller.sizingOptions = []
         // Match the app scene so the transcript can scroll beneath the unified toolbar.
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 700),

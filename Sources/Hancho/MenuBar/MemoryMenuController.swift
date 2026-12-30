@@ -52,6 +52,12 @@ final class MemoryMenuController: NSObject {
     var eventLog = MemoryEventLog()
     var board: MemoryBoard
     var panelLimit: CGFloat = 540
+    var chatPresented = false {
+        didSet { if oldValue != chatPresented { schedule() } }
+    }
+    var chatVisible = false {
+        didSet { if !observing && chatVisible { observe() } }
+    }
     @ObservationIgnored var openWindow: ((String) -> Void)?
     @ObservationIgnored var openAppSettings: (() -> Void)?
 
@@ -67,7 +73,8 @@ final class MemoryMenuController: NSObject {
     @ObservationIgnored private var outsideClick: Any?
     @ObservationIgnored private var localClick: Any?
     @ObservationIgnored private var dismissedEventNumber: Int?
-    @ObservationIgnored private var started = false
+    @ObservationIgnored private var observing = false
+    private var started = false
     @ObservationIgnored private var fittingWidth: CGFloat?
 
     init(workspace: Workspace?, updater: AppUpdater, preferences: MemoryPreferences = MemoryPreferences(),
@@ -101,11 +108,12 @@ final class MemoryMenuController: NSObject {
                                                           name: NSWorkspace.didActivateApplicationNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(displayChanged),
                                                           name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
-        observe()
+        if !observing { observe() }
     }
 
     func stop() {
         started = false
+        chatVisible = false
         deactivate()
         updateObservation = nil
         NotificationCenter.default.removeObserver(self)
@@ -132,18 +140,30 @@ final class MemoryMenuController: NSObject {
     /// Observe model transitions independently of the VM timer. In particular,
     /// a release under pressure must remove the model from the strip immediately.
     private func observe() {
-        guard started else { return }
+        observing = started || chatVisible
+        guard observing else {
+            ticking?.cancel()
+            return
+        }
         withObservationTracking {
+            _ = started
+            _ = chatVisible
             _ = preferences.options
             _ = preferences.layout
-            if preferences.options.enabled {
+            if preferences.options.enabled || chatVisible {
                 _ = workspace?.status
                 _ = workspace?.memoryAttempt
             }
         } onChange: { [weak self] in
             Task { @MainActor in self?.observe() }
         }
-        guard preferences.options.enabled else { deactivate(); return }
+        // The chat window uses the same samples even with the status item off.
+        // Only an installed status item records diagnostics or sends alerts.
+        guard started, preferences.options.enabled else {
+            if item != nil { deactivate() }
+            if chatVisible { refresh() } else { ticking?.cancel() }
+            return
+        }
         if item == nil {
             let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             status.autosaveName = "HanchoMemory"
@@ -167,12 +187,12 @@ final class MemoryMenuController: NSObject {
         }
         let previous = board
         board = MemoryBoard(sample: sample, options: options, layout: preferences.layout)
+        schedule()
         guard started, item != nil else { return }
         eventLog.record(board, after: previous, level: preferences.logLevel)
         let changes = alerts.changes(board)
         if !options.privacy { notifications.deliver(changes) }
         drawStrip()
-        schedule()
     }
 
     func resetHistory() {
@@ -182,8 +202,9 @@ final class MemoryMenuController: NSObject {
 
     private func schedule() {
         ticking?.cancel()
-        guard started, item != nil else { return }
-        let interval = panel == nil && !preferences.options.maskScreenSharing ? preferences.options.refreshSeconds : 1
+        guard chatVisible || (started && item != nil) else { return }
+        let interval = panel != nil || chatPresented || preferences.options.maskScreenSharing
+            ? 1 : (item == nil ? 2 : preferences.options.refreshSeconds)
         ticking = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(interval), tolerance: .milliseconds(150)) }
             catch { return }
@@ -264,6 +285,25 @@ final class MemoryMenuController: NSObject {
 
     @objc func openPreferences() { show(page: .general) }
 
+    // Only one dashboard is visible at a time. Both presentations use the
+    // same preferences, readings and actions, and start with fresh navigation.
+    private func resetDashboard(tab: MemoryOptions.Tab, page: MemorySettingsPage? = nil) {
+        self.tab = tab
+        settings = page
+        customizing = false
+        expanded.removeAll()
+        recording = false
+    }
+
+    func toggleChatPopover() {
+        if chatPresented { dismiss(); return }
+        dismiss()
+        refresh()
+        resetDashboard(tab: board.sample.model == nil ? .overview : preferences.options.initialTab)
+        panelLimit = 540
+        chatPresented = true
+    }
+
     func show(tab: MemoryOptions.Tab? = nil, page: MemorySettingsPage? = nil) {
         if !preferences.options.enabled { preferences.options.enabled = true }
         if item == nil, started {
@@ -275,10 +315,8 @@ final class MemoryMenuController: NSObject {
         }
         guard let button = item?.button else { return }
         dismissedEventNumber = nil
-        self.tab = tab ?? preferences.options.initialTab
-        settings = page
-        customizing = false
-        expanded.removeAll()
+        chatPresented = false
+        resetDashboard(tab: tab ?? preferences.options.initialTab, page: page)
         if panel == nil {
             let panel = MemoryPanel(menu: self)
             self.panel = panel
@@ -342,6 +380,7 @@ final class MemoryMenuController: NSObject {
     }
 
     func dismiss(pressNumber: Int? = nil) {
+        chatPresented = false
         dismissedEventNumber = pressNumber
         if let outsideClick { NSEvent.removeMonitor(outsideClick) }
         if let localClick { NSEvent.removeMonitor(localClick) }
