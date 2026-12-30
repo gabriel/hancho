@@ -156,6 +156,7 @@ struct MemoryMenuView: View {
                     .frame(height: 28)
                     .background(.blue.opacity(0.10), in: Capsule())
                 }
+                .layoutPriority(menu.tab == .overview ? 1 : 0)
                 .accessibilityLabel("Recover Memory")
                 .help("Review apps and processes you could close")
             }

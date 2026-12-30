@@ -557,7 +557,7 @@ extension ChatWindowTests {
         menu.openWindow = { opened = $0 }
         let details = try XCTUnwrap(menu.panel)
         try await capture(details, name: "menu-recovery-action")
-        try click(NSPoint(x: 150, y: 24), in: details)
+        try click(NSPoint(x: 184, y: 24), in: details)
         try await waitFor("Recovery opens from Details") { opened == "memory-recovery" && menu.panel == nil }
         menu.show()
         preferences.options.enabled = false
