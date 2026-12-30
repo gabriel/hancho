@@ -28,7 +28,7 @@
 }
 
 * { box-sizing: border-box; }
-body, h1, h2, h3, p, fieldset { margin: 0; }
+body, h1, h2, h3, p, figure { margin: 0; }
 h1, h2, h3 { line-height: 1.06; letter-spacing: -.055em; text-wrap: balance; }
 h2 { font-size: clamp(2.5rem, 4.4vw, 4.25rem); }
 h3 { font-size: 1.5rem; letter-spacing: -.04em; }
@@ -38,12 +38,12 @@ strong { color: var(--ink); font-weight: 650; }
 a { color: inherit; text-underline-offset: .18em; }
 a:hover, button:hover { color: var(--rust); }
 button, input, select { font: inherit; color: inherit; }
-button, select, label:has(input[type="radio"]) { cursor: pointer; }
+button, select { cursor: pointer; }
 button { border: none; background: none; padding: 0; font-weight: 650; }
 svg { width: 1.15em; height: 1.15em; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none; }
 :focus-visible { outline: 3px solid #167496; outline-offset: 5px; }
 [hidden] { display: none !important; }
-.sr-only, .skip:not(:focus), input[type="radio"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .skip:focus { position: absolute; top: 1rem; left: 1rem; z-index: 2; background: white; padding: .6rem; }
 .wrap { width: min(86%, 76rem); margin-inline: auto; }
 
@@ -87,26 +87,19 @@ h1 em { font-size: 1.1em; font-weight: 505; }
 .missing .brand { width: fit-content; margin-bottom: 5rem; }
 .missing .button { margin-top: 2rem; }
 
-/* Native window previews. The radio group also works without JavaScript. */
-.tour { color: var(--paper); background: var(--ink); }
-.tour .wrap { display: grid; align-items: center; grid-template-columns: 34% 60%; gap: 6%; padding-block: var(--space); }
-.tour h2 { font-size: clamp(2.25rem, 4vw, 3.6rem); }
-.tour em { color: #ffac80; }
-fieldset { border: 0; padding: 0; margin-top: 1.5rem; min-width: 0; }
-.tour label { position: relative; display: block; border-left: 2px solid #406169; padding: .85rem 0 .85rem 1.55rem; }
-.tour label:has(:checked) { border-color: #ff8553; }
-.tour a:focus-visible, .tour label:has(:focus-visible) { outline: 2px solid #ffd2ae; outline-offset: 4px; }
-.tour strong { display: block; margin-bottom: .32rem; font-size: clamp(1.25rem, 1.7vw, 1.58rem); letter-spacing: -.04em; color: #fffaea; }
-.tour label:has(:checked) strong, .tour label:hover strong { color: #ffac80; }
-.tour span { color: #d1dfdd; font-size: clamp(1rem, 1.17vw, 1.1rem); text-wrap: pretty; }
-.windows { display: grid; place-items: center; }
-.windows a { visibility: hidden; grid-area: 1/1; width: 100%; cursor: zoom-in; border-radius: 1.25rem; }
-.windows img { display: block; width: 100%; height: auto; filter: drop-shadow(0 18px 24px #001d2380); }
-#menu-bar-preview { max-width: min(25rem, 85%); }
-.tour:has([value="models"]:checked) #models-preview,
-.tour:has([value="families"]:checked) #families-preview,
-.tour:has([value="chat"]:checked) #chat-preview,
-.tour:has([value="menu-bar"]:checked) #menu-bar-preview { visibility: visible; }
+/* Native window previews */
+.tour { color: var(--paper); background: var(--ink); padding-block: var(--space); }
+.tour em, .tour figcaption a { color: #ffac80; }
+.tour figure { display: grid; grid-template-columns: 32% 62%; gap: 6%; align-items: center; margin-top: calc(var(--space) * .6); }
+.tour figure + figure { border-top: 1px solid #406169; padding-top: calc(var(--space) * .6); }
+.tour h3 { font-size: clamp(1.6rem, 2.4vw, 2.15rem); }
+.tour p { color: #d1dfdd; font-size: 1.04rem; margin-block: 1rem; text-wrap: pretty; }
+.tour strong, .tour figcaption a:hover { color: var(--paper); }
+.tour figcaption a { font-weight: 650; }
+.tour a:focus-visible { outline-color: #ffd2ae; }
+.tour figure > a { display: block; cursor: zoom-in; margin-inline: auto; width: 100%; border-radius: 1.25rem; }
+.tour img { display: block; width: 100%; height: auto; filter: drop-shadow(0 18px 24px #001d2380); }
+.menu-preview { max-width: 22.25rem; }
 
 /* Local inference */
 .benefits { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.5rem 5%; padding-block: var(--space); }
@@ -137,9 +130,7 @@ footer nav { font-size: .94rem; }
   .intro { padding-bottom: 21vw; }
   .intro p { max-width: 45vw; }
   .actions { margin-top: 1.5rem; }
-  .tour .wrap { grid-template-columns: 39% 57%; gap: 4%; }
-  .tour label { padding: .7rem 0 .7rem 1rem; }
-  fieldset { margin-top: 1.25rem; }
+  .tour figure { grid-template-columns: 38% 58%; gap: 4%; }
   .start .wrap { grid-template-columns: 42% 52%; gap: 6%; }
 }
 @media (max-width: 50rem) {
@@ -152,13 +143,9 @@ footer nav { font-size: .94rem; }
   .intro { padding-block: 2.8rem 48vw; }
   .intro p { max-width: min(26em, 85%); }
   h1 { font-size: clamp(2.6rem, 9.45vw, 4rem); }
-  .tour .wrap, .start .wrap { display: block; }
-  .tour fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem 1rem; }
-  .tour label { padding: .35rem 0 .35rem .8rem; }
-  .tour strong { font-size: 1.1rem; }
-  .tour span { display: block; font-size: .93rem; line-height: 1.4; }
-  .tour .windows { margin-top: 1.75rem; }
-  .tour h2 { font-size: 2.65rem; }
+  .tour figure, .start .wrap { display: block; }
+  .tour figcaption { margin-bottom: 1.75rem; }
+  .tour p { font-size: 1rem; }
   .start .setup { margin-top: 3.5rem; }
   .benefits { grid-template-columns: 1fr; gap: 2rem; }
   footer { flex-wrap: wrap; gap: 1rem; }
@@ -188,7 +175,7 @@ footer nav { font-size: .94rem; }
   .actions { gap: 1.1rem; }
   .actions a { font-size: .91rem; }
   h1 { font-size: 9.65vw; }
-  h2, .tour h2 { font-size: 2.35rem; }
+  h2 { font-size: 2.35rem; }
 }
 @media (max-width: 23rem) {
   .actions { gap: .8rem; }
