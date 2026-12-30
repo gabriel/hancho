@@ -9,10 +9,9 @@ on:
 permissions:
   contents: read
 
+# Let new pushes reach the Linux wait immediately. Keep PRs serialized per ref.
 concurrency:
-  group: hancho-${{ github.ref }}
-  # Let the active run quit the app and restore the Debug bundle. A new push
-  # replaces the pending run while the active one finishes.
+  group: hancho-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -34,7 +33,41 @@ jobs:
           npm test
           npm run build
 
+  main-queue:
+    name: Give pull requests priority on the Mac mini
+    if: github.event_name == 'push' && github.actor == 'gabriel'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+    # Only replace the Linux wait. Never interrupt a Mac job or a manual rerun.
+    concurrency:
+      group: hancho-main-queue-${{ github.run_attempt > 1 && github.run_id || 'latest' }}
+      cancel-in-progress: true
+    steps:
+      - name: Batch main pushes and yield to active PR checks for up to 15 minutes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=pull_request&actor=gabriel&per_page=100&exclude_pull_requests=true"
+          while ((SECONDS < 900)); do
+            sleep 30
+            if ! active=$(timeout 15s gh api "$runs" | jq --arg repo "$GITHUB_REPOSITORY" '
+              [.workflow_runs[] | select(.head_repository.full_name == $repo and .status != "completed")] | length
+            '); then
+              echo "::warning::Cannot read the PR queue. Proceeding with the main build."
+              break
+            fi
+            echo "$active active PR runs"
+            if ((active == 0)); then break; fi
+          done
+
   macos:
+    needs: main-queue
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'push' || github.actor != 'gabriel' || needs.main-queue.result == 'success')
     uses: gabriel/macos-release/.github/workflows/runner-ci.yml@3995cf910e8ea736017498cb14e0385cd09bafa0
     with:
       repository: gabriel/hancho

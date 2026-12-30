@@ -98,6 +98,12 @@ case "${1:-}" in
       python3 -B scripts/libraries.py
     else
       debug_app="$("$tool" debug-app path)"
+      if [[ "$1" == --test-built ]]; then
+        # Bound a hung test and Xcode's own teardown inside the staging
+        # helper so it can swap the Debug app back before releasing the GUI.
+        xcode=(/usr/bin/timeout -v -k 30s 5m "${xcode[@]}"
+               -test-timeouts-enabled YES -default-test-execution-time-allowance 120)
+      fi
       "$tool" debug-app test "$host" "${xcode[@]}" \
         CONFIGURATION_BUILD_DIR="${debug_app%/*}" test-without-building
     fi
