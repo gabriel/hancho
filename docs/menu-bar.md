@@ -4,6 +4,16 @@ Click the memory chip to check memory while another app is in front. The
 panel stays available when you close the chat window. Quitting Hancho stops
 monitoring. You can hide or restore the item in **Hancho → Settings → Menu Bar**.
 
+## Load and unload a model
+
+Choose an installed model from the picker below the readings and click
+**Load**. The picker defaults to the current chat’s model when available.
+Choosing another model here leaves the chat’s selection unchanged. Once a
+model is loaded, its name and **Unload** replace the picker and **Load**.
+
+Use the row below to **Open Hancho**, browse **Local Models** or open the
+gear menu for settings and updates.
+
 ## Reading the strip
 
 The default strip starts with the share of physical memory that is free or
@@ -22,7 +32,7 @@ with a chevron for details such as the context fit, resize or last attempt.
 Click a capacity reading to flip between used and left. Click an attempt
 time to switch between relative and clock time.
 
-- **Unified Memory** uses the same free and cached bytes as the chat toolbar.
+- **Free** under **Unified Memory** includes cached memory, as in the chat toolbar.
   Pageable app memory is in use. Including it shows how much macOS might
   make available through compression or swap. Click the heading for up
   to one minute of readings. Hover over the graph to inspect a sample.
@@ -92,8 +102,7 @@ Display. The back arrow returns to the same list. **Done** finishes editing.
   **Show Alerts Only** filters your pins to those needing attention.
 - **Peak Marks** indicate session highs on capacity bars and rings. In
   **Left** mode a mark shows the least remaining space observed.
-- From the gear, open Hancho, Local Models, settings or the updater. The copy
-  button renders **Overview** or a single card as a PNG, without
+- The copy button renders **Overview** or a single card as a PNG without
   capturing other windows.
 
 ## Alerts and privacy

@@ -81,7 +81,7 @@ import XCTest
         XCTAssertEqual(log.lines, before)
         for _ in 0..<120 { log.record(next, after: next, level: .debug) }
         XCTAssertEqual(log.lines.count, 100)
-        XCTAssertTrue(log.lines.allSatisfy { $0.contains("Free + cached") })
+        XCTAssertTrue(log.lines.allSatisfy { $0.contains("[Debug] Free 4 GiB") })
     }
 
     func testCommandUsesOnlyItsOwnLinkAndPreservesConflicts() throws {
@@ -133,6 +133,7 @@ import XCTest
         var options = MemoryOptions()
         let left = MemoryBoard(sample: sample, options: options, layout: .init())
         let rows = Dictionary(uniqueKeysWithValues: left.rows.map { ($0.id, $0) })
+        XCTAssertEqual(rows[.ram]?.label, "Free")
         XCTAssertEqual(rows[.ram]?.value, "4 GiB")
         XCTAssertEqual(rows[.available]?.value, MemoryReading.bytes(Fixture.gib * 15 / 2))
         XCTAssertEqual(rows[.ram]?.fraction, 0.125)
@@ -150,6 +151,7 @@ import XCTest
         XCTAssertEqual(left.pinned.map(\.id), [.buffers, .window])
         options.amount = .used
         let used = MemoryBoard(sample: sample, options: options, layout: .init())
+        XCTAssertEqual(used.priority.first?.label, "RAM used")
         XCTAssertEqual(used.priority.first?.value, "28 GiB")
         XCTAssertEqual(used.priority.first?.level, .warning)
         XCTAssertEqual(used.rows.first { $0.id == .usage }?.fraction, Double(2_808) / 32_768)
@@ -405,9 +407,24 @@ extension ChatWindowTests {
         menu.show()
         let panel = try XCTUnwrap(menu.panel)
         try await capture(panel, name: "menu-gguf")
-        try click(NSPoint(x: 210, y: 73), in: panel)
+        let modelAction = NSPoint(x: 310, y: 112)
+        try click(modelAction, in: panel)
         try await settle { workspace.status == nil && menu.board.sample.model == nil }
         XCTAssertFalse(menu.board.rows.contains { $0.id == .buffers || $0.id == .usage })
+
+        let other = root.appending(path: "Another local model with a long name (Q4_K_M).gguf")
+        try TinyModel.write(to: other)
+        workspace.openFile(other, for: nil)
+        try await settle { workspace.installed.contains(other.path) }
+        menu.loadModelID = other.path
+        try await capture(panel, name: "menu-picker")
+        XCTAssertNil(workspace.status)
+        try click(modelAction, in: panel)
+        try await settle { menu.board.sample.model?.id == other.path }
+        XCTAssertEqual(workspace.history.chat.model, model.path)
+        try await capture(panel, name: "menu-loaded")
+        try click(modelAction, in: panel)
+        try await settle { workspace.status == nil }
         menu.stop()
         await workspace.shutdown()
     }
@@ -473,7 +490,7 @@ extension ChatWindowTests {
         XCTAssertEqual(menu.board.rows.first(where: { $0.id == .ram })?.value, "28 GiB")
         try click(NSPoint(x: 229, y: panel.frame.height - 102), in: panel)
         try await waitFor("Clicking again restores Left") { menu.board.options.amount == .left }
-        try click(NSPoint(x: 230, y: 24), in: panel)
+        try click(NSPoint(x: 286, y: 24), in: panel)
         try await waitFor("Customize starts") { menu.customizing }
         try await capture(panel, name: "menu-customize")
         try click(NSPoint(x: 32, y: panel.frame.height - 133), in: panel)

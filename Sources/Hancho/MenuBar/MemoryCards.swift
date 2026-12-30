@@ -110,14 +110,15 @@ struct MemoryOverviewView: View {
                 }
                 .font(.system(size: 12))
             }
-            if board.sample.model == nil {
+            // Copied overviews omit the interactive model row.
+            if menu == nil, board.sample.model == nil {
                 HStack(spacing: 6) {
                     Image(systemName: "cpu")
                     Text("No model loaded")
                     Spacer()
                 }
                 .font(.system(size: 12)).foregroundStyle(.secondary)
-            } else if !pins.contains(where: { $0.id == .buffers }), let model = board.sample.model {
+            } else if menu == nil, !pins.contains(where: { $0.id == .buffers }), let model = board.sample.model {
                 HStack(spacing: 5) {
                     Image(systemName: "cpu")
                     Text(board.title(.model)).lineLimit(1)

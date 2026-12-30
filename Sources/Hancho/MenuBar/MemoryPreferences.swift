@@ -63,6 +63,9 @@ enum MemoryMetric: String, CaseIterable, Codable {
     case systemShortfall = "RAM shortfall"
     case metalShortfall = "Metal shortfall"
 
+    // Keep the raw value stable for saved layouts and drag identifiers.
+    var title: String { self == .ram ? "Free" : rawValue }
+
     var source: MemorySource {
         MemorySource.allCases.first { $0.metrics.contains(self) }!
     }

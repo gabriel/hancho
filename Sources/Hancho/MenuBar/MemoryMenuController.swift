@@ -31,6 +31,8 @@ final class MemoryMenuController: NSObject {
     var tab: MemoryOptions.Tab = .overview
     var settings: MemorySettingsPage?
     var customizing = false
+    // Loading a model from the menu should leave the current chat untouched.
+    var loadModelID: String?
     var expanded = Set<MemorySource>()
     var recording = false
     var shortcutError: String?

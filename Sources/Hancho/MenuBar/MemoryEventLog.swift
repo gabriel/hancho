@@ -52,7 +52,7 @@ struct MemoryEventLog {
             entry(.info, "Model buffers released")
         }
         if sample.falling, !before.falling { entry(.warning, "Free and cached memory falling fast") }
-        entry(.debug, "Free + cached \(amount(sample.system.freeAndCached)) · Metal \(amount(sample.system.metal)) · swap \(amount(sample.system.swap))")
+        entry(.debug, "\(MemoryMetric.ram.title) \(amount(sample.system.freeAndCached)) · Metal \(amount(sample.system.metal)) · swap \(amount(sample.system.swap))")
         if lines.count > 100 { lines.removeFirst(lines.count - 100) }
     }
 }
