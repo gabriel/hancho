@@ -13,7 +13,9 @@ import XCTest
         let workspace = try Workspace(database: database, modelStorage: .init(override: root), runtime: NativeRuntime())
         removeFixture(root, afterClosing: workspace)
         var openedRecovery = false
-        let window = chatWindow(workspace) { openedRecovery = true }
+        let menu = MemoryMenuController(workspace: workspace, updater: AppUpdater())
+        menu.openWindow = { openedRecovery = $0 == "memory-recovery" }
+        let window = chatWindow(workspace, menu: menu)
         window.appearance = NSAppearance(named: .darkAqua)
         window.makeKeyAndOrderFront(nil)
         defer { close(window) }
@@ -65,7 +67,12 @@ import XCTest
         XCTAssertNil(workspace.status)
         XCTAssertEqual(workspace.memoryAttempt?.failure?.shortfallBytes, 1_434_188_800)
 
-        let window = chatWindow(workspace)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: root.lastPathComponent))
+        defer { defaults.removePersistentDomain(forName: root.lastPathComponent) }
+        let preferences = MemoryPreferences(defaults: defaults)
+        preferences.options.enabled = false
+        let menu = MemoryMenuController(workspace: workspace, updater: AppUpdater(), preferences: preferences)
+        let window = chatWindow(workspace, menu: menu)
         window.appearance = NSAppearance(named: .darkAqua)
         window.makeKeyAndOrderFront(nil)
         defer { close(window) }
@@ -106,6 +113,14 @@ import XCTest
         workspace.observeLoad(ModelEvent(type: .loading, fraction: 0.52), model: model)
         XCTAssertNil(workspace.memoryAttempt?.failure)
         try await capture(popover, name: "memory-loading")
+        let progress = try XCTUnwrap(menu.board.rows.first { $0.id == .buffers })
+        XCTAssertEqual(progress.fraction, 0.52)
+        XCTAssertEqual(progress.compact, "52%")
+        XCTAssertEqual(menu.board.chatStrip.groups.first { $0.symbol == "cpu" }?.columns, [["52%"]])
+        try await capture(window, name: "memory-toolbar-loading")
+        workspace.observeLoad(ModelEvent(type: .loading, fraction: 1), model: model)
+        try await waitUntil { menu.board.sample.model?.loadProgress == 1 }
+        XCTAssertEqual(menu.board.rows.first { $0.id == .buffers }?.value, "Preparing context…")
         workspace.memoryPressureChanged(.warning)
         let loaded = try JSONDecoder().decode(ModelEvent.self, from: Data("""
             {"type":"loaded","modelMemory":{"weightBytes":13111281664,"contextBytes":141852672,
@@ -119,13 +134,25 @@ import XCTest
         workspace.status?.lastUsage = LocalModelUsage(inputTokens: 2656, cachedInputTokens: 2614, outputTokens: 152)
         workspace.finishInference()
         try await capture(window, name: "memory-toolbar-loaded")
-        try assertCompactMemoryButton(in: window)
+        XCTAssertNil(menu.item)
+        XCTAssertEqual(menu.board.chatStrip.groups.map(\.symbol), ["memorychip", "cpu", "square.stack.3d.up"])
+        let toolbar = try XCTUnwrap(window.toolbar?.visibleItems)
+        XCTAssertTrue(toolbar.contains { $0.label == "Models" })
+        let button = try XCTUnwrap(toolbar.last?.view)
+        XCTAssertGreaterThan(button.bounds.width, 110)
+        XCTAssertLessThan(button.bounds.width, 300)
+        XCTAssertTrue(popover.isVisible)
+        workspace.status?.phase = .running
+        try await waitUntil { menu.board.sample.model?.phase == .running }
+        XCTAssertTrue(menu.board.chatStrip.spoken.contains("Running"))
         try await capture(popover, name: "memory-context-summary", afterDisclosure: true)
         let contextHeight = popover.frame.height
         try selectMemoryTab(.details, in: popover)
         try await capture(popover, name: "memory-context", afterDisclosure: true)
         XCTAssertGreaterThan(popover.frame.height, contextHeight)
-        try assertMemoryDetailsFit(in: popover)
+        try assertScrollableMemoryDetails(in: popover)
+        XCTAssertEqual(menu.tab, .details)
+        workspace.status?.phase = .loaded
         XCTAssertEqual(workspace.memoryAttempt?.peakPressure, .warning)
         XCTAssertEqual(workspace.memoryAttempt?.outcome, "Loaded")
         XCTAssertEqual(workspace.status?.memory?.extraContextTokens, 200)
@@ -176,10 +203,15 @@ import XCTest
         try await capture(popover, name: "memory-idle-growth", afterDisclosure: true)
         workspace.status?.memory = expanded.modelMemory
 
-        // The model breakdown and system explanation should fit together
-        // without scrolling, even after resizing the context with details open.
+        // All source cards remain reachable below the fixed tabs, even after
+        // resizing the context while Details is open.
         try await capture(popover, name: "memory-system", afterDisclosure: true)
-        try assertMemoryDetailsFit(in: popover)
+        try assertScrollableMemoryDetails(in: popover)
+        XCTAssertEqual(menu.board.chatStrip.groups.last?.columns, [["32K"]])
+        preferences.options.privacy = true
+        try await waitUntil { menu.board.chatStrip.groups.isEmpty }
+        XCTAssertEqual(menu.board.chatStrip.spoken, "Hancho")
+        preferences.options.privacy = false
         workspace.memoryPressureChanged(.critical)
         await workspace.task?.value
         XCTAssertNil(workspace.status)
@@ -187,6 +219,10 @@ import XCTest
         XCTAssertEqual(workspace.memoryAttempt?.outcome, "Released")
         XCTAssertNil(workspace.memoryAttempt?.failure)
         try await capture(popover, name: "memory-released", afterDisclosure: true)
+        XCTAssertTrue(popover.isVisible)
+        try assertCompactMemoryButton(in: window)
+        XCTAssertNil(menu.board.sample.model)
+        XCTAssertNil(menu.item)
         await workspace.shutdown()
     }
 
@@ -196,11 +232,12 @@ import XCTest
         XCTAssertLessThan(status.bounds.width, 110, file: file, line: line)
     }
 
-    private func assertMemoryDetailsFit(in popover: NSWindow, file: StaticString = #filePath, line: UInt = #line) throws {
+    private func assertScrollableMemoryDetails(in popover: NSWindow, file: StaticString = #filePath, line: UInt = #line) throws {
         let content = try XCTUnwrap(popover.contentView, file: file, line: line)
         let scroll = try XCTUnwrap(find(NSScrollView.self, in: content), file: file, line: line)
         let document = try XCTUnwrap(scroll.documentView, file: file, line: line)
-        XCTAssertLessThanOrEqual(document.bounds.height, scroll.contentView.bounds.height + 1, file: file, line: line)
+        XCTAssertGreaterThan(scroll.contentView.bounds.height, 200, file: file, line: line)
+        XCTAssertGreaterThan(document.bounds.height, scroll.contentView.bounds.height, file: file, line: line)
         XCTAssertLessThan(popover.frame.height, 580, file: file, line: line)
     }
 
@@ -479,7 +516,7 @@ import XCTest
         window.contentViewController = nil
         window.toolbar = nil
         window.title = ""
-        let picker = LocalModelPicker(workspace: workspace, selection: model.id, showsRecents: true,
+        let picker = LocalModelPicker(workspace: workspace, selection: model.id,
                                       select: { _ in }, configure: {})
         window.contentViewController = NSHostingController(rootView: picker)
         window.setContentSize(NSSize(width: 440, height: 520))
@@ -722,6 +759,60 @@ import XCTest
         XCTAssertEqual(workspace.history.chat.model, model.id)
         XCTAssertNil(workspace.memoryAttempt)
         XCTAssertEqual(list.selectedRow, -1)
+        await workspace.shutdown()
+    }
+
+    func testPickerOpensExactCatalogVariantAndKeepsSavedFilters() async throws {
+        let (workspace, window, defaults) = try modelsWindow()
+        defer { close(window) }
+        let model = try XCTUnwrap(workspace.models.first { $0.id == "qwen4-35b-a3b-iq3_xxs" })
+        workspace.catalogRequest = SetupRequest(model: model, target: workspace.modelTarget)
+        try await capture(window, name: "picker-catalog", afterDisclosure: true)
+        let list = try modelList(in: window)
+        let selected = try XCTUnwrap(list.selectedRowIndexes.first)
+        XCTAssertEqual(try modelName(at: selected, in: list), model.name)
+        XCTAssertTrue(list.visibleRect.intersects(list.rect(ofRow: selected + 1)))
+        XCTAssertNil(workspace.history.chat.model)
+        defaults.set("Downloaded", forKey: "localModels.downloadFilter")
+        try await waitUntil { list.selectedRow == -1 }
+        workspace.catalogRequest = SetupRequest(model: model, target: workspace.modelTarget)
+        try await waitUntil { window.attachedSheet != nil }
+        XCTAssertNotNil(window.attachedSheet)
+        XCTAssertEqual(defaults.string(forKey: "localModels.downloadFilter"), "Downloaded")
+        if let sheet = window.attachedSheet { window.endSheet(sheet) }
+        await workspace.shutdown()
+    }
+
+    func testChatPickerLoadsAndUnloadsWithoutSending() async throws {
+        let (workspace, window, _) = try modelsWindow()
+        defer { close(window) }
+        let file = workspace.modelsDirectory.appending(path: "Picker.gguf")
+        try FileManager.default.createDirectory(at: workspace.modelsDirectory, withIntermediateDirectories: true)
+        try TinyModel.write(to: file)
+        workspace.openFile(file, for: nil)
+        await workspace.task?.value
+        let model = try XCTUnwrap(workspace.files.first)
+        let picker = LocalModelPicker(workspace: workspace, selection: nil, select: { _ in
+            XCTFail("Clicking the action should not also trigger the model row")
+        }, configure: {})
+        window.contentViewController = NSHostingController(rootView: picker)
+        window.setContentSize(NSSize(width: 440, height: 380))
+        try await capture(window, name: "picker-install")
+        // Installed is the first section before any model has been selected.
+        let action = NSPoint(x: 394, y: 286)
+        try click(action, in: window)
+        try await waitUntil { workspace.history.chat.model == model.id }
+        await workspace.task?.value
+        try await capture(window, name: "picker-resident")
+        XCTAssertEqual(workspace.history.chat.model, model.id)
+        XCTAssertEqual(workspace.status?.phase, .loaded)
+        // The same model now appears twice. Exercise Unload on the second
+        // copy to catch a blank Installed row when Recent has the same ID.
+        try click(NSPoint(x: action.x, y: action.y - 67), in: window)
+        try await waitUntil { workspace.status == nil }
+        XCTAssertNil(workspace.status)
+        XCTAssertEqual(workspace.history.chat.model, model.id)
+        XCTAssertTrue(workspace.history.turns.isEmpty)
         await workspace.shutdown()
     }
 
@@ -1148,8 +1239,9 @@ import XCTest
     }
 
     private func chatWindow(_ workspace: Workspace, defaults: UserDefaults = .standard,
-                            openRecovery: @escaping () -> Void = {}) -> NSWindow {
-        let controller = NSHostingController(rootView: ChatWindow(workspace: workspace, openRecovery: openRecovery)
+                            menu: MemoryMenuController? = nil) -> NSWindow {
+        let menu = menu ?? MemoryMenuController(workspace: workspace, updater: AppUpdater())
+        let controller = NSHostingController(rootView: ChatWindow(workspace: workspace, memoryMenu: menu)
             .defaultAppStorage(defaults))
         controller.sizingOptions = []
         // Match the app scene so the transcript can scroll beneath the unified toolbar.

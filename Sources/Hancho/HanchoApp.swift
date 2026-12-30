@@ -23,7 +23,7 @@ struct HanchoApp: App {
         Window("Hancho", id: "main") {
             switch delegate.workspace {
             case .success(let workspace):
-                ChatWindow(workspace: workspace, openRecovery: delegate.memoryMenu.openRecovery)
+                ChatWindow(workspace: workspace, memoryMenu: delegate.memoryMenu)
                     .onAppear(perform: connectMenu)
                     .task {
                         while !Task.isCancelled {

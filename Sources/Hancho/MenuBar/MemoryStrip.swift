@@ -100,6 +100,17 @@ struct MemoryStrip: Equatable {
     }
 }
 
+extension MemoryBoard {
+    @MainActor var chatStrip: MemoryStrip {
+        // Leave room for Models and New Chat at the minimum window width.
+        if sample.model != nil { return MemoryStrip(self, width: 260) }
+        var idle = MemoryOptions()
+        idle.privacy = options.privacy
+        let board = MemoryBoard(sample: sample, options: idle, layout: MemoryLayoutChoice(pins: [.ram]))
+        return MemoryStrip(board, width: 100)
+    }
+}
+
 struct MemoryStripView: View {
     let strip: MemoryStrip
 

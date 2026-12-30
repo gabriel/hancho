@@ -7,10 +7,15 @@ monitoring. Hide or restore the item in **Hancho → Settings → Menu Bar**.
 
 ## Load and unload a model
 
-Choose an installed model from the picker below the readings and click
-**Load**. The picker defaults to the current chat’s model when available.
-Choosing another model here leaves the chat’s selection unchanged. Once a
-model is loaded, its name and **Unload** replace the picker and **Load**.
+Click **Choose Model…** or the current model name below the readings.
+Search installed models and click **Load** on a row. Watch its progress
+or click **Cancel**. Use **Unload** on the resident model to release it.
+Loading here leaves the chat’s selection unchanged. The back arrow returns
+to the readings.
+
+Right-click a model to copy its name, copy the file path, show it in Finder
+or open it in the model catalog. Privacy Mode replaces names with numbers
+and hides these actions.
 
 Use the row below to **Open Hancho**, browse **Local Models** or open the
 gear menu for settings and updates.
@@ -56,9 +61,8 @@ time to switch between relative and clock time.
 
 ## Recover memory
 
-Choose **Recover Memory…** from the menu bar panel or the chat toolbar’s
-memory popover. In tight spaces the button reads **Recover…**. Both open
-the same window, even with no model loaded.
+Choose **Recover Memory** from the menu bar panel or the chat toolbar’s
+memory popover. Both open the same window, even with no model loaded.
 
 The RAM bar shows **Unused** in green, **Cached** in teal, **Apps** in blue
 and **Other** recoverable memory in purple. Gray is the rest of installed

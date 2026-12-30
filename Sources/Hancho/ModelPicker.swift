@@ -20,29 +20,226 @@ private extension LocalModel {
     }
 }
 
+extension LocalModelStatus {
+    var loadingPercentage: String? {
+        guard phase == .starting, let loadProgress, loadProgress < 1 else { return nil }
+        return loadProgress.formatted(.percent.precision(.fractionLength(0)).rounded(rule: .down))
+    }
+}
+
+struct ModelLoadingProgress: View {
+    let model: LocalModelStatus
+
+    var body: some View {
+        if model.phase == .starting {
+            if let progress = model.loadProgress, let percent = model.loadingPercentage {
+                ProgressView(value: progress).progressViewStyle(.linear).frame(width: 44)
+                Text(percent).monospacedDigit().fixedSize()
+            } else {
+                Text(model.title).font(.caption).fixedSize()
+            }
+        }
+    }
+}
+
+/// Both pickers use the same search and rows. The memory panel only lists
+/// installed models and never changes the conversation's selection.
 struct LocalModelPicker: View {
     let workspace: Workspace
     let selection: String?
-    var showsRecents = false
+    var menu: MemoryMenuController?
     let select: (LocalModel) -> Void
     let configure: () -> Void
+    @State private var search = ""
+    @FocusState private var focused: Bool
 
-    var body: some View {
-        let choices = workspace.pickerModels.map { model in
-            let installed = workspace.installed.contains(model.id)
+    private var masked: Bool { menu?.board.options.privacy == true }
+
+    private var choices: [ModelPickerItem<LocalModel>] {
+        let models = menu == nil ? workspace.pickerModels : workspace.models.filter {
+            workspace.installed.contains($0.id) || workspace.status?.id == $0.id
+        }
+        return models.enumerated().map { index, model in
+            let name = masked ? "Model \(index + 1)" : model.name
             return ModelPickerItem(
-                id: model.id, value: model, displayName: model.name, modelID: model.id,
+                id: model.id, value: model, displayName: name, modelID: masked ? name : model.id,
                 provider: PickerProvider(id: "fritz", displayName: "Local", groupID: "fritz"),
-                badge: installed ? .installed : .setup, isInstalled: installed,
-                details: model.pickerDetails(speed: GenerationSpeed(model))
+                isInstalled: workspace.installed.contains(model.id)
             )
         }
-        // Keep the short Recent section independent of the full Installed history.
-        let recent = workspace.recentIDs.prefix(6).compactMap { id in choices.first { $0.id == id } }
-        ModelPickerContent(
-            models: choices, recentModels: recent, selectedModelID: selection, runningModelID: workspace.status?.id,
-            selectModel: { select($0.value) }, configureLocalModels: configure, showsRecents: showsRecents
-        )
+    }
+
+    var body: some View {
+        let items = choices
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = ModelPickerData.search(items, query: query)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                if let menu {
+                    Button("Back", systemImage: "chevron.left", action: menu.back)
+                        .labelStyle(.iconOnly).help("Back to memory")
+                }
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search models", text: $search)
+                    .textFieldStyle(.plain)
+                    .focused($focused)
+                    .onSubmit {
+                        if !query.isEmpty, let first = matches.first { select(first.value) }
+                    }
+                if !search.isEmpty {
+                    Button("Clear search", systemImage: "xmark.circle.fill") {
+                        search = ""
+                        focused = true
+                    }
+                    .labelStyle(.iconOnly).foregroundStyle(.secondary)
+                }
+                Button("Local Models", systemImage: "cpu", action: configure)
+                    .modifier(FritzPanelIconControl(isEmphasized: true))
+                    .help("Local Models")
+            }
+            .padding(12)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    if matches.isEmpty {
+                        Text(query.isEmpty ? "No installed models" : "No matching models")
+                            .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 48)
+                    } else if query.isEmpty && menu == nil {
+                        let recent = workspace.recentIDs.prefix(6).compactMap { id in items.first { $0.id == id } }
+                        let sections = ModelPickerData.sections(from: items, recentModels: recent, providerOrder: [],
+                                                               selectedModelID: selection, runningModelID: workspace.status?.id)
+                        ForEach(sections) { section in
+                            Section {
+                                rows(section.models, in: section.id)
+                            } header: {
+                                Text(section.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                    .padding(.top, 10).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
+                            }
+                        }
+                    } else {
+                        rows(matches)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .buttonStyle(.plain)
+        .frame(width: menu == nil ? 440 : MemoryPanel.width, height: min(380, menu?.panelLimit ?? 380))
+        .onAppear { focused = true }
+    }
+
+    // LazyVStack flattens its sections. A model in both Recent and Installed
+    // needs two row identities while keeping the same model ID for actions.
+    private struct RowID: Hashable {
+        let section: ModelPickerSection<LocalModel>.ID?
+        let model: String
+    }
+
+    private func rows(_ items: [ModelPickerItem<LocalModel>], in section: ModelPickerSection<LocalModel>.ID? = nil) -> some View {
+        let rows = items.map { (id: RowID(section: section, model: $0.id), item: $0) }
+        return ForEach(rows, id: \.id) { row in
+            ModelPickerRow(workspace: workspace, item: row.item, selected: row.item.id == selection,
+                           menu: menu, masked: masked, select: select, configure: configure)
+        }
+    }
+}
+
+private struct ModelPickerRow: View {
+    let workspace: Workspace
+    let item: ModelPickerItem<LocalModel>
+    let selected: Bool
+    let menu: MemoryMenuController?
+    let masked: Bool
+    let select: (LocalModel) -> Void
+    let configure: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var hovered = false
+
+    private var model: LocalModel { item.value }
+    private var status: LocalModelStatus? { workspace.status.flatMap { $0.id == model.id ? $0 : nil } }
+    private var actionTitle: String {
+        switch status?.phase {
+        case .starting: "Cancel"
+        case .stopping: "Stopping…"
+        case .loaded, .running: "Unload"
+        case nil: "Load"
+        }
+    }
+    private var canToggle: Bool {
+        workspace.canToggle(item.id) && workspace.modelChange == nil && status?.phase != .running
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button { select(model) } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: selected ? "checkmark" : item.isInstalled ? "internaldrive" : "plus.circle")
+                        .foregroundStyle(selected ? Color.accentColor : .secondary)
+                        .frame(width: 16)
+                    Text(item.displayName).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    if let status { ModelLoadingProgress(model: status) }
+                }
+                .frame(minHeight: 32)
+                .contentShape(Rectangle())
+            }
+            .help(masked ? item.displayName : model.pickerDetails(speed: GenerationSpeed(model)))
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            if item.isInstalled || status != nil {
+                Button(actionTitle, action: toggle)
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .disabled(!canToggle)
+                    .accessibilityLabel("\(actionTitle) \(item.displayName)")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 2)
+        .background(.primary.opacity(selected ? 0.11 : hovered ? 0.055 : 0), in: RoundedRectangle(cornerRadius: 10))
+        .contentShape(Rectangle())
+        .onHover { hovered = $0 }
+        .contextMenu {
+            if item.isInstalled || status != nil {
+                Button(actionTitle, action: toggle).disabled(!canToggle)
+                Divider()
+            }
+            if !masked {
+                Button("Copy Name", systemImage: "doc.on.doc") { copy(model.name) }
+                if !model.isFile {
+                    Button("Copy Model ID", systemImage: "number") { copy(model.id) }
+                }
+                Button("Open in Model Catalog", systemImage: "cpu") {
+                    workspace.catalogRequest = SetupRequest(model: model, target: workspace.modelTarget)
+                    configure()
+                }
+                if item.isInstalled {
+                    let url = model.url(in: workspace.modelsDirectory)
+                    Divider()
+                    Button("Show in Finder", systemImage: "folder") {
+                        if let menu { menu.dismiss() } else { dismiss() }
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    }
+                    Button("Copy File Path", systemImage: "doc.on.doc") { copy(url.path) }
+                }
+            }
+        }
+    }
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    private func toggle() {
+        guard canToggle else { return }
+        if menu == nil, status == nil {
+            workspace.use(model, for: workspace.modelTarget, loadImmediately: true)
+        } else {
+            workspace.toggle(model.id)
+        }
+        if workspace.modelChange != nil {
+            if let menu { menu.openHancho() } else { dismiss() }
+        }
     }
 }
 
@@ -115,6 +312,9 @@ struct LocalModelsView: View {
     var estimateSpeed: (LocalModel) -> GenerationSpeed? = { GenerationSpeed($0) }
     @State private var selection: (id: String, target: Workspace.ModelTarget?)?
     @State private var importing = false
+    @State private var catalogSession = UUID()
+    @State private var pendingReveal: SetupRequest?
+    @State private var filteredModel: SetupRequest?
     @Environment(\.scenePhase) private var phase
 
     private var rows: [LocalModelRow] {
@@ -140,6 +340,11 @@ struct LocalModelsView: View {
             rows: rows, selection: Binding(get: { selection?.id }, set: { id in
                 // Keep the original chat while the model downloads.
                 guard selection?.id != id else { return }
+                // The catalog rejects an initial selection hidden by a saved
+                // filter or collapsed family. Show that model without changing
+                // the user's saved layout or download filters.
+                if id == nil, let pendingReveal { filteredModel = pendingReveal }
+                pendingReveal = nil
                 selection = id.map { ($0, workspace.modelTarget) }
             }), showsEstimatedSpeed: true, openFile: workspace.chooseFile,
             importStatus: workspace.importState.downloadStatus, importModel: { importing = true },
@@ -155,8 +360,21 @@ struct LocalModelsView: View {
                 ModelSetup(workspace: workspace, request: SetupRequest(model: model, target: selection?.target)) {
                     selection = nil
                 }
+                .onAppear {
+                    if pendingReveal?.id == id { pendingReveal = nil }
+                }
             }
         }
+        .id(catalogSession)
+        .onChange(of: workspace.catalogRequest?.id, initial: true) {
+            guard let request = workspace.catalogRequest else { return }
+            workspace.catalogRequest = nil
+            pendingReveal = request
+            selection = (request.id, request.target)
+            // Reopen the exact variant even if this window had a search in progress.
+            catalogSession = UUID()
+        }
+        .sheet(item: $filteredModel) { ModelSetup(workspace: workspace, request: $0) }
         .sheet(isPresented: $importing) { importDialog }
         .fileImporter(isPresented: $workspace.choosingFile, allowedContentTypes: [UTType(filenameExtension: "gguf") ?? .data]) { result in
             do { workspace.openFile(try result.get(), for: workspace.fileTarget) }

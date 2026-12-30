@@ -38,6 +38,14 @@ Already have a GGUF file? Choose **Models → Open GGUF…** (⌘O) to use it in
 place. To switch models from chat, search in the picker and press Return
 to select the first match.
 
+Choose **Load** beside an installed model in the chat picker to select and
+load it without sending a message. The row shows progress and **Cancel**
+while loading, then **Unload**. Unloading keeps the chat selection.
+
+Right-click a model in either picker to copy its name or open its entry
+in **Local Models**. Catalog models also offer **Copy Model ID**. Installed
+models offer **Show in Finder** and **Copy File Path**.
+
 ## Manage model files
 
 Use the [model guide](local-model-discovery.md) to compare quantizations,
@@ -84,10 +92,17 @@ active, when you open the archive and hourly while running.
 
 ## Check memory during a chat
 
-Click the memory percentage in the toolbar to open [Model Status](unified-memory.md#read-model-status).
-Select the loaded model for batch sizes, cache precision, time to first visible
-text and output tokens per second. The [menu bar](menu-bar.md) also shows
-swap activity, GPU limits and prompt reuse.
+With no model loaded, the chat toolbar shows the percentage of RAM that’s
+free or cached. While a model loads, the toolbar shows its progress.
+Once loaded, the toolbar follows your [menu bar](menu-bar.md) readings,
+even if the menu bar item is off. By default it shows free RAM, model
+buffers and context size.
+
+Click for the same **Overview** and **Details** cards, including GPU limits,
+swap activity and prompt reuse. The info button beside the model opens
+[Model Status](unified-memory.md#read-model-status) for batch sizes, cache
+precision, time to first visible text and output tokens per second.
+**Recover Memory** is available with or without a model.
 
 If the minimum window exceeds the budget, Hancho reports the limiting resource
 and estimated shortfall. See [how to check memory on a Mac](unified-memory.md)

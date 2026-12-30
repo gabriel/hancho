@@ -407,7 +407,11 @@ extension ChatWindowTests {
         menu.show()
         let panel = try XCTUnwrap(menu.panel)
         try await capture(panel, name: "menu-gguf")
-        let modelAction = NSPoint(x: 310, y: 112)
+        try click(NSPoint(x: 170, y: 112), in: panel)
+        try await settle { menu.pickingModel }
+        try await capture(panel, name: "menu-picker-active")
+        // The installed picker stays open across load and unload.
+        let modelAction = NSPoint(x: panel.frame.width - 44, y: panel.frame.height - 66)
         try click(modelAction, in: panel)
         try await settle { workspace.status == nil && menu.board.sample.model == nil }
         XCTAssertFalse(menu.board.rows.contains { $0.id == .buffers || $0.id == .usage })
@@ -416,7 +420,7 @@ extension ChatWindowTests {
         try TinyModel.write(to: other)
         workspace.openFile(other, for: nil)
         try await settle { workspace.installed.contains(other.path) }
-        menu.loadModelID = other.path
+        XCTAssertEqual(workspace.files.first?.id, other.path)
         try await capture(panel, name: "menu-picker")
         XCTAssertNil(workspace.status)
         try click(modelAction, in: panel)
@@ -425,6 +429,8 @@ extension ChatWindowTests {
         try await capture(panel, name: "menu-loaded")
         try click(modelAction, in: panel)
         try await settle { workspace.status == nil }
+        try click(NSPoint(x: 18, y: panel.frame.height - 24), in: panel)
+        try await settle { !menu.pickingModel }
         menu.stop()
         await workspace.shutdown()
     }

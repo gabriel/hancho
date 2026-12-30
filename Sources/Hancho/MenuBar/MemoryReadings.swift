@@ -114,7 +114,7 @@ struct MemoryBoard {
     func subtitle(_ source: MemorySource) -> String? {
         switch source {
         case .system: MemoryReading.bytes(sample.system.total)
-        case .model: sample.model?.title
+        case .model: sample.model?.phase == .starting ? nil : sample.model?.title
         case .context: sample.model?.memory.map { $0.quantized ? "8-bit KV" : "16-bit KV" }
         case .metal: "Hancho"
         case .swap: sample.seconds.map { "Last \(Int($0.rounded()))s" }
@@ -285,8 +285,14 @@ struct MemoryBoard {
                 if let transferred = memory.fit?.transferBytes, transferred > 0 {
                     bytes(.transfer, transferred, "State copied while resizing. The weights stayed loaded.")
                 }
+            } else if model.phase == .starting {
+                var progress = Reading(.buffers, model.title, model.loadingPercentage ?? "…")
+                progress.label = "Loading model"
+                progress.fraction = model.loadProgress
+                progress.help = model.title
+                result[.buffers] = progress
             } else {
-                result[.buffers] = Reading(.buffers, model.title, model.loadProgress?.formatted(.percent.precision(.fractionLength(0))) ?? "—")
+                result[.buffers] = Reading(.buffers, model.title, "—")
             }
         }
         if let attempt = sample.attempt {
