@@ -611,6 +611,69 @@ mod tests {
     use super::*;
 
     #[test]
+    fn published_chat_checks_identify_the_tested_catalog_files() {
+        let schema: Value = serde_json::from_str(include_str!(
+            "../../website/public/evals/chat-checks.schema.json"
+        ))
+        .unwrap();
+        let report: Value = serde_json::from_str(include_str!(
+            "../../website/public/evals/20261230-hancho-mac-01.json"
+        ))
+        .unwrap();
+        let rechecks: Value = serde_json::from_str(include_str!(
+            "../../website/public/evals/20261230-hancho-mac-01-recheck.json"
+        ))
+        .unwrap();
+        let final_rechecks: Value = serde_json::from_str(include_str!(
+            "../../website/public/evals/20261230-hancho-mac-01-recheck2.json"
+        ))
+        .unwrap();
+        let validator = jsonschema::validator_for(&schema).unwrap();
+        for batch in [&report, &rechecks, &final_rechecks] {
+            if let Err(error) = validator.validate(batch) {
+                panic!("{}: {error}", error.instance_path());
+            }
+        }
+        let models: Vec<Value> = serde_json::from_slice(CHAT_MODELS.to_bytes()).unwrap();
+        let mut tested = std::collections::HashSet::new();
+        for row in report["results"].as_array().unwrap() {
+            let id = row["model_id"].as_str().unwrap();
+            assert!(tested.insert(id), "duplicate result for {id}");
+            if report["run"]["catalog_version"] != BUNDLED_VERSION {
+                // The report describes a historical snapshot. A later release
+                // can add older imports to its picker, or retire a download.
+                continue;
+            }
+            if row["load_method"] == "file" {
+                assert!(!models.iter().any(|m| m["id"] == id), "{id}");
+                continue;
+            }
+            let pin = models.iter().find(|m| m["id"] == id).unwrap();
+            for key in ["display_name", "repository", "quantization"] {
+                assert_eq!(pin[key], row[key], "{id}");
+            }
+            assert_eq!(pin["archived"].as_bool().unwrap_or(false), row["archived"]);
+            let files = pin["shards"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_else(|| std::slice::from_ref(pin));
+            let measured = row["files"].as_array().unwrap();
+            assert_eq!(files.len(), measured.len(), "{id}");
+            for (file, actual) in files.iter().zip(measured) {
+                assert_eq!(file["file"], actual["filename"], "{id}");
+                assert_eq!(file["sha256"], actual["sha256"], "{id}");
+                assert_eq!(file["size"], actual["size_bytes"], "{id}");
+            }
+        }
+        if report["run"]["catalog_version"] == BUNDLED_VERSION {
+            for pin in &models {
+                let id = pin["id"].as_str().unwrap();
+                assert!(tested.contains(id), "missing built-in variant {id}");
+            }
+        }
+    }
+
+    #[test]
     fn rejected_catalog_preserves_session_pins() {
         let mut session = Session::default();
         let data = CHAT_MODELS.to_bytes();

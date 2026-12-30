@@ -1,5 +1,5 @@
 // Run with "xcrun swift scripts/memory.swift [samples]". Read only, one sample
-// per second. Metal's currentAllocatedSize would describe this process alone.
+// per second by default. Metal's currentAllocatedSize would describe this process alone.
 import Darwin
 import Foundation
 import Metal
@@ -29,15 +29,21 @@ func pages(_ host: host_t) -> vm_statistics64_data_t {
     return vm
 }
 
-let usage = "Usage: hancho-memory [--json] [positive sample count]"
+let usage = "Usage: hancho-memory [--json] [--interval-ms milliseconds] [positive sample count]"
 var arguments = CommandLine.arguments.dropFirst()
 if arguments.first == "--help" {
     print(usage)
-    print("Read system memory once per second. The table uses GiB. JSON lines use bytes.")
+    print("Read system memory once per second by default. The table uses GiB. JSON lines use bytes.")
     exit(0)
 }
 let json = arguments.first == "--json"
 if json { arguments = arguments.dropFirst() }
+var interval = 1000
+if arguments.first == "--interval-ms" {
+    guard let value = arguments.dropFirst().first, let ms = Int(value), ms > 0 else { fail(usage) }
+    interval = ms
+    arguments = arguments.dropFirst(2)
+}
 guard arguments.count <= 1, let samples = Int(arguments.first ?? "1"), samples > 0 else { fail(usage) }
 guard let device = MTLCreateSystemDefaultDevice(), device.hasUnifiedMemory else {
     fail("This diagnostic requires a unified memory Metal device.")
@@ -59,7 +65,7 @@ if !json {
 }
 var previous: vm_statistics64_data_t?
 for index in 0..<samples {
-    if index > 0 { Thread.sleep(forTimeInterval: 1) }
+    if index > 0 { Thread.sleep(forTimeInterval: Double(interval) / 1000) }
     guard let level = kernelValue("kern.memorystatus_vm_pressure_level", UInt32(0)) else {
         fail("Could not read memory pressure")
     }

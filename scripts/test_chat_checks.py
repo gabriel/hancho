@@ -1,0 +1,191 @@
+"""Small synthetic streams and manifests exercise the runner without opening a model."""
+
+import copy
+import io
+import json
+from pathlib import Path
+import signal
+import sqlite3
+import tempfile
+import unittest
+from contextlib import contextmanager
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from evals import compare, smoke, weights
+
+
+def chunk(text="", **fields):
+    return json.dumps(dict(model="tiny", message=dict(role="assistant", content=text), done=False) | fields)
+
+
+def stop(reason="stop", **fields):
+    return chunk(**(dict(done=True, done_reason=reason, prompt_eval_count=6, eval_count=2) | fields))
+
+
+class ChatCheckTests(unittest.TestCase):
+    def test_native_abort_is_distinct_from_memory_monitor_or_watchdog_shutdown(self):
+        pin = dict(id="tiny", display_name="Tiny", repository="example/tiny", quantization="Q8_0",
+                   file="tiny.gguf", size=1, sha256="a" * 64)
+        for code in [-signal.SIGABRT, -signal.SIGKILL, -signal.SIGTERM, 0, 1]:
+            with self.subTest(code=code):
+                host = SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO('1\n{"type":"loading"}\n'),
+                                       wait=lambda timeout: code)
+                row = dict(modelId=pin["id"], date="2026-12-30T12:00:00Z")
+                if code == -signal.SIGABRT:
+                    smoke.probe(host, Path("/models"), pin["id"], row)
+                    self.assertEqual(smoke.result(pin, row), smoke.identity(pin) | dict(
+                        status="load_crash", crash_signal="SIGABRT", tested_at=row["date"]))
+                else:
+                    with self.assertRaisesRegex(ValueError, "Host quit"):
+                        smoke.probe(host, Path("/models"), pin["id"], row)
+
+    def test_imports_use_the_temporary_api_id_and_keep_the_public_pin(self):
+        opaque = "gguf-" + "1" * 24
+        events = [dict(type="loaded", modelID=opaque, modelMemory={"contextTokens": 128}),
+                  dict(type="complete", usage=dict(inputTokens=6, outputTokens=2))]
+        host = SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO("1\n" + "\n".join(map(json.dumps, events))))
+        row = dict(modelId="stable-id")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "model.gguf"
+            path.write_bytes(b"test")
+
+            @contextmanager
+            def http(port, route, key, payload=None):
+                if route == "/api/ps":
+                    loaded = dict(name=opaque, context_length=128, size=4)
+                    yield io.StringIO(json.dumps({"models": [loaded]})), 0
+                else:
+                    self.assertEqual(payload["model"], opaque)
+                    self.assertEqual(payload["messages"], [dict(role="user", content=smoke.TEST["prompt"])])
+                    yield [chunk("42", model=opaque), stop(model=opaque)], 0
+
+            with patch.object(compare, "http", http):
+                smoke.probe(host, path.parent, row["modelId"], row, path)
+            self.assertEqual(json.loads(host.stdin.getvalue().splitlines()[1])["model"], str(path))
+            self.assertEqual(row["status"], "pass")
+            self.assertEqual(row["modelId"], "stable-id")
+            self.assertNotIn(opaque, json.dumps(row))
+            self.assertNotIn(tmp, json.dumps(row))
+
+    def test_import_manifest_rejects_unsafe_paths_and_never_overrides_bundled_pins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "test.sqlite"
+            db = sqlite3.connect(path)
+            self.addCleanup(db.close)
+            db.executescript("""
+                CREATE TABLE catalog(schema_version, catalog_version);
+                INSERT INTO catalog VALUES(2, 3);
+                CREATE TABLE catalog_scores(model_id,points);
+                INSERT INTO catalog_scores VALUES('new',23);
+                CREATE TABLE chat_downloads(id,display_name,repository,quantization,archived,
+                    entry_file, entry_sha256, size_bytes, file_count, source, disk_backed_weight_bytes, status);
+                INSERT INTO chat_downloads VALUES('new','New','a/b','Q8_0',0,'a.gguf','a',100,1,'ollama',NULL,NULL),
+                    ('old','Old','a/b','Q8_0',0,'b.gguf','b',1,1,'hugging_face',NULL,NULL),
+                    ('split','Split','a/b','Q8_0',0,'c.gguf','c',2,2,'hugging_face',NULL,NULL);
+            """)
+            models, run = {"old": {"file": "original.gguf"}}, {}
+            smoke.add_imports(models, run, path)
+            self.assertEqual(set(models), {"old", "new"})
+            self.assertEqual(models["old"], {"file": "original.gguf"})
+            self.assertEqual(smoke.identity(models["new"])["load_method"], "file")
+            self.assertEqual(models["new"]["points"], 23)
+            self.assertEqual(run, dict(import_catalog_version=3, import_catalog_sha256=compare.digest(path)))
+            [excluded] = smoke.oversized_imports(models, path.parent, 90, set())
+            self.assertEqual(excluded["model_id"], "new")
+            self.assertEqual(smoke.oversized_imports(models, path.parent, 100, set()), [])
+            self.assertEqual(smoke.oversized_imports(models, path.parent, 90, {"new"}), [])
+            models["new"]["disk_backed_weight_bytes"] = 20
+            self.assertEqual(smoke.oversized_imports(models, path.parent, 90, set()), [])
+            db.execute("UPDATE chat_downloads SET entry_file='../secret.gguf'")
+            db.commit()
+            with self.assertRaisesRegex(ValueError, "Unsafe"):
+                smoke.add_imports({}, {}, path)
+
+    def test_exact_visible_answer_and_clean_stop(self):
+        with patch.object(smoke, "clock", side_effect=[11, 14, 19, 24]):
+            result = smoke.answer([chunk("  "), chunk("4"), chunk("2\n"), stop()], "tiny", 7)
+        self.assertEqual(result, dict(status="pass", reply="42", inputTokens=6, outputTokens=2, ttftNs=7, replyNs=17))
+
+    def test_formatting_wrong_arithmetic_empty_and_length_are_not_passes(self):
+        for reply, reason, expected in [("42.", "stop", "mismatch"), ("52", "stop", "mismatch"),
+                                        ("\n", "stop", "empty"), ("42", "length", "truncated"),
+                                        ("", "length", "truncated")]:
+            with self.subTest(reply=reply, reason=reason):
+                result = smoke.answer([chunk(reply), stop(reason)], "tiny", 0)
+                self.assertEqual(result["status"], expected)
+                self.assertEqual(result["ttftNs"] is None, not reply.strip())
+
+    def test_transport_and_identity_errors_cannot_be_reported_as_answers(self):
+        for lines in [[chunk("42")], [chunk("42"), stop(), stop()], [chunk("42"), stop("cancelled")],
+                      [chunk("42", model="other"), stop()], [chunk("42"), stop(eval_count=129)],
+                      [chunk("42"), stop(eval_count=0)], [chunk("42"), stop(done="true")],
+                      [chunk("42"), stop(eval_count=True)], [chunk("42"), stop(prompt_eval_count=2.5)],
+                      [chunk("42"), chunk(error="failed")],
+                      [chunk(message=dict(role="assistant", content="42", thinking="hidden")), stop()]]:
+            with self.subTest(lines=lines), self.assertRaises(ValueError):
+                smoke.answer(lines, "tiny", 0)
+
+    def test_all_files_are_required_and_verified_in_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            files = []
+            for name in ("entry.gguf", "lookup.gguf"):
+                path = directory / name
+                path.write_bytes(name.encode())
+                files.append(dict(file=name, size=path.stat().st_size, sha256=compare.digest(path)))
+            pin = files[0] | dict(shards=files, size=sum(f["size"] for f in files))
+            self.assertEqual([p["filename"] for p in weights.artifacts(pin)], ["entry.gguf", "lookup.gguf"])
+            weights.verify(directory, pin)
+            weights.verify(directory, files[0])
+            (directory / "lookup.gguf").write_bytes(b"x" * files[1]["size"])
+            with self.assertRaisesRegex(ValueError, "lookup.gguf"):
+                weights.verify(directory, pin)
+            (directory / "lookup.gguf").unlink()
+            with self.assertRaises(FileNotFoundError):
+                weights.verify(directory, pin)
+
+    def test_a_declined_load_has_no_generation_measurements(self):
+        pin = dict(id="tiny", display_name="Tiny", repository="example/tiny", quantization="Q8_0",
+                   file="tiny.gguf", size=1, sha256="a" * 64)
+        row = dict(modelId="tiny", date="2026-12-30T10:00:00Z", loadNs=123, status="memory",
+                   failure=dict(reason="metal", fit=dict(metalBytes=200, metalLimitBytes=150, contextTokens=4096,
+                                                        systemBytes=220, systemLimitBytes=250)),
+                   memory=dict(samples=4, startAvailable=100, minAvailable=50, startFreeAndCached=70,
+                               minFreeAndCached=40, peakPressure="normal"))
+        result = smoke.result(pin, row)
+        self.assertEqual((result["resource"], result["required_metal_bytes"], result["metal_limit_bytes"]),
+                         ("metal", 200, 150))
+        self.assertEqual((result["required_system_bytes"], result["system_limit_bytes"]), (220, 250))
+        self.assertEqual(result["attempted_context_tokens"], 4096)
+        for missing in ("answer", "ttft_ns", "context_tokens", "reply_ns", "kv_cache", "output_tokens"):
+            self.assertNotIn(missing, result)
+        with self.assertRaises(ValueError):
+            smoke.result(pin, row | dict(modelId="other"))
+
+    def test_resume_preserves_completed_trials_and_checks_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "report.json"
+            pin = dict(id="tiny", display_name="Tiny", repository="example/tiny", quantization="Q8_0",
+                       file="tiny.gguf", size=1, sha256="a" * 64)
+            prior = dict(machine=dict(id="mac-01", chip="Test", memory_bytes=2**30),
+                         run=dict(id="test", hancho_revision="a" * 40), results=[smoke.identity(pin) | {"status": "pass"}])
+            smoke.save(report, prior)
+            args = ["smoke", tmp, "--machine-id", "mac-01", "--run-id", "test", "--model", "tiny",
+                    "--output", str(report)]
+            catalog = dict(version=10, models=[pin])
+            header = copy.deepcopy(prior) | dict(results=[])
+            with (patch("sys.argv", args), patch.object(compare, "output", return_value=json.dumps(catalog)),
+                  patch.object(smoke, "report", return_value=header), patch.object(smoke, "measure") as measure,
+                  patch("sys.stdout")):
+                smoke.main()
+                measure.assert_not_called()
+                header["machine"]["id"] = "different-mac"
+                with self.assertRaises(SystemExit), patch("sys.stderr"):
+                    smoke.main()
+                self.assertEqual(json.loads(report.read_text()), prior)
+                header["machine"]["id"] = "mac-01"
+                prior["results"][0]["files"][0]["sha256"] = "b" * 64
+                smoke.save(report, prior)
+                with self.assertRaises(SystemExit), patch("sys.stderr"):
+                    smoke.main()

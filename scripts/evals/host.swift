@@ -3,6 +3,11 @@
 import CryptoKit
 import Foundation
 
+if CommandLine.arguments.dropFirst().first == "--catalog" {
+    print(#"{"version":\#(hancho_bundled_catalog_version()),"models":\#(String(cString: hancho_catalog()))}"#)
+    exit(0)
+}
+
 let ready = DispatchSemaphore(value: 0)
 let context = Unmanaged.passUnretained(ready).toOpaque()
 let api = withUnsafeBytes(of: UUID().uuid) { hancho_api_create(Array($0)) }

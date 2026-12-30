@@ -1,0 +1,119 @@
+"""Resolve the locked catalog and stage one verified model at a time."""
+
+from contextlib import closing, contextmanager
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+
+if __package__:
+    from . import compare
+else:
+    import compare
+
+
+class DownloadError(RuntimeError):
+    """A pin could not be staged. Other variants can still be checked."""
+
+
+def locked_catalog():
+    # Cargo has already fetched the exact database compiled into the release library.
+    metadata = json.loads(compare.output("cargo", "metadata", "--locked", "--offline", "--format-version", "1",
+                                         "--filter-platform", "aarch64-apple-darwin"))
+    [package] = [p for p in metadata["packages"] if p["name"] == "model-catalog"]
+    return Path(package["manifest_path"]).parent / "Sources/ModelCatalog/catalog-v2.sqlite"
+
+
+@contextmanager
+def catalog(path):
+    with closing(sqlite3.connect(path.resolve(strict=True).as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.row_factory = sqlite3.Row
+        yield db
+
+
+def artifacts(model):
+    return [dict(filename=f["file"], size_bytes=f["size"], sha256=f["sha256"])
+            for f in model.get("shards", [model])]
+
+
+def missing_bytes(directory, model):
+    return sum(f["size_bytes"] for f in artifacts(model) if not (directory / f["filename"]).is_file())
+
+
+def verify(directory, model):
+    for part in artifacts(model):
+        path = directory / part["filename"]
+        if path.stat().st_size != part["size_bytes"] or compare.digest(path) != part["sha256"]:
+            raise ValueError(f"Wrong size or SHA-256 for {path.name}")
+
+
+def download_files(path, model):
+    # An alternate snapshot may add files, but cannot change a bundled pin.
+    with catalog(path) as db:
+        parts = db.execute("""SELECT filename, size_bytes, sha256, url FROM download_files
+                              WHERE model_id=? ORDER BY ordinal""", (model["id"],)).fetchall()
+    if [dict(filename=p["filename"], size_bytes=p["size_bytes"], sha256=p["sha256"])
+            for p in parts] != artifacts(model):
+        raise ValueError(f"Download manifest differs from {model['id']}")
+    for part in parts:
+        if not part["url"].startswith(("https://huggingface.co/", "https://registry.ollama.ai/v2/")):
+            raise ValueError(f"Unsupported weight source for {model['id']}")
+    return parts
+
+
+def fetch(part, destination):
+    progress = ["--progress-bar"] if sys.stderr.isatty() else ["--silent", "--show-error"]
+    command = ["curl", "--disable", "--globoff", "--fail", "--location", "--proto", "=https",
+               "--proto-redir", "=https", "--connect-timeout", "30", "--speed-time", "90",
+               "--speed-limit", "1024", "--max-filesize", str(part["size_bytes"]), *progress,
+               "--continue-at", "-", "--output", destination, part["url"]]
+    for attempt in range(3):
+        if attempt:
+            print(f"Retrying {destination.name}", file=sys.stderr)
+            time.sleep(2 ** (attempt - 1))
+        code = subprocess.run(command).returncode
+        received = destination.stat().st_size if destination.is_file() else 0
+        if code == 0 and received == part["size_bytes"]:
+            return
+        if code in (33, 36):  # A server that rejects ranges needs a clean retry.
+            destination.unlink(missing_ok=True)
+    raise DownloadError(f"curl returned {code}, received {received} of {part['size_bytes']} bytes")
+
+
+@contextmanager
+def prepared(directory, model, download_from=None, keep=False):
+    """Never write to an existing model or remove anything outside our own temporary directory."""
+    needed = missing_bytes(directory, model)
+    if not needed:
+        verify(directory, model)
+        yield directory
+        return
+    if not download_from:
+        raise FileNotFoundError(f"Missing files for {model['id']} in {directory}. Use --download to fetch them.")
+    parts = download_files(download_from, model)
+    directory.mkdir(exist_ok=True)
+    if shutil.disk_usage(directory).free < needed + 2**30:
+        raise DownloadError(f"Allow {needed / 2**30:.2f} GiB plus 1 GiB free in {directory} for {model['id']}")
+    with tempfile.TemporaryDirectory(dir=directory, prefix=".hancho-eval-") as scratch:
+        staging = Path(scratch)
+        fresh = []
+        for part in parts:
+            name = part["filename"]
+            source = directory / name
+            if source.is_file():
+                os.link(source, staging / name)
+            else:
+                fetch(part, staging / name)
+                fresh.append(name)
+        verify(staging, model)
+        if keep:
+            for name in fresh:
+                # A concurrent installation wins. Never overwrite its files.
+                os.link(staging / name, directory / name)
+        yield staging

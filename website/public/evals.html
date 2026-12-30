@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#fffbf1">
-  <title>Local inference benchmarks · Hancho</title>
-  <meta name="description" content="Qwen3.5 load time, time to first token, output speed and system memory for Hancho and Ollama on a 24 GB M4 Pro Mac mini.">
+  <title>Local model evals · Hancho</title>
+  <meta name="description" content="Check which GGUF variants ran on a 32 GB M2 Pro and compare Qwen3.5 performance in Hancho and Ollama on a 24 GB M4 Pro.">
   <link rel="canonical" href="https://hancho.app/evals">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://hancho.app/evals">
-  <meta property="og:title" content="Local inference benchmarks">
-  <meta property="og:description" content="Measurements for Qwen3.5 2B, 4B and 9B in Hancho and Ollama. Ten runs per model and runtime.">
+  <meta property="og:title" content="Local model evals">
+  <meta property="og:description" content="GGUF chat checks and paired Qwen3.5 timing and memory measurements on Apple silicon.">
   <meta property="og:image" content="https://hancho.app/hancho.png">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/hancho.png">
@@ -18,6 +18,7 @@
   <link rel="preload" as="font" href="/fonts/dm-sans-latin-wght-normal.woff2" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/evals.css">
+  <script type="module" src="/checks.js"></script>
   <script type="module" src="/evals.js"></script>
 </head>
 <body>
@@ -35,13 +36,85 @@
     </nav>
   </header>
   <main class="wrap" id="main">
-    <h1>Inference benchmarks</h1>
+    <h1>Local model evals</h1>
+    <p><a href="#checks">GGUF chat checks</a> · <a href="#comparison">Hancho and Ollama benchmarks</a></p>
+
+    <section id="checks" aria-labelledby="checks-title">
+      <div class="title">
+        <h2 id="checks-title">GGUF chat checks</h2>
+        <div class="check-links">
+          <a data-report href="/evals/20261230-hancho-mac-01.json" download>Run JSON</a>
+          <a data-report href="/evals/20261230-hancho-mac-01-recheck.json" download>Rechecks JSON</a>
+          <a data-report href="/evals/20261230-hancho-mac-01-recheck2.json" download>Final rechecks JSON</a>
+          <a href="/evals/chat-checks.schema.json" download>Schema</a>
+        </div>
+      </div>
+      <p id="check-summary">One arithmetic question per catalog variant on a 32 GB M2 Pro.</p>
+      <p id="check-error" role="status" hidden>Couldn’t load the checks. Use the run and recheck JSON links to inspect the data.</p>
+      <noscript><p>Download the JSON files to see individual results, or enable JavaScript to filter the table.</p></noscript>
+      <div id="check-results" hidden>
+        <p id="check-prompt"></p>
+        <p id="check-repeat-summary"></p>
+        <details id="check-method">
+          <summary>Machine and test settings</summary>
+          <p id="check-machine"></p>
+          <p id="check-build"></p>
+          <p>Local Models uses Hancho’s built-in catalog settings. Open GGUF uses standalone files from the shared model catalog.
+            Hancho reads their embedded chat templates, including for files from the Ollama registry. No Ollama server runs during these checks.</p>
+          <p>Each file was checked against its SHA-256 before loading. Hancho selected the context and KV cache automatically.
+            Load time includes the memory check. First text measures the time from sending the request to receiving visible text.
+            The minimum available memory estimate includes pageable memory. Other apps, downloads and file caching affect these single observations.</p>
+          <p>Open a quantization for the filenames and a link to that variant. Open a result for the reply or both memory budgets.
+            Metal allocations use unified memory, so the budgets overlap. Select <strong>Latest attempt only</strong> for one row per variant.</p>
+          <p>A different reply can include the correct sum with extra text.
+            This check covers one chat turn. It does not measure overall quality, tool use or sustained speed.</p>
+        </details>
+        <div class="toolbar">
+          <label>Find <input id="check-search" type="search" placeholder="Model, publisher or quant" autocomplete="off"></label>
+          <label>Source <select id="check-method-filter">
+            <option value="all" selected>Both methods</option>
+            <option value="catalog">Local Models</option>
+            <option value="file">Open GGUF</option>
+          </select></label>
+          <label>Result <select id="check-outcome"><option value="all" selected>All results</option></select></label>
+          <label>Order <select id="check-order">
+            <option value="run" selected>Test order</option>
+            <option value="name">Model name</option>
+            <option value="wait">First text, fastest first</option>
+            <option value="room">Most memory left</option>
+          </select></label>
+          <label><input id="check-latest" type="checkbox">Latest attempt only</label>
+          <button id="check-reset" type="button">Reset</button>
+        </div>
+        <p id="check-count" aria-live="polite"></p>
+        <div class="sheet" tabindex="0" role="region" aria-labelledby="checks-title">
+          <table>
+            <caption class="sr-only">Chat result, loading, latency, context and memory for each tested GGUF</caption>
+            <thead><tr>
+              <th scope="col">Model</th><th scope="col">Quant</th><th scope="col">Result</th>
+              <th scope="col">Load (s)</th><th scope="col">First text (ms)</th>
+              <th scope="col">Context</th><th scope="col">KV cache</th>
+              <th scope="col">Min available (GiB)</th><th scope="col">Peak pressure</th>
+            </tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <details id="check-exclusions" hidden>
+          <summary id="check-excluded-count"></summary>
+          <p>These standalone registry files exceeded the Mac’s total memory and had no disk-backed weights listed.
+            They were screened by file size before download. The table above counts only actual load attempts.</p>
+          <ul id="check-excluded-list"></ul>
+        </details>
+      </div>
+    </section>
+
+    <h2 id="comparison">Hancho and Ollama benchmarks</h2>
     <div id="selection" class="toolbar" hidden>
       <label for="model">Model <select id="model"></select></label>
       <label for="hardware">Hardware <select id="hardware"></select></label>
       <span id="run-info" aria-live="polite"></span>
     </div>
-    <p>Measured on one Mac. Timings vary by hardware, model, prompt and system load.</p>
+    <p>Paired trials with three longer prompts per load. Timings vary by hardware, model, prompt and system load.</p>
 
     <section aria-labelledby="timings">
       <div class="title">

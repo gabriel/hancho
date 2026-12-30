@@ -125,6 +125,9 @@ Only in-process chat weights appear in its catalog. No model files ship in the a
 - `mise check` checks the shared macos-release workflow and CLI pins, the Swift
   component revision, the Fritz and model catalog pins, the chat-only Rust
   feature, formatting and Clippy.
+- [`mise eval`](../scripts/evals/README.md) checks installed GGUFs on this Mac
+  with the release library and saves hardware-linked reports under `dist/evals/`.
+  Use `mise eval --download --plan` to preview a full sweep before downloading weights.
 - Run `mise exec -- scripts/with-build.sh cargo test --locked` for Rust tests.
   After a CLI build, run `mise exec -- scripts/with-build.sh python3 -B Tests/Clients/cli.py dist/hancho`.
   The same tests exercise the signed app helper on the Mac mini. They use
@@ -156,10 +159,13 @@ Only in-process chat weights appear in its catalog. No model files ship in the a
 a private R2 bucket for the signed Sparkle feed and disk images. Search and
 filtering happen in the browser. The app works independently of the website.
 
-The [inference benchmarks](https://hancho.app/evals) list load time, time to first
-token, output speed and system memory for Hancho and Ollama on a single M4 Pro
-Mac mini. The tables and CSV use the [recorded trials](../website/public/evals).
-See the [benchmark instructions](../scripts/evals/README.md) to repeat them locally.
+The [GGUF chat checks](https://hancho.app/evals#checks) show the actual answer
+or load outcome for each tested quantization. The [run schema](../website/public/evals/chat-checks.schema.json)
+identifies the test, machine, engine revisions and ordered GGUF files.
+The separate [paired benchmarks](https://hancho.app/evals#comparison) measure
+load time, time to first token, output speed and system memory for Hancho and
+Ollama on an M4 Pro Mac mini. Both tables use the [recorded trials](../website/public/evals).
+See the [runner instructions](../scripts/evals/README.md) to repeat them locally.
 CI checks the data and tables without downloading models or running inference.
 
 The homepage reads the size from a HEAD request to the beta download. With

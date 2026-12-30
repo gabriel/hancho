@@ -1,4 +1,173 @@
-# Compare Hancho and Ollama on one Mac
+# Local inference evals
+
+## Run the chat checks on another Mac
+
+Use an Apple silicon Mac with macOS 15 or later, full Xcode with Swift 6.3+
+and [mise](https://mise.jdx.dev/). From a clean Hancho checkout, run the
+first two commands once, then run the task from the repository root.
+
+~~~sh
+mise trust mise.toml
+mise install
+mise eval
+~~~
+
+`mise eval` builds this checkout’s release library and checks the installed
+catalog GGUFs in `~/Models`. It runs the same [one-turn test](https://hancho.app/evals#checks)
+in a fresh process per variant, with no app window or Ollama installation.
+Pass a model folder or set `HANCHO_MODELS_DIR` to use another drive.
+
+~~~sh
+mise eval /Volumes/Builds/Models
+~~~
+
+**Starting with an empty folder?** Try a single 508 MiB download first.
+The command below keeps the verified model. Repeat `--model ID` for a selection.
+
+~~~sh
+mise eval --download --keep --model qwen3.5-0.8b-q4_k_m
+~~~
+
+### Preview or run a full sweep
+
+A full sweep can transfer **several terabytes**. Preview the queue, variant
+IDs, total transfer and peak space for new weights first. The preview builds
+the tools without fetching weights, running inference or writing a report.
+
+~~~sh
+mise eval /Volumes/Builds/Models --download --plan
+mise eval /Volumes/Builds/Models --download
+~~~
+
+- Without `--download`, the task only reads local weights. With it, the task
+  fetches missing files from Hugging Face or the Ollama registry, one model
+  at a time. It stages them under the selected folder and removes its
+  temporary files after each trial. Add `--keep` to retain every verified
+  download. Existing weights stay in place. Allow an extra 1 GiB free.
+- The task checks higher catalog scores first. It includes the bundled models
+  and standalone chat GGUFs from the shared catalog locked by Cargo. There’s
+  no need to clone another repository. Use `--import-catalog /path/to/catalog-v2.sqlite`
+  to select another trusted snapshot. Bundled IDs always use Hancho’s own pins.
+  Automatic sweeps skip standalone pins marked unavailable, including the
+  [known RNJ-1 crash](#what-ran-on-this-mac).
+- For standalone files, Hancho uses Open GGUF and the embedded template.
+  Registry files run independently of Ollama, template overrides and auxiliary
+  layers. In a sweep, absent registry files larger than this Mac’s RAM with
+  no recorded disk-backed weights appear under `not_run`. Installed variants
+  still receive a load attempt. The task tries each missing file up to three
+  times, resuming partial transfers when possible. It reports any remaining
+  transfer failures separately, continues to other variants and exits with a
+  nonzero status if downloads remain outstanding.
+
+### Find and resume a report
+
+The task prints the absolute [JSON report](../../website/public/evals/chat-checks.schema.json)
+path under `dist/evals/` and saves after each trial. Repeat the command to
+resume, retry a missing download or add newly installed variants. A new build,
+test, catalog, macOS version or hardware configuration gets a separate report.
+Use `--output /path/to/checks.json` to choose a file. The runner checks an
+existing report’s identity and model pins before appending.
+
+Each Mac gets a random public alias saved under
+`~/Library/Application Support/Hancho/Evals/` (or `$HANCHO_DATA_DIR/Evals/`).
+Each report includes that ID, model identifier, chip, CPU and GPU core counts,
+unified memory, Metal recommendation, macOS and engine revisions. No serial
+number or hostname is needed. Use `--machine-id` for an existing public alias
+and `--run-id` for a distinct recheck. Choose globally unique IDs using up to
+64 lowercase letters, digits and hyphens. See `mise eval --help` for all options.
+
+~~~sh
+mise eval --machine-id lab-mac-02 --run-id lab-mac-02-recheck --model qwen3.5-0.8b-q4_k_m
+~~~
+
+Results stay local. To add a reviewed report to the [model catalog](https://github.com/gabriel/model-catalog),
+run `python3 -B -m scripts.import_hancho /path/to/checks.json` in the catalog
+checkout. Keep the original JSON with the other evals for publication.
+
+### What counts as a pass
+
+- Each trial verifies file sizes and SHA-256s, waits for the native load event,
+  checks the API model and context, then streams one turn. A completed stream
+  must agree with the native token counts. The runner closes the host and
+  saves the result before continuing.
+  A fatal signal during loading saves a `load_crash` result with just the
+  pin, timestamp and signal. It stops the runner for investigation. Timeouts,
+  critical memory pressure and malformed streams also stop the run and
+  leave the affected trial unfinished. Keep process logs local.
+- `addition-v1` asks “What is 17 + 25? Reply with only the number.” with
+  `think=false` and a 128-token cap. A normal stop with exactly `42` after
+  trimming whitespace passes. A correct equation with extra text is a
+  mismatch. A length stop is always truncated. Other outcomes distinguish
+  empty text, memory refusal, load failure and generation failure.
+- Hancho chooses its own context, microbatch and KV cache. Load time includes
+  fitting. Time to first visible text starts at the chat request. System
+  memory estimates are sampled at 100 ms intervals with an extra reading
+  before unload. The two minimums can occur at different instants. Available
+  memory includes pageable pages. Free and cached memory is the more
+  conservative reading. File caching, other applications and concurrent
+  downloads affect single observations. Use the paired benchmark below for
+  speed comparisons.
+
+The [M2 Pro run](../../website/public/evals/20261230-hancho-mac-01.json) uses
+the [Hancho engine revision](https://github.com/gabriel/hancho/tree/99c4804eb22fe9769304eb1e662feb2abf407b55)
+with bundled catalog 56 and
+[shared snapshot 57](https://github.com/gabriel/model-catalog/tree/d5337a17584f57a0030bc21f8b76a04a408cc752).
+It prioritizes the highest-scoring families and covers every chat GGUF in
+that snapshot. Hancho tried all 147 built-in variants, including six
+archived ones, and 135 additional single files. The latter comprise 27
+Hugging Face pins and 108 registry files. The 22 remaining registry files
+exceeded physical memory with no disk-backed weights listed, so the report
+accounts for them separately. This scope excludes remote services and
+the four decision models, which cannot take a Hancho chat turn.
+Verified local copies and new transfers share the same checks.
+The [first rechecks](../../website/public/evals/20261230-hancho-mac-01-recheck.json)
+and [final rechecks](../../website/public/evals/20261230-hancho-mac-01-recheck2.json)
+repeat the same test on selected variants that exceeded a memory budget.
+The final rechecks ran with transfers paused. The table shows each attempt.
+Totals count each model ID once and include a pass on any attempt.
+
+### What ran on this Mac
+
+The three reports contain 305 attempts. Of the 17 variants retested after
+a memory refusal, 15 passed, including 13 that reached warning pressure.
+Select **Latest attempt only** in the table to see one result per variant.
+
+| Hancho path | Tried | Loaded | Passed | Different reply | Token limit | Memory limit | Load error | Load crash |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Local Models | 147 | 135 | 123 | 11 | 1 | 12 | 0 | 0 |
+| Open GGUF | 135 | 123 | 81 | 31 | 11 | 9 | 2 | 1 |
+| Total | 282 | 258 | 204 | 42 | 12 | 21 | 2 | 1 |
+
+Of the 42 different replies, 26 contained `42` with extra text or
+punctuation. Four of the 12 token-limited streams produced no visible
+answer. Of the 204 passes, 170 stayed at normal memory pressure and 34
+reached warning pressure. These are single chat turns. They do not
+establish sustained performance or tool support.
+
+Hancho checks both unified memory and Metal at the minimum context.
+The two budgets overlap. The report includes both and identifies the first
+one Hancho flagged. All 21 remaining refusals required at least 21.39 GiB
+of Metal memory at 4,096 tokens. Even with no competing allocations, this
+build's [expanded Metal budget](https://github.com/gabriel/fritz/blob/af18fd4d367c4dcb0c19d3e1692fe7953594b4df/native/chat-fit.h#L69-L78)
+allows at most 21.22 GiB on this Mac.
+
+MedGemma 4.3B Q4_K_M and Notux 46.7B Q4_0 failed to load as standalone
+files. Hancho returned a loader error for each without a memory refusal.
+The standalone [RNJ-1 Q4_K_M](https://hancho.app/evals?model=ollama-rnj-1-latest-e0785291058c#checks)
+aborted during context fitting. The file declares a Gemma 3 sliding
+window of 32,768 tokens with all 32 layer flags off. The pinned
+[llama.cpp loader](https://github.com/ggml-org/llama.cpp/blob/2bbde6cd123cb9e344cb7fe4f58746c7f28a204d/src/llama-model.cpp#L3228)
+requires at least one sliding layer when that mode is active. The run log
+and macOS crash report agree on the affected host and `SIGABRT`.
+This file was already marked unavailable in the shared catalog and is
+outside Hancho’s Local Models list. Avoid opening this file on this build.
+
+Review answers before publishing. Reports include the prompt and visible
+replies but omit local paths, API keys and per-installation model IDs.
+In the catalog checkout, import the same reports together with
+`python3 -B -m scripts.import_hancho /path/to/20261230-hancho-mac-01*.json`.
+
+## Compare Hancho and Ollama on one Mac
 
 Use a Mac with Apple silicon, Xcode, the repo’s mise tools, Ollama on your
 path and a local Qwen3.5 Q4_K_M GGUF. No app launch or running Ollama service
@@ -20,7 +189,7 @@ random key. No weights, answers, paths or credentials go into the report.
 Inspect the JSON before copying it to [the site](../../website/public/evals).
 The log stays local.
 
-## Add a model or Mac to the results
+### Add a model or Mac to the results
 
 In [evals.html](../../website/public/evals.html), add one `<dl>` in the method
 section per measured combination. Set `data-model` to the model family,
@@ -29,7 +198,7 @@ Keep the run notes and JSON links for all sizes of that combination together.
 The dropdowns use those labels and only offer hardware tested with the selected
 family. The first combination is the default.
 
-## Reproduce the published run
+### Reproduce the published run
 
 Use Ollama 0.33.2 and the [Hancho engine revision](https://github.com/gabriel/hancho/tree/e29f4d191056193f8f1ef0693e4a8dcb1074b87f)
 recorded in the JSON. The [runner](compare.py) includes the exact prompts.

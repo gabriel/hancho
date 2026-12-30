@@ -7,7 +7,7 @@ Swift calls a Rust runtime that runs llama.cpp with Metal inside the app.
 [Download the beta](https://hancho.app/download/beta) ·
 [Release notes](https://github.com/gabriel/hancho/releases) ·
 [Model catalog](https://hancho.app/catalog) ·
-[Benchmarks](https://hancho.app/evals)
+[Model checks and benchmarks](https://hancho.app/evals)
 
 On macOS 15 or later, open **Models → Local Models…**, choose a model from
 the list and click **Use Model** once it’s ready. Type a message and press Return.
@@ -44,6 +44,7 @@ file, including those that need more memory.
   from the chip and the fraction of weights active per token
 - [How much RAM to budget for weights and cache](docs/local-model-discovery.md#reading-the-memory-estimate)
   and [how For This Mac ranks candidates](docs/local-model-discovery.md#for-this-mac)
+- [See which GGUFs loaded and answered correctly on a 32 GB M2 Pro](https://hancho.app/evals#checks)
 
 ## Model families and files
 
@@ -95,7 +96,8 @@ requests from this Mac and keeps them out of chat history.
 
 - [Build from source](docs/development.md) · [SwiftDepot](docs/swiftdepot.md) ·
   [Components and tests](docs/development.md#components-and-tests) · [Mac mini CI](docs/runner-ci.md)
-- [Reproduce the Hancho and Ollama benchmarks](scripts/evals/README.md) ·
+- [Run the GGUF chat checks on your Mac with `mise eval`](scripts/evals/README.md) ·
+  [Compare Hancho and Ollama](scripts/evals/README.md#compare-hancho-and-ollama-on-one-mac) ·
   [Inspect the recorded trials](website/public/evals)
 - [Website](docs/development.md#website) · [Release process](docs/releases.md) ·
   [AGPL-3.0-only](LICENSE)
