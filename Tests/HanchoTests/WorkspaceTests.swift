@@ -459,6 +459,31 @@ import XCTest
         return fit
     }
 
+    func testOpenSafetensorsRegistersOneFolderAndPersistsSelection() async throws {
+        let root = try directory()
+        let folder = root.appending(path: "Tiny MLX", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"model_type":"llama","max_position_embeddings":4096}"#.utf8)
+            .write(to: folder.appending(path: "config.json"))
+        try Data("{}".utf8).write(to: folder.appending(path: "tokenizer.json"))
+        let weights = folder.appending(path: "model.safetensors")
+        try Data(count: 32).write(to: weights)
+        let workspace = try open(root)
+        for url in [weights, folder] {
+            workspace.openFile(url, for: workspace.modelTarget)
+            try await waitForOperation(workspace)
+            XCTAssertNil(workspace.modelError)
+            XCTAssertEqual(workspace.files.count, 1)
+            XCTAssertEqual(workspace.history.chat.model, folder.path)
+            XCTAssertEqual(workspace.selectedModel?.name, "Tiny MLX")
+        }
+        await workspace.shutdown()
+        let reopened = try open(root)
+        XCTAssertEqual(reopened.selectedModel?.id, folder.path)
+        XCTAssertTrue(reopened.installed.contains(folder.path))
+        await reopened.shutdown()
+    }
+
     func testLoadModelRespectsOriginalChatAndReusesResidentModel() async throws {
         let root = try directory()
         let workspace = try open(root)

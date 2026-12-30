@@ -29,7 +29,7 @@ use output::{Output, Progress};
 #[command(
     name = "hancho",
     version,
-    about = "Find, run and serve local GGUF models on your Mac.",
+    about = "Find, run and serve local GGUF and MLX-LM models on your Mac.",
     after_help = "\
 Examples:
   hancho search --recommended --limit 5
@@ -37,6 +37,7 @@ Examples:
   hancho pull qwen3.5-2b-q4_k_m
   hancho run qwen3.5-2b-q4_k_m \"Write a haiku\"
   hancho run ./model.gguf
+  hancho run ./mlx-model
   cat notes.txt | hancho chat \"Summarize these notes\"
 
 Run and chat start an interactive conversation when given no prompt on a terminal.
@@ -99,7 +100,7 @@ enum Action {
 /// Only these commands read the installed catalog and model folder.
 #[derive(Subcommand)]
 enum LocalAction {
-    /// List installed models and GGUF files in the model folder
+    /// List installed models, GGUF files and MLX folders in the model folder
     #[command(visible_aliases = ["ls", "models"])]
     List {
         /// Include catalog entries that are not installed, even archived variants
@@ -108,7 +109,7 @@ enum LocalAction {
     },
     /// Search the offline catalog by name, family, repository, ID or quantization
     Search(models::Search),
-    /// Show details for a catalog ID or inspect an existing GGUF file
+    /// Show details for a catalog ID or inspect a GGUF or Safetensors model
     #[command(visible_alias = "inspect")]
     Show { model: String },
     /// Download or resume a catalog model and check its SHA-256
@@ -124,7 +125,7 @@ enum LocalAction {
         #[arg(short, long)]
         yes: bool,
     },
-    /// Run an installed model ID or GGUF path directly, without the app
+    /// Run an installed model ID or local model path directly, without the app
     Run {
         model: String,
         #[command(flatten)]

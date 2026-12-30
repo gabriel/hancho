@@ -181,7 +181,7 @@ final class Workspace {
         guard canReplaceChat else { return }
         let chat = history.chat
         if model.hasPrefix("/") {
-            guard URL(filePath: model).pathExtension.lowercased() == "gguf" else { return }
+            guard URL(filePath: model).pathExtension.lowercased() == "gguf" || files.contains(where: { $0.id == model }) else { return }
         } else {
             guard installed.contains(model) else { return }
         }

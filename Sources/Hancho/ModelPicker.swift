@@ -267,7 +267,7 @@ struct ModelSetup: View {
             model: model, guidance: model.guidance, state: state, memoryGB: memoryGB,
             installedDirectory: installed ? model.url(in: workspace.modelsDirectory).deletingLastPathComponent() : nil,
             inline: collapseRow != nil,
-            primaryActionTitle: reopen ? "Open GGUF…" : primaryTitle(state),
+            primaryActionTitle: reopen ? "Open Model…" : primaryTitle(state),
             canSubmit: installed ? canUse : !workspace.busy && (!model.isFile || reopen),
             isDownloading: !model.isFile && workspace.transferID == model.id,
             load: {
@@ -380,7 +380,10 @@ struct LocalModelsView: View {
         }
         .sheet(item: $filteredModel) { ModelSetup(workspace: workspace, request: $0) }
         .sheet(isPresented: $importing) { importDialog }
-        .fileImporter(isPresented: $workspace.choosingFile, allowedContentTypes: [UTType(filenameExtension: "gguf") ?? .data]) { result in
+        .fileImporter(isPresented: $workspace.choosingFile, allowedContentTypes: [
+            UTType(filenameExtension: "gguf") ?? .data,
+            UTType(filenameExtension: "safetensors") ?? .data, .folder
+        ]) { result in
             do { workspace.openFile(try result.get(), for: workspace.fileTarget) }
             catch { workspace.modelError = error.localizedDescription }
             workspace.fileTarget = nil

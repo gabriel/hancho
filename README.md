@@ -3,6 +3,8 @@
 Hancho is a native macOS app for comparing GGUF models and running them on
 Apple silicon. Chat and the optional local API share one model in memory.
 Swift calls a Rust runtime that runs llama.cpp with Metal inside the app.
+For local [Safetensors and MLX models](docs/getting-started.md#safetensors-and-mlx),
+install the optional MLX-LM backend and choose **Models → Open Model…**.
 
 [Download the beta](https://hancho.app/download/beta) ·
 [Release notes](https://github.com/gabriel/hancho/releases) ·
@@ -27,7 +29,7 @@ hancho pull qwen3.5-2b-q4_k_m
 hancho run qwen3.5-2b-q4_k_m "Explain why the sky is blue."
 ~~~
 
-Already have weights? Run `hancho run ./model.gguf` for an interactive chat.
+Already have weights? Run `hancho run ./model.gguf` or `hancho run ./mlx-model` for an interactive chat.
 See [installation, scripting and benchmarks](docs/cli.md) for more examples.
 
 ## Which model fits this Mac?

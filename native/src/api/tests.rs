@@ -17,6 +17,7 @@ const TOKEN: &str = "test-verifier";
 fn sample() -> ModelInfo {
     ModelInfo {
         id: "tiny".into(),
+        format: "gguf",
         generation: 1,
         architecture: "llama".into(),
         maximum: 8192,
@@ -385,6 +386,53 @@ fn discovery_stays_responsive_and_errors_never_finish_a_stream() {
 }
 
 #[tokio::test]
+#[ignore = "Set HANCHO_MLX_PYTHON to a Python environment with mlx-lm 0.32.2"]
+async fn mlx_local_api() {
+    let tmp = tempfile::tempdir().unwrap();
+    let directory = tmp.path();
+    assert!(
+        Command::new(env::var_os("HANCHO_MLX_PYTHON").unwrap())
+            .args(["-I", "Tests/Clients/tiny_mlx.py"])
+            .arg(directory)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut session = Session::default();
+    let path = directory.join("quantized");
+    let loaded = session
+        .load(directory, path.to_str().unwrap(), None, &|_| {})
+        .await
+        .unwrap();
+    let id = loaded.info.id.clone();
+    assert_eq!(loaded.info.show()["details"]["format"], "safetensors");
+    let hub = session.hub.clone();
+    hub.authorize(1, Sha256::digest(TOKEN).into());
+    let (_server, port) = start(hub.clone());
+    let body = json!({
+        "model":id, "messages":[{"role":"user","content":"hello"}],
+        "stream":false, "max_tokens":4
+    });
+    let socket = send(
+        port,
+        "POST",
+        "/v1/chat/completions",
+        TOKEN,
+        &body.to_string(),
+    );
+    wait_for(|| hub.depth() == 1);
+    let ticket = hub.reserve().unwrap();
+    session.serve(ticket.id, &|_| {}).await.unwrap();
+    let response = read(socket);
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    let (_, body) = response.split_once("\r\n\r\n").unwrap();
+    let result: Value = serde_json::from_str(body).unwrap();
+    assert_eq!(result["usage"]["completion_tokens"], 4);
+    assert_eq!(result["model"], id);
+    assert!(!body.contains(path.to_str().unwrap()));
+}
+
+#[tokio::test]
 #[ignore = "Set HANCHO_TEST_DIR to the directory containing Qwen4-35B-A3B-IQ1_M.gguf"]
 async fn qwen4_direct_reply() {
     let directory = PathBuf::from(env::var("HANCHO_TEST_DIR").unwrap());
@@ -539,7 +587,10 @@ async fn run_clients<const N: usize>(
     commands: impl FnOnce(u16) -> [Command; N],
     expected: Option<usize>,
 ) {
-    let loaded = Arc::downgrade(&session.loaded.as_ref().unwrap().model);
+    let crate::Backend::Gguf(model) = &session.loaded.as_ref().unwrap().model else {
+        panic!()
+    };
+    let loaded = Arc::downgrade(model);
     let hub = session.hub.clone();
     let (_server, port) = start(hub.clone());
     eprintln!("Testing clients on temporary loopback port {port}");
@@ -583,10 +634,10 @@ async fn run_clients<const N: usize>(
     for mut client in clients {
         assert!(client.wait().unwrap().success());
     }
-    assert!(Arc::ptr_eq(
-        &loaded.upgrade().unwrap(),
-        &session.loaded.unwrap().model
-    ));
+    let crate::Backend::Gguf(model) = session.loaded.unwrap().model else {
+        panic!()
+    };
+    assert!(Arc::ptr_eq(&loaded.upgrade().unwrap(), &model));
     assert_eq!(session.generation, 1);
     if let Some(expected) = expected {
         assert_eq!(completions, expected);

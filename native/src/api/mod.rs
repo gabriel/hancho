@@ -88,6 +88,7 @@ impl Error {
 pub(crate) struct ModelInfo {
     pub id: String,
     pub generation: u64,
+    format: &'static str,
     architecture: String,
     maximum: usize,
     context: usize,
@@ -103,8 +104,12 @@ impl ModelInfo {
         path: &Path,
         architecture: String,
         maximum: usize,
-        model: &fritz_gguf::native::Model,
+        model: &crate::Backend,
     ) -> Self {
+        let (format, context, tools) = match model {
+            crate::Backend::Gguf(m) => ("gguf", m.context_size, m.has_tool_template),
+            crate::Backend::Mlx(m) => ("safetensors", m.memory.context_tokens as usize, false),
+        };
         let id = if Path::new(id).is_absolute() {
             // A per-installation random namespace makes the same import stable
             // across launches without disclosing its path or a guessable hash.
@@ -112,7 +117,7 @@ impl ModelInfo {
                 .chain_update(session.namespace)
                 .chain_update(id)
                 .finalize();
-            format!("gguf-{}", hex::encode(&digest[..12]))
+            format!("{format}-{}", hex::encode(&digest[..12]))
         } else {
             id.to_owned()
         };
@@ -126,9 +131,13 @@ impl ModelInfo {
             generation: session.generation,
             architecture,
             maximum,
-            context: model.context_size,
-            tools: model.has_tool_template,
-            bytes: metadata.map_or(0, |m| m.len()),
+            format,
+            context,
+            tools,
+            bytes: match model {
+                crate::Backend::Mlx(m) => m.memory.weight_bytes,
+                _ => metadata.map_or(0, |m| m.len()),
+            },
             modified: modified.into(),
         }
     }
@@ -311,7 +320,7 @@ impl Session {
 
 impl Loaded {
     pub(crate) fn default_limit(&self) -> usize {
-        (self.model.context_size / 2).clamp(1, crate::REPLY_TOKENS)
+        (self.info.context / 2).clamp(1, crate::REPLY_TOKENS)
     }
 }
 

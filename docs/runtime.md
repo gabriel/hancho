@@ -1,9 +1,15 @@
 # How Hancho runs a chat
 
 A conversation can outlive the loaded model. Hancho stores messages and
-drafts in SQLite. The model weights and the attention cache used to answer
+drafts in SQLite. For GGUF, the model weights and the attention cache used to answer
 the next question live in the app process. Unloading releases those buffers
 and leaves the [saved chat](getting-started.md#chat-history) intact.
+
+For [Safetensors and MLX](getting-started.md#safetensors-and-mlx), the
+same session owns a single [MLX-LM worker](../native/src/mlx.rs) connected by
+private pipes. Unload, model changes and cancellation terminate the worker.
+After cancellation the next request starts a fresh worker. The remaining
+sections describe the GGUF backend.
 
 ## From the composer to Metal
 

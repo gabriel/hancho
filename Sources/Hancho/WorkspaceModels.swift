@@ -140,7 +140,7 @@ extension Workspace {
     func installState(_ model: LocalModel) -> LocalModelInstallState {
         if let transfer = transfers[model.id] { return transfer }
         if installed.contains(model.id) { return .installed }
-        if model.isFile { return .failed("This GGUF is missing. Open the file again or import it from Hugging Face.") }
+        if model.isFile { return .failed("This model is missing. Open its file or folder again.") }
         return .available
     }
 
@@ -196,8 +196,8 @@ extension Workspace {
     }
 
     func openFile(_ url: URL, for target: ModelTarget?) {
-        guard url.isFileURL, url.pathExtension.lowercased() == "gguf" else {
-            modelError = "Choose a local GGUF file."
+        guard url.isFileURL, url.hasDirectoryPath || ["gguf", "safetensors"].contains(url.pathExtension.lowercased()) else {
+            modelError = "Choose a GGUF file or a local Safetensors model folder."
             return
         }
         transfer(ModelRequest(operation: .inspect, model: url.path), id: url.path, target: target)
