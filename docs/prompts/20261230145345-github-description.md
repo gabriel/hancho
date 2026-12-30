@@ -19,3 +19,11 @@ Also can import non-GGUF models too? is that a thing?
 # Delegated prompt (GPT-6 Luna)
 
 Monitor the GitHub PR for branch docs/github-description through completion. Diagnose and fix any failures, commit and push necessary fixes, and verify the final checks. Use runner-ci for GUI work. Do not merge.
+
+# Follow-up
+
+We are adding other model types so don't make it so specific.
+
+# Delegated prompt (GPT-6 Luna)
+
+Monitor the GitHub PR for branch docs/github-description through completion. Diagnose and fix any failures, commit and push necessary fixes, and verify the final checks. Use runner-ci for GUI work. Do not merge.

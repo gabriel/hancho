@@ -1,6 +1,6 @@
 # Hancho
 
-Find GGUF models that fit your Mac, compare speed and memory estimates,
+Find AI models that fit your Mac, compare speed and memory estimates,
 and run them locally on Apple silicon with Hancho’s native macOS app,
 CLI, or local API.
 
