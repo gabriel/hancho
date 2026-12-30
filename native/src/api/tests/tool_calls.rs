@@ -31,9 +31,11 @@ fn tool_choices_filter_the_prompt_and_constrain_the_entire_batch() {
     let mut data = request();
     data["tool_choice"] = json!({"type":"function","function":{"name":"weather"}});
     data["parallel_tool_calls"] = json!(false);
-    let job = parse(Protocol::OpenAI, &data).unwrap();
-    let mut native = json!({"messages":job.messages});
-    job.tools.apply(&mut native);
+    let mut job = parse(Protocol::OpenAI, &data).unwrap();
+    let pin = fritz_gguf::catalog::chat_model("qwen4-35b-a3b-iq1_m").unwrap();
+    let native = job.native_request(&Thinking::new(Some(pin)).unwrap(), 64);
+    assert_eq!(native["disable_thinking"], true);
+    assert!(native.get("reasoning_effort").is_none());
     assert!(native.get("tools").is_none());
     let grammar = &native["response_schema"];
     assert_eq!(grammar["properties"]["tool_calls"]["maxItems"], 1);

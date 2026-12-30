@@ -68,7 +68,6 @@ pub(super) fn prepare(
     }
     grammar["$defs"] = definitions;
     request["response_schema"] = grammar;
-    request["disable_thinking"] = json!(true);
     let messages = request["messages"].as_array_mut().unwrap();
     if messages[0]["role"] == "system" {
         let system = messages[0]["content"].as_str().unwrap();

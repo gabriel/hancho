@@ -10,7 +10,7 @@ mod wire;
 
 use crate::{Loaded, Session};
 use anyhow::{Result, bail};
-use fritz_gguf::native::ContextOverflow;
+use fritz_gguf::{catalog::ChatModel, native::ContextOverflow};
 use hyper::StatusCode;
 pub(crate) use queue::Hub;
 use serde_json::{Value, json};
@@ -134,6 +134,45 @@ impl ModelInfo {
     }
 }
 
+// Keep both template configurations with the loaded model across catalog updates.
+// Qwen4 rejects enable_thinking=false with a positive reasoning_effort. Other
+// templates require an explicit off value, so use the catalog's full settings.
+pub(crate) struct Thinking {
+    default: Value,
+    off: Value,
+}
+
+impl Thinking {
+    pub(crate) fn new(pin: Option<&ChatModel>) -> Result<Self> {
+        let off = pin
+            .and_then(|p| p.thinking(Some("none")).ok())
+            .unwrap_or_else(|| json!({"disable_thinking":true}));
+        let default = match pin {
+            Some(pin) => pin.thinking(None)?,
+            None => off.clone(),
+        };
+        Ok(Self { default, off })
+    }
+}
+
+impl input::Generation {
+    fn native_request(&mut self, settings: &Thinking, default_limit: usize) -> Value {
+        let mut request = if self.disable_thinking || self.tools.constrained() {
+            settings.off.clone()
+        } else {
+            settings.default.clone()
+        };
+        request["limit"] = json!(self.limit.unwrap_or(default_limit));
+        request["messages"] = Value::Array(std::mem::take(&mut self.messages));
+        request["reuse_prompt"] = json!(false);
+        self.tools.apply(&mut request);
+        if let Some(output) = &self.output_schema {
+            request["response_schema"] = output.schema.clone();
+        }
+        request
+    }
+}
+
 impl Session {
     pub(crate) async fn serve(&self, id: u64, emit: &(impl Fn(Value) + Sync)) -> Result<()> {
         let Some(mut job) = self.hub.take(id) else {
@@ -147,17 +186,9 @@ impl Session {
             job.send(Event::Failed(Error::stopped()));
             bail!("The published model changed.")
         };
-        let mut request = loaded.settings.clone();
-        request["limit"] = json!(job.input.limit.unwrap_or_else(|| loaded.default_limit()));
-        request["messages"] = Value::Array(std::mem::take(&mut job.input.messages));
-        request["reuse_prompt"] = json!(false);
-        if job.input.disable_thinking {
-            request["disable_thinking"] = json!(true);
-        }
-        job.input.tools.apply(&mut request);
-        if let Some(output) = &job.input.output_schema {
-            request["response_schema"] = output.schema.clone();
-        }
+        let request = job
+            .input
+            .native_request(&loaded.settings, loaded.default_limit());
         // A partial structured reply must never be streamed before validation.
         let buffered = job.input.tools.constrained() || job.input.output_schema.is_some();
         let delta = |event: Value| {

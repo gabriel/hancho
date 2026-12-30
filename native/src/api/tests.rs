@@ -44,6 +44,35 @@ fn input() -> Generation {
 }
 
 #[test]
+fn thinking_overrides_replace_the_entire_template_configuration() {
+    let catalog = fritz_gguf::catalog::ChatCatalog::default();
+    let model = catalog.find("qwen4-35b-a3b-iq1_m").unwrap();
+    let settings = Thinking::new(Some(model)).unwrap();
+    let off = br#"{"model":"tiny","prompt":"Hello","think":false}"#;
+    let request = |settings: &Thinking| {
+        Generation::parse(Protocol::Generate, off)
+            .unwrap()
+            .native_request(settings, 64)
+    };
+    let direct = request(&settings);
+    assert_eq!(direct["disable_thinking"], true);
+    assert!(direct.get("reasoning_effort").is_none());
+    let normal = input().native_request(&settings, 64);
+    assert_eq!(normal["disable_thinking"], false);
+    assert_eq!(normal["reasoning_effort"], "high");
+
+    let inkling = catalog.find("inkling-2-mini-ud-iq3_xxs").unwrap();
+    let explicit = request(&Thinking::new(Some(inkling)).unwrap());
+    assert_eq!(explicit["reasoning_effort"], "none");
+    assert_eq!(explicit["disable_thinking"], true);
+    let imported = Thinking::new(None).unwrap();
+    assert_eq!(
+        input().native_request(&imported, 64)["disable_thinking"],
+        true
+    );
+}
+
+#[test]
 fn accepts_only_literal_text_and_supported_output_limits() {
     let openai = json!({"model":"tiny","messages":[
         {"role":"system","content":"Be brief."},{"role":"user","content":"Hi"},
@@ -353,6 +382,36 @@ fn discovery_stays_responsive_and_errors_never_finish_a_stream() {
     let stream = read(client);
     assert!(stream.contains("text/event-stream") && stream.contains("Hello"));
     assert!(stream.contains("interrupted") && !stream.contains("[DONE]"));
+}
+
+#[tokio::test]
+#[ignore = "Set HANCHO_TEST_DIR to the directory containing Qwen4-35B-A3B-IQ1_M.gguf"]
+async fn qwen4_direct_reply() {
+    let directory = PathBuf::from(env::var("HANCHO_TEST_DIR").unwrap());
+    let id = "qwen4-35b-a3b-iq1_m";
+    let mut session = Session::default();
+    session.load(&directory, id, None, &|_| {}).await.unwrap();
+    let hub = session.hub.clone();
+    hub.authorize(1, Sha256::digest(TOKEN).into());
+    let (_server, port) = start(hub.clone());
+    let body = json!({
+        "model":id, "prompt":"What is the capital of France?", "think":false,
+        "stream":false, "options":{"num_predict":64}
+    });
+    let socket = send(port, "POST", "/api/generate", TOKEN, &body.to_string());
+    wait_for(|| hub.depth() == 1);
+    let ticket = hub.reserve().unwrap();
+    session.serve(ticket.id, &|_| {}).await.unwrap();
+    let response = read(socket);
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    let (_, body) = response.split_once("\r\n\r\n").unwrap();
+    let result: Value = serde_json::from_str(body).unwrap();
+    assert!(
+        result["response"]
+            .as_str()
+            .is_some_and(|s| !s.trim().is_empty()),
+        "{result}"
+    );
 }
 
 /// Exercise both official SDKs against real llama.cpp inference, without
