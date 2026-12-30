@@ -15,6 +15,7 @@ import XCTest
         var openedRecovery = false
         let window = chatWindow(workspace) { openedRecovery = true }
         window.appearance = NSAppearance(named: .darkAqua)
+        NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         defer { close(window) }
         try await capture(window, name: "memory-toolbar")
