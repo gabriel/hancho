@@ -223,10 +223,11 @@ automatically and can decline a load if memory is tight.
   [disclosure guidance](https://developer.apple.com/design/human-interface-guidelines/disclosure-controls)
   and the [progressive disclosure principle](https://www.nngroup.com/articles/progressive-disclosure/).
   The selected row contains the description, evidence, memory recommendation,
-  destination and actions. Arrow keys change selection. Escape or the
-  disclosure arrow collapses the row.
+  destination and actions. Arrow keys change selection. Click the row again,
+  click its disclosure arrow or press Escape to hide the details.
 - **Download progress** stays with the model. A known total produces a bar and
   percentage. An unknown total uses an indeterminate bar, following Apple's
   [progress guidance](https://developer.apple.com/design/human-interface-guidelines/progress-indicators).
   Expand for bytes, speed, remaining time when available, and Stop or Retry.
-  Finishing a download leaves **Use Model** as a separate decision.
+  After download, choose **Use Model** to select it for chat or **Load Model**
+  to select it and load it immediately.

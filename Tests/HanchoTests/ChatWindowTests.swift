@@ -572,6 +572,21 @@ import XCTest
         try await capture(window, name: "catalog-speed-unavailable")
         XCTAssertEqual(list.rect(ofRow: row + 1).height, downloadHeight)
 
+        func clickSummary() throws {
+            let cell = list.frameOfCell(atColumn: 0, row: row)
+            try click(list.convert(NSPoint(x: cell.midX, y: cell.midY), to: nil), in: window)
+        }
+        try clickSummary()
+        try await capture(window, name: "catalog-click-collapsed")
+        XCTAssertEqual(list.selectedRow, -1)
+        XCTAssertEqual(list.numberOfRows, count)
+        XCTAssertEqual(workspace.transferID, model.id)
+        XCTAssertFalse(operation.isCancelled)
+        try clickSummary()
+        try await capture(window, name: "catalog-click-reopened")
+        XCTAssertEqual(list.selectedRow, row)
+        XCTAssertEqual(list.rect(ofRow: row + 1).height, downloadHeight)
+
         // Keyboard traversal skips the detail row and leaves the transfer running.
         func press(_ characters: String, code: UInt16, flags: NSEvent.ModifierFlags = []) throws {
             let key = try XCTUnwrap(NSEvent.keyEvent(
@@ -657,6 +672,35 @@ import XCTest
         try clickAction(in: row + 1)
         try await capture(window, name: "catalog-used")
         XCTAssertEqual(workspace.history.chat.model, model.id)
+        XCTAssertNil(workspace.memoryAttempt)
+        XCTAssertEqual(list.selectedRow, -1)
+        await workspace.shutdown()
+    }
+
+    func testLocalModelsLoadButtonSelectsAndLoadsWithoutSending() async throws {
+        let (workspace, window, _) = try modelsWindow()
+        defer { close(window) }
+        let file = workspace.modelsDirectory.appending(path: "Example.gguf")
+        try FileManager.default.createDirectory(at: workspace.modelsDirectory, withIntermediateDirectories: true)
+        try TinyModel.write(to: file)
+        workspace.openFile(file, for: nil)
+        await workspace.task?.value
+        let model = try XCTUnwrap(workspace.files.first)
+        try await capture(window, name: "catalog-file")
+        let list = try modelList(in: window)
+        let row = try reveal(model.name, in: list)
+        list.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        try await capture(window, name: "catalog-load-actions")
+        XCTAssertNil(workspace.history.chat.model)
+        // Load Model is immediately to the left of Use Model.
+        let rect = list.rect(ofRow: row + 1)
+        try click(list.convert(NSPoint(x: rect.maxX - 170, y: rect.maxY - 24), to: nil), in: window)
+        await workspace.task?.value
+        try await capture(window, name: "catalog-loaded")
+        XCTAssertEqual(workspace.history.chat.model, model.id)
+        XCTAssertEqual(workspace.status?.id, model.id)
+        XCTAssertEqual(workspace.status?.phase, .loaded)
+        XCTAssertTrue(workspace.history.turns.isEmpty)
         XCTAssertEqual(list.selectedRow, -1)
         await workspace.shutdown()
     }
