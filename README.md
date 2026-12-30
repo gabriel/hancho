@@ -166,7 +166,11 @@ Only that app can decide whether to run them.
 
 ## Use the running model from another app
 
-Open **Settings → Local API** and turn on **Enable on this Mac**. Load a
+In [Fritz](https://github.com/gabriel/fritz), open the chat model picker and
+choose the model marked **Running in Hancho**. [Fritz connects automatically](docs/local-api.md#fritz)
+when a model is loaded. Leave the Local API off unless another client needs it.
+
+For other clients, open **Settings → Local API** and turn on **Enable on this Mac**. Load a
 model, create a key for each client and copy the model ID. OpenAI Chat
 Completions and stateless Responses clients use `http://127.0.0.1:11437/v1` by default. Ollama clients
 use `http://127.0.0.1:11437` and must support a bearer header. Both share one
