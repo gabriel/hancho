@@ -12,6 +12,12 @@ mise setup
 mise build
 ~~~
 
+For the [Rust command line tool](cli.md) alone, run `mise run build-cli`
+after installing the pinned tools. Use `CONFIGURATION=release mise run build-cli`
+to optimize it. Keep `dist/hancho` beside `dist/hancho-memory` for hardware
+filters and diagnostics. A normal app build also stages and signs both
+executables in `Hancho.app/Contents/Helpers`.
+
 For [GUI tests on the Mac mini](runner-ci.md), push your branch and run
 `mise test` or follow the automatic pull request checks.
 
@@ -96,8 +102,8 @@ for chat, Markdown, Local Models and update controls. Run `mise dev-open` in
 the catalog repository to explore these components with sample data.
 
 The Xcode project and Cargo manifest pin the same public Fritz revision for
-state, updates and inference. The Swift and Rust graphs use the same
-[model catalog](https://github.com/gabriel/model-catalog) revision.
+state, updates and inference. The Swift graph, Fritz and Hancho's CLI use
+the same [model catalog](https://github.com/gabriel/model-catalog) revision.
 A sibling checkout is unnecessary.
 
 | Library | Responsibility |
@@ -119,6 +125,10 @@ Only in-process chat weights appear in its catalog. No model files ship in the a
 - `mise check` checks the shared macos-release workflow and CLI pins, the Swift
   component revision, the Fritz and model catalog pins, the chat-only Rust
   feature, formatting and Clippy.
+- Run `mise exec -- scripts/with-build.sh cargo test --locked` for Rust tests.
+  After a CLI build, run `mise exec -- scripts/with-build.sh python3 -B Tests/Clients/cli.py dist/hancho`.
+  The same tests exercise the signed app helper on the Mac mini. They use
+  temporary directories, a synthetic GGUF and a private ephemeral API port.
 - Maintainers can run `mise test`, `make test` or **Run and Test on Mac mini**
   in Codex after committing and pushing. The command uses GitHub CLI to join
   or start [CI on the Mac mini](runner-ci.md) as `runner-ci`. It launches

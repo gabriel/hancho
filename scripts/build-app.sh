@@ -192,6 +192,7 @@ mkdir -p "$(dirname "$helper")"
 minimum=$(plutil -extract LSMinimumSystemVersion raw "$info")
 xcrun swiftc -swift-version 6 -O -target "$(uname -m)-apple-macosx$minimum" scripts/memory.swift -o "$helper"
 profile sign
+codesign --force --identifier "$bundle_id.cli" "${options[@]}" "$stage/Hancho.app/Contents/Helpers/hancho"
 codesign --force --identifier "$bundle_id.memory" "${options[@]}" "$helper"
 "$tool" sign-sparkle "$stage/Hancho.app" "${options[@]}"
 codesign --force "${options[@]}" "$stage/Hancho.app"

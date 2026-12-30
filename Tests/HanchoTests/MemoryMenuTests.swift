@@ -89,9 +89,10 @@ import XCTest
         let root = files.temporaryDirectory.appending(path: UUID().uuidString)
         try files.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: root) }
-        let executable = root.appending(path: "test-helper")
-        let link = root.appending(path: "bin/hancho-memory")
-        let command = MemoryCommand(executable: executable, link: link)
+        let command = TerminalCommand(.memory, bundle: root, home: root)
+        let executable = command.executable
+        let link = command.link
+        try files.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
         XCTAssertEqual(command.status, .missing)
         try Data("fixture".utf8).write(to: executable)
         try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
@@ -110,6 +111,32 @@ import XCTest
         try files.createSymbolicLink(at: link, withDestinationURL: root.appending(path: "missing"))
         XCTAssertEqual(command.status, .occupied)
         XCTAssertThrowsError(try command.uninstall())
+    }
+
+    func testCLIAndMemoryHelperInstallAndUninstallIndependently() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let bundle = root.appending(path: "Hancho Debug.app")
+        let cli = TerminalCommand(.hancho, bundle: bundle, home: root)
+        let memory = TerminalCommand(.memory, bundle: bundle, home: root)
+        XCTAssertEqual(cli.link.path, root.appending(path: ".local/bin/hancho").path)
+        XCTAssertEqual(cli.executable.path, bundle.appending(path: "Contents/Helpers/hancho").path)
+        try files.createDirectory(at: cli.executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+        for command in [cli, memory] {
+            try Data("fixture".utf8).write(to: command.executable)
+            try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: command.executable.path)
+            try command.install()
+        }
+        XCTAssertEqual(cli.status, .installed)
+        XCTAssertEqual(memory.status, .installed)
+        let other = TerminalCommand(.hancho, bundle: root.appending(path: "Hancho.app"), home: root)
+        XCTAssertEqual(other.status, .occupied)
+        XCTAssertThrowsError(try other.uninstall())
+        try cli.uninstall()
+        XCTAssertEqual(cli.status, .available)
+        XCTAssertEqual(memory.status, .installed)
+        XCTAssertTrue(files.fileExists(atPath: cli.executable.path))
     }
 
     func testLiveMemoryReadingsRespectPhysicalCapacity() throws {

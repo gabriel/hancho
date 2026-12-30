@@ -12,7 +12,7 @@ struct MemorySettingsView: View {
     @State private var loginError: String?
     @State private var requesting = false
     @State private var managingReadings = false
-    @State private var commandStatus = MemoryCommand.Status.missing
+    @State private var commandStatus = TerminalCommand.Status.missing
     @State private var commandError: String?
     @State private var copiedLog = false
     @AppStorage(UpdatePreferences.key) private var channel = AppUpdateChannel.release.rawValue
@@ -74,7 +74,7 @@ struct MemorySettingsView: View {
         .onAppear { login = SMAppService.mainApp.status }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             login = SMAppService.mainApp.status
-            if page == .advanced { commandStatus = MemoryCommand().status }
+            if page == .advanced { commandStatus = TerminalCommand(.memory).status }
             if page == .alerts { Task { await menu.notifications.checkPermission() } }
         }
     }
@@ -372,7 +372,7 @@ struct MemorySettingsView: View {
             else if commandStatus == .missing { note("The helper is included in packaged builds of Hancho.") }
             else { note("Read system memory with ~/.local/bin/hancho-memory. Add --json for byte counts.") }
         }
-        .onAppear { commandStatus = MemoryCommand().status }
+        .onAppear { commandStatus = TerminalCommand(.memory).status }
         group("Diagnostics") {
             pick("Log Level", $preferences.logLevel)
             Divider()
@@ -416,7 +416,7 @@ struct MemorySettingsView: View {
     }
 
     private func toggleCommand() {
-        let command = MemoryCommand()
+        let command = TerminalCommand(.memory)
         do {
             if commandStatus == .installed { try command.uninstall() }
             else { try command.install() }

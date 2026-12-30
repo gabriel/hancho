@@ -8,7 +8,10 @@ if [[ "${HANCHO_BUILD_ACTIVE:-}" != "$PWD" ]]; then
 fi
 
 profile=debug
-args=(build --locked)
+args=(build --locked --lib)
+# Stage the command with the unsigned app so SwiftDepot also caches and
+# verifies it. Test hosts signed directly by Xcode only need the library.
+if [[ "${CODE_SIGNING_ALLOWED:-}" == NO ]]; then args+=(--bin hancho); fi
 if [[ "$CONFIGURATION" == Release ]]; then
   profile=release
   args+=(--release)
@@ -25,4 +28,9 @@ mise exec -- env "${runtime_env[@]}" rustup run "$toolchain" cargo "${args[@]}"
 mkdir -p "$DERIVED_FILE_DIR"
 if ! cmp -s "$CARGO_TARGET_DIR/$profile/libhancho.a" "$DERIVED_FILE_DIR/libhancho.a"; then
   cp "$CARGO_TARGET_DIR/$profile/libhancho.a" "$DERIVED_FILE_DIR/libhancho.a"
+fi
+if [[ "${CODE_SIGNING_ALLOWED:-}" == NO ]]; then
+  helpers="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers"
+  mkdir -p "$helpers"
+  install -m 755 "$CARGO_TARGET_DIR/$profile/hancho" "$helpers/hancho"
 fi
