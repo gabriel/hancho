@@ -73,6 +73,9 @@ pub(crate) struct Hub {
 
 impl Hub {
     pub fn authorize(&self, id: u64, digest: [u8; 32]) {
+        if id == super::FRITZ {
+            return;
+        }
         let mut state = self.state.lock().unwrap();
         state.clients.retain(|&(key, _)| key != id);
         state.clients.push((id, digest));
@@ -83,7 +86,19 @@ impl Hub {
         state
             .clients
             .retain(|&(key, _)| id.is_some_and(|id| id != key));
-        state.cancel(id);
+        if let Some(id) = id {
+            state.cancel(Some(id));
+        } else {
+            // Turning off the TCP listener only revokes its own clients.
+            state
+                .waiting
+                .retain(|item| item.job.ticket.client == super::FRITZ);
+            if let Some(ticket) = &state.active
+                && ticket.client != super::FRITZ
+            {
+                ticket.cancel.cancel();
+            }
+        }
         self.changed.notify_one();
     }
 
@@ -127,7 +142,7 @@ impl Hub {
     ) -> Result<Call, Error> {
         let mut state = self.state.lock().unwrap();
         // The body may have taken several seconds to arrive.
-        if !state.clients.iter().any(|&(key, _)| key == client) {
+        if client != super::FRITZ && !state.clients.iter().any(|&(key, _)| key == client) {
             return Err(Error::unauthorized());
         }
         let model = state

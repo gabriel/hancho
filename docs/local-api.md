@@ -4,6 +4,20 @@ Use the model already running in Hancho from OpenAI Chat Completions, Responses 
 Ollama clients on the same Mac. Both clients can stay connected to the same
 service. Hancho runs one generation at a time on the same model as chat.
 
+## Fritz
+
+Load a model in Hancho, then choose it in the Fritz model picker on the same
+Mac. Both apps need a signed version with automatic discovery. No API key,
+port or provider setup is required. Unload the model or quit Hancho to stop
+sharing. Switching models requires a new selection in Fritz.
+
+While the model is loaded, a separate Unix socket in the user's temporary
+directory accepts only the signed Fritz agent for that user. Both ends check
+the connected peer's code signature. Fritz can read the running model ID,
+context size and tool support and send chat requests through the same queue
+as other clients. The Local API switch and bearer keys control the loopback
+port independently. Isolated Hancho data directories disable sharing.
+
 ## Connect a client
 
 For Codex desktop and CLI, use [Connect to Codex](#connect-to-codex) below.

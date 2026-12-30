@@ -4,7 +4,7 @@ extension Workspace {
     /// The listener only signals changes to a bounded queue. One main-actor
     /// admission gate covers model operations, local chat and both HTTP APIs.
     func processAPIQueue() {
-        guard api.running else { return }
+        guard api.running || api.sharingWithFritz else { return }
         api.refreshQueue()
         guard !busy, !resizingContext, modelChange == nil, let resident = status, resident.phase == .loaded,
               let ticket = api.reserve() else { return }

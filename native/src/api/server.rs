@@ -20,12 +20,20 @@ use std::{
     ffi::c_void,
     io,
     net::Ipv4Addr,
+    os::fd::AsRawFd,
+    os::unix::fs::FileTypeExt,
+    path::PathBuf,
     sync::Arc,
     thread,
     time::{Duration, Instant},
 };
 use time::OffsetDateTime;
-use tokio::{net::TcpListener, runtime::Builder, sync::Semaphore, time::timeout};
+use tokio::{
+    net::{TcpListener, UnixListener},
+    runtime::Builder,
+    sync::Semaphore,
+    time::timeout,
+};
 use tokio_util::sync::CancellationToken;
 
 type Body = UnsyncBoxBody<Bytes, Infallible>;
@@ -52,19 +60,106 @@ pub(super) struct Server {
     thread: Option<thread::JoinHandle<()>>,
 }
 
+#[derive(Clone, Copy)]
+enum Endpoint {
+    Loopback(u16),
+    Fritz,
+}
+
+struct SocketPath {
+    path: PathBuf,
+    _lock: std::fs::File,
+}
+
+impl Drop for SocketPath {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+enum Listener {
+    Loopback(TcpListener, u16),
+    Fritz(UnixListener, SocketPath, extern "C" fn(i32) -> bool),
+}
+
+trait Stream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send {}
+impl Stream for tokio::net::TcpStream {}
+impl Stream for tokio::net::UnixStream {}
+
+impl Listener {
+    async fn accept(&self) -> io::Result<Option<(Box<dyn Stream>, Endpoint)>> {
+        match self {
+            Self::Loopback(listener, port) => {
+                let (socket, _) = listener.accept().await?;
+                let _ = socket.set_nodelay(true);
+                Ok(Some((Box::new(socket), Endpoint::Loopback(*port))))
+            }
+            Self::Fritz(listener, _path, verify) => {
+                let (socket, _) = listener.accept().await?;
+                if !verify(socket.as_raw_fd()) {
+                    return Ok(None);
+                }
+                // Complete accept before Fritz asks the kernel for our peer
+                // token. No metadata is sent until Fritz requests it.
+                socket.writable().await?;
+                socket.try_write(&[1])?;
+                Ok(Some((Box::new(socket), Endpoint::Fritz)))
+            }
+        }
+    }
+}
+
 impl Server {
     pub fn start(hub: Arc<Hub>, port: u16, signal: Signal) -> io::Result<(Self, u16)> {
+        let socket = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
+        socket.set_nonblocking(true)?;
+        let port = socket.local_addr()?.port();
+        let server = Self::listen(hub, signal, || {
+            Ok(Listener::Loopback(TcpListener::from_std(socket)?, port))
+        })?;
+        Ok((server, port))
+    }
+
+    pub fn fritz(
+        hub: Arc<Hub>,
+        path: PathBuf,
+        signal: Signal,
+        verify: extern "C" fn(i32) -> bool,
+    ) -> io::Result<Self> {
+        Self::listen(hub, signal, || {
+            // A crashed app can leave a socket behind. Only its next owner
+            // may remove it, and only while holding the per-edition lock.
+            let lock = std::fs::File::options()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(path.with_extension("lock"))?;
+            lock.try_lock()?;
+            if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_socket()) {
+                std::fs::remove_file(&path)?;
+            }
+            let listener = UnixListener::bind(&path)?;
+            Ok(Listener::Fritz(
+                listener,
+                SocketPath { path, _lock: lock },
+                verify,
+            ))
+        })
+    }
+
+    fn listen(
+        hub: Arc<Hub>,
+        signal: Signal,
+        bind: impl FnOnce() -> io::Result<Listener>,
+    ) -> io::Result<Self> {
         let runtime = Builder::new_current_thread()
             .enable_all()
             .max_blocking_threads(2)
             .build()?;
-        let socket = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
-        socket.set_nonblocking(true)?;
         let listener = {
             let _enter = runtime.enter();
-            TcpListener::from_std(socket)?
+            bind()?
         };
-        let port = listener.local_addr()?.port();
         let stop = CancellationToken::new();
         let shutdown = stop.clone();
         let thread = thread::Builder::new().name("Hancho HTTP".into()).spawn(move || {
@@ -76,16 +171,16 @@ impl Server {
                         _ = shutdown.cancelled() => break,
                         _ = hub.changed.notified() => signal.send(),
                         socket = listener.accept() => {
-                            let Ok((socket, _)) = socket else {
+                            let Ok(accepted) = socket else {
                                 tokio::time::sleep(Duration::from_millis(100)).await;
                                 continue;
                             };
+                            let Some((socket, endpoint)) = accepted else { continue; };
                             let Ok(permit) = connections.clone().try_acquire_owned() else { continue; };
                             let hub = hub.clone();
                             tokio::spawn(async move {
                                 let _permit = permit;
-                                let _ = socket.set_nodelay(true);
-                                let service = service_fn(move |request| respond(hub.clone(), port, request));
+                                let service = service_fn(move |request| respond(hub.clone(), endpoint, request));
                                 let connection = http1::Builder::new()
                                     .keep_alive(false)
                                     .max_headers(64)
@@ -103,13 +198,10 @@ impl Server {
             });
             // Dropping this runtime closes all remaining HTTP connections.
         })?;
-        Ok((
-            Self {
-                stop,
-                thread: Some(thread),
-            },
-            port,
-        ))
+        Ok(Self {
+            stop,
+            thread: Some(thread),
+        })
     }
 }
 
@@ -135,7 +227,7 @@ fn json(value: Value) -> HttpResponse {
 
 async fn respond(
     hub: Arc<Hub>,
-    port: u16,
+    endpoint: Endpoint,
     request: Request<Incoming>,
 ) -> Result<HttpResponse, Infallible> {
     let path = request.uri().path();
@@ -146,7 +238,7 @@ async fn respond(
     } else {
         Protocol::Chat
     };
-    let mut response = match route(hub, port, request, protocol).await {
+    let mut response = match route(hub, endpoint, request, protocol).await {
         Ok(response) => response,
         Err(error) => {
             let mut response = json(error.json(protocol));
@@ -174,13 +266,16 @@ async fn respond(
 
 async fn route(
     hub: Arc<Hub>,
-    port: u16,
+    endpoint: Endpoint,
     request: Request<Incoming>,
     protocol: Protocol,
 ) -> Result<HttpResponse, Error> {
     let (parts, body) = request.into_parts();
     let headers = &parts.headers;
-    let host = format!("127.0.0.1:{port}");
+    let host = match endpoint {
+        Endpoint::Loopback(port) => format!("127.0.0.1:{port}"),
+        Endpoint::Fritz => "hancho".to_owned(),
+    };
     if headers.contains_key(ORIGIN)
         || headers.get_all(HOST).iter().count() != 1
         || headers[HOST] != host
@@ -192,16 +287,30 @@ async fn route(
             "Use the loopback URL from Hancho in a native client.",
         ));
     }
-    let secret = headers
-        .get(AUTHORIZATION)
-        .filter(|_| headers.get_all(AUTHORIZATION).iter().count() == 1)
-        .and_then(|auth| auth.to_str().ok())
-        .and_then(|text| text.split_once(' '))
-        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("Bearer"))
-        .map(|(_, secret)| secret.as_bytes())
-        .ok_or_else(Error::unauthorized)?;
-    let client = hub.authenticate(secret).ok_or_else(Error::unauthorized)?;
     let path = parts.uri.path();
+    let (client, secret) = match endpoint {
+        Endpoint::Fritz => match (&parts.method, path) {
+            (&Method::GET, "/v1/models") => {
+                return Ok(json(json!({"model":hub.model().map(|m| json!({
+                    "id":m.id, "context":m.context, "supportsTools":m.tools
+                }))})));
+            }
+            (&Method::POST, "/v1/chat/completions") => (super::FRITZ, None),
+            _ => return Err(Error::missing()),
+        },
+        Endpoint::Loopback(_) => {
+            let secret = headers
+                .get(AUTHORIZATION)
+                .filter(|_| headers.get_all(AUTHORIZATION).iter().count() == 1)
+                .and_then(|auth| auth.to_str().ok())
+                .and_then(|text| text.split_once(' '))
+                .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("Bearer"))
+                .map(|(_, secret)| secret.as_bytes())
+                .ok_or_else(Error::unauthorized)?;
+            let client = hub.authenticate(secret).ok_or_else(Error::unauthorized)?;
+            (client, Some(secret))
+        }
+    };
     let model = hub.model();
     match (&parts.method, path) {
         (&Method::HEAD, "/") => Ok(full("text/plain", "")),
@@ -267,7 +376,7 @@ async fn route(
                 .map_err(|_| too_large())?
                 .to_bytes();
             if path == "/api/show" {
-                if hub.authenticate(secret) != Some(client) {
+                if secret.and_then(|secret| hub.authenticate(secret)) != Some(client) {
                     return Err(Error::unauthorized());
                 }
                 let show: Show =

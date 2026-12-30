@@ -10,6 +10,27 @@ private nonisolated func wakeLocalAPI(_ pointer: UnsafeMutableRawPointer) {
     Task { @MainActor in signal.onChange?() }
 }
 
+// Authenticate the connected process before reading any request. Both the
+// agent and the per-turn harness run the same signed Fritz executable.
+private nonisolated func verifyFritz(_ socket: Int32) -> Bool {
+    var uid: uid_t = 0
+    var gid: gid_t = 0
+    var token = audit_token_t()
+    var length = socklen_t(MemoryLayout.size(ofValue: token))
+    guard getpeereid(socket, &uid, &gid) == 0, uid == geteuid(),
+          getsockopt(socket, SOL_LOCAL, LOCAL_PEERTOKEN, &token, &length) == 0,
+          length == MemoryLayout.size(ofValue: token) else { return false }
+
+    let attributes = [kSecGuestAttributeAudit: Data(bytes: &token, count: Int(length))] as CFDictionary
+    let rule = #"anchor apple generic and certificate leaf[subject.OU] = "U2622K69A6" and (identifier "dev.fritz.agent" or identifier "dev.fritz.agent.debug")"#
+    var peer: SecCode?
+    var requirement: SecRequirement?
+    guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &peer) == errSecSuccess, let peer,
+          SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess,
+          let requirement else { return false }
+    return SecCodeCheckValidity(peer, [], requirement) == errSecSuccess
+}
+
 /// Manually created keys have only a verifier. The managed Codex client also
 /// needs a credential for its command-based authentication, kept in Keychain.
 actor LocalAPIKeys {
@@ -248,11 +269,25 @@ final class LocalAPI {
     private(set) var port: UInt16
     private(set) var running = false
     private(set) var queued = 0
-    private(set) var active: Client?
+    struct ActiveClient { let label: String }
+    private(set) var active: ActiveClient?
     private(set) var activeTicket: UInt64?
     var error: String?
+    private(set) var sharingWithFritz = false
     var modelID: String? {
-        didSet { if oldValue != modelID { codexCheck = nil } }
+        didSet {
+            guard oldValue != modelID else { return }
+            codexCheck = nil
+            guard defaults === UserDefaults.standard, !closed else { return }
+            if modelID == nil {
+                stopSharingWithFritz()
+            } else {
+                let debug = Bundle.main.bundleIdentifier == "dev.fritz.Hancho.debug"
+                sharingWithFritz = hancho_fritz_start(handle, debug, Unmanaged.passUnretained(signal).toOpaque(),
+                                                       wakeLocalAPI, verifyFritz)
+                if !sharingWithFritz { error = "Can’t share with Fritz. Check for another running copy of Hancho." }
+            }
+        }
     }
     var generation: UInt64?
     var toolCalling = false
@@ -352,9 +387,16 @@ final class LocalAPI {
         }
     }
 
+    private func stopSharingWithFritz() {
+        guard sharingWithFritz else { return }
+        hancho_fritz_stop(handle)
+        sharingWithFritz = false
+    }
+
     func stop(shutdown: Bool = false) {
         if shutdown {
             closed = true
+            stopSharingWithFritz()
             signal.onChange = nil
         } else {
             defaults?.set(false, forKey: "localAPIEnabled")
@@ -479,13 +521,14 @@ final class LocalAPI {
     }
 
     func reserve() -> UInt64? {
-        guard running, active == nil else { return nil }
+        guard running || sharingWithFritz, active == nil else { return nil }
         var client: UInt64 = 0
         let ticket = hancho_api_reserve(handle, &client)
         refreshQueue()
         guard ticket != 0 else { return nil }
         activeTicket = ticket
-        active = clients.first { $0.id == client }
+        let label = client == 0 ? "Fritz" : clients.first { $0.id == client }?.label
+        active = ActiveClient(label: label ?? "Local API")
         return ticket
     }
 
