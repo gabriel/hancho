@@ -34,7 +34,9 @@ tokens count as input. The next reply also needs room in the window.
 For prompt reuse, swap activity, Metal allocations and other diagnostics,
 open **Details** in the [menu bar](menu-bar.md).
 
-To decide which apps to quit, sort Activity Monitor’s Memory tab by memory use.
+Choose [**Recover Memory…**](menu-bar.md#recover-memory) to see which
+apps and jobs you could close. Expand an app to see its background processes.
+For additional details, sort Activity Monitor’s Memory tab by memory use.
 An app’s footprint can include [compressed or swapped data](https://developer.apple.com/documentation/xcode/analyzing-the-memory-usage-of-your-metal-app),
 so quitting it may free less RAM than the displayed amount.
 

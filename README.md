@@ -210,6 +210,11 @@ current context window. The last two appear when a model is loaded.
 Open **Details → Customize** to choose readings and drag them into order.
 Use **⌘Z** to undo a layout change. Right-click a reading to hide it.
 
+Choose **Recover Memory…** here or in the chat toolbar’s memory popover
+to see [what you could free](docs/menu-bar.md#recover-memory). The bar
+compares free and cached RAM now with the estimated share available after
+recovery. Review apps and groups of jobs, then confirm which ones to close.
+
 Open **Memory Settings** from the gear or press **⌘,** in the panel. Choose
 how much fits in the menu bar, switch between used and remaining amounts,
 set a global shortcut and opt in to alerts. Thresholds affect the display

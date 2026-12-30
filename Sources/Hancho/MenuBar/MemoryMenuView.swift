@@ -46,6 +46,10 @@ struct MemoryMenuView: View {
         .environment(\.colorScheme, theme)
         .font(.system(size: 13))
         .buttonStyle(.plain)
+        .task(id: inSettings || menu.customizing || menu.board.layout.hidden.contains(.ram)) {
+            guard !inSettings, !menu.customizing, !menu.board.layout.hidden.contains(.ram) else { return }
+            await menu.recoveryPreview.observe()
+        }
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
             // NSWindow.setFrame lays out its content synchronously. Finish
             // SwiftUI's current layout pass before fitting the window to it.
@@ -123,6 +127,21 @@ struct MemoryMenuView: View {
             }
             .help("Refresh now (⌘R)")
             Spacer(minLength: 0)
+            if !menu.customizing {
+                Button(action: menu.openRecovery) {
+                    ViewThatFits(in: .horizontal) {
+                        Text("Recover Memory…").fixedSize()
+                        Text("Recover…").fixedSize()
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.blue)
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(.blue.opacity(0.10), in: Capsule())
+                }
+                .accessibilityLabel("Recover Memory")
+                .help("Review apps and processes you could close")
+            }
             if menu.tab == .details {
                 Button {
                     menu.customizing.toggle()

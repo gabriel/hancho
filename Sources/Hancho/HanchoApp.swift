@@ -22,7 +22,7 @@ struct HanchoApp: App {
         Window("Hancho", id: "main") {
             switch delegate.workspace {
             case .success(let workspace):
-                ChatWindow(workspace: workspace)
+                ChatWindow(workspace: workspace, openRecovery: delegate.memoryMenu.openRecovery)
                     .onAppear(perform: connectMenu)
                     .task {
                         while !Task.isCancelled {
@@ -91,6 +91,13 @@ struct HanchoApp: App {
         .defaultSize(width: 720, height: 500)
         .windowResizability(.contentMinSize)
         .fritzWindowStyle()
+
+        Window("Memory Recovery", id: "memory-recovery") {
+            MemoryRecoveryView()
+        }
+        .defaultSize(width: 640, height: 580)
+        .windowResizability(.contentMinSize)
+        .restorationBehavior(.disabled)
 
         LocalModelsWindow {
             switch delegate.workspace {

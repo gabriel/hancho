@@ -536,6 +536,13 @@ extension ChatWindowTests {
         button.performClick(nil)
         XCTAssertEqual(menu.tab, .details)
         XCTAssertFalse(menu.customizing)
+        var opened: String?
+        menu.openWindow = { opened = $0 }
+        let details = try XCTUnwrap(menu.panel)
+        try await capture(details, name: "menu-recovery-action")
+        try click(NSPoint(x: 150, y: 24), in: details)
+        try await waitFor("Recovery opens from Details") { opened == "memory-recovery" && menu.panel == nil }
+        menu.show()
         preferences.options.enabled = false
         try await waitFor("Turning off the menu removes the status item") { menu.item == nil && menu.panel == nil }
         XCTAssertTrue(menu.eventLog.lines.isEmpty)

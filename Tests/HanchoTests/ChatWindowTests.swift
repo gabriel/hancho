@@ -12,7 +12,8 @@ import XCTest
         let database = root.appending(path: "memory.sqlite")
         let workspace = try Workspace(database: database, modelStorage: .init(override: root), runtime: NativeRuntime())
         removeFixture(root, afterClosing: workspace)
-        let window = chatWindow(workspace)
+        var openedRecovery = false
+        let window = chatWindow(workspace) { openedRecovery = true }
         window.appearance = NSAppearance(named: .darkAqua)
         window.makeKeyAndOrderFront(nil)
         defer { close(window) }
@@ -24,7 +25,7 @@ import XCTest
         let popover = try await openMemoryPopover(window)
         try await capture(popover, name: "memory-status", afterDisclosure: true)
         let summaryHeight = popover.frame.height
-        XCTAssertLessThan(summaryHeight, 230)
+        XCTAssertLessThan(summaryHeight, 260, "The recovery bar and legend should fit in a short popover")
         try selectMemoryTab(.details, in: popover)
         try await capture(popover, name: "memory-details", afterDisclosure: true)
         XCTAssertGreaterThan(popover.frame.height, summaryHeight)
@@ -32,6 +33,14 @@ import XCTest
         try selectMemoryTab(.overview, in: popover)
         try await capture(popover, name: "memory-collapsed", afterDisclosure: true)
         XCTAssertEqual(popover.frame.height, summaryHeight, accuracy: 1)
+        try click(NSPoint(x: popover.frame.width - 85, y: popover.frame.height - 81), in: popover)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while (!openedRecovery || popover.isVisible) && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(openedRecovery)
+        XCTAssertFalse(popover.isVisible)
+        XCTAssertTrue(window.isVisible)
         await workspace.shutdown()
     }
 
@@ -1044,8 +1053,8 @@ import XCTest
         await workspace.shutdown()
     }
 
-    private func chatWindow(_ workspace: Workspace) -> NSWindow {
-        let controller = NSHostingController(rootView: ChatWindow(workspace: workspace))
+    private func chatWindow(_ workspace: Workspace, openRecovery: @escaping () -> Void = {}) -> NSWindow {
+        let controller = NSHostingController(rootView: ChatWindow(workspace: workspace, openRecovery: openRecovery))
         controller.sizingOptions = []
         // Match the app scene so the transcript can scroll beneath the unified toolbar.
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 700),
