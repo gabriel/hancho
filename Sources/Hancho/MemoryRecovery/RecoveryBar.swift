@@ -118,13 +118,12 @@ struct RecoveryBar: View {
 }
 
 struct ChatMemorySummary: View {
-    let reading: ModelStatusButton.UnifiedMemory
-    let openRecovery: () -> Void
-    @State private var preview = RecoveryPreview()
-    @Environment(\.dismiss) private var dismiss
+    let menu: MemoryMenuController
+    @State private var contentHeight: CGFloat = 200
+    private var system: SystemMemorySample { menu.board.sample.system }
 
     private var pressureColor: Color {
-        switch reading.pressure {
+        switch system.pressure {
         case .normal: .green
         case .warning: .orange
         case .critical: .red
@@ -133,7 +132,7 @@ struct ChatMemorySummary: View {
     }
 
     private var explanation: String {
-        switch reading.pressure {
+        switch system.pressure {
         case .normal: "Other memory may require compression or swap."
         case .warning: "Memory is running low. Consider closing unused apps."
         case .critical: "Close unused apps before loading a model."
@@ -142,24 +141,90 @@ struct ChatMemorySummary: View {
     }
 
     var body: some View {
-        let system = SystemMemorySample(total: reading.totalBytes, freeAndCached: reading.freeAndCachedBytes,
-                                        pressure: reading.pressure, pageable: reading.pageableBytes, unused: reading.unusedBytes)
+        VStack(spacing: 0) {
+            MemoryUsageTabs(MemoryOptions.Tab.allCases, selected: menu.tab, title: \.title) { menu.tab = $0 }
+                .padding(.horizontal, 12)
+                .padding(.top, 12)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    unifiedMemory
+                    if menu.tab == .details, let swap = system.swap {
+                        Label("Swap", systemImage: MemorySource.swap.symbol)
+                            .font(.system(size: 15, weight: .semibold))
+                            .labelStyle(.titleAndIcon)
+                            .padding(.horizontal, 10)
+                        HStack {
+                            Text("Swap on disk")
+                            Spacer()
+                            Text(swap == 0 ? "None" : MemoryReading.bytes(swap)).foregroundStyle(.secondary)
+                        }
+                        .padding(10).memoryUsageCard()
+                    }
+                    if let attempt = menu.board.sample.attempt {
+                        lastAttempt(attempt)
+                    }
+                    Label("No local model running", systemImage: "cpu")
+                        .labelStyle(.titleAndIcon)
+                        .font(.callout).foregroundStyle(.secondary)
+                        .padding(.horizontal, 10)
+                }
+                .padding(12)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self, of: { ceil($0.size.height) }) { contentHeight = $0 }
+            }
+            .id(menu.tab)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(contentHeight, 510))
+        }
+        .frame(width: 378)
+        .monospacedDigit()
+        .task { await menu.recoveryPreview.observe() }
+    }
+
+    private func lastAttempt(_ attempt: ModelMemoryAttempt) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(menu.board.title(.attempt)).font(.system(size: 15, weight: .semibold))
+                Spacer()
+                Text(menu.board.timestamp(attempt.started)).font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10)
+            VStack(alignment: .leading, spacing: 5) {
+                if !menu.board.options.privacy {
+                    Text(attempt.modelName).foregroundStyle(.secondary)
+                }
+                HStack { Text("Result"); Spacer(); Text(attempt.outcome ?? "In progress") }
+                if attempt.peakPressure != .normal {
+                    HStack { Text("Peak pressure"); Spacer(); Text(MemoryReading.pressure(attempt.peakPressure)) }
+                }
+                let gaps = menu.board.rows.filter { $0.id == .systemShortfall || $0.id == .metalShortfall }
+                ForEach(gaps) { row in
+                    HStack { Text(row.label); Spacer(); Text(row.value) }
+                        .foregroundStyle(.red).fontWeight(.medium).help(row.help)
+                }
+                if gaps.count == 2 {
+                    Text("The shortfalls overlap. Metal uses unified memory.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(10).memoryUsageCard()
+        }
+    }
+
+    private var unifiedMemory: some View {
         VStack(spacing: 6) {
             HStack {
                 Text("Unified Memory").font(.system(size: 15, weight: .semibold))
                 Spacer()
-                FritzButton {
-                    dismiss()
-                    openRecovery()
-                } label: {
-                    Text("Recover Memory…").foregroundStyle(.primary)
+                FritzButton(action: menu.openRecovery) {
+                    Text("Recover Memory").foregroundStyle(.primary)
                 }
             }
             .padding(.horizontal, 10)
             .frame(minHeight: 20)
             VStack(spacing: 8) {
-                RecoveryBar(usage: RecoveryBreakdown(system: system, appEstimate: preview.bytes),
-                            currentTint: reading.pressure == .warning || reading.pressure == .critical ? pressureColor : .primary)
+                RecoveryBar(usage: RecoveryBreakdown(system: system, appEstimate: menu.recoveryPreview.bytes),
+                            currentTint: system.pressure == .warning || system.pressure == .critical ? pressureColor : .primary)
                 HStack {
                     Text("\(MemoryReading.bytes(system.total)) installed").foregroundStyle(.secondary)
                     Spacer()
@@ -172,13 +237,12 @@ struct ChatMemorySummary: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
             .memoryUsageCard()
-            if reading.expanded {
+            if menu.tab == .details {
                 Text(explanation)
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 10)
             }
         }
-        .task { await preview.observe() }
     }
 }

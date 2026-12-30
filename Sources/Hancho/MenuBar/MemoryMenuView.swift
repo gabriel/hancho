@@ -4,12 +4,14 @@ import SwiftUI
 
 struct MemoryMenuView: View {
     let menu: MemoryMenuController
+    let selectModel: ((LocalModelStatus) -> Void)?
     @ObservedObject private var updater: AppUpdater
     @Environment(\.colorScheme) private var system
     @State private var contentHeight: CGFloat = 310
     @State private var actionsHeight: CGFloat = 0
 
-    init(menu: MemoryMenuController) {
+    init(menu: MemoryMenuController, selectModel: ((LocalModelStatus) -> Void)? = nil) {
+        self.selectModel = selectModel
         self.menu = menu
         updater = menu.updater
     }
@@ -26,17 +28,28 @@ struct MemoryMenuView: View {
         // Keep the dashboard mounted behind Settings so Back preserves the
         // scroll position, expanded rows and in-progress customization.
         let inSettings = menu.settings != nil
-        let showsRecoveryBar = !inSettings && !menu.customizing && menu.board.options.amount == .left
+        let showsRecoveryBar = !inSettings && !menu.pickingModel && !menu.customizing && menu.board.options.amount == .left
             && !menu.board.layout.hidden.contains(.ram)
             && (menu.tab == .details || menu.board.layout.pins.contains(.ram) || menu.board.priority.contains { $0.id == .ram })
         ZStack(alignment: .top) {
-            dashboard
-                .opacity(inSettings ? 0 : 1)
-                .allowsHitTesting(!inSettings)
-                .accessibilityHidden(inSettings)
-            if let page = menu.settings {
-                MemorySettingsView(menu: menu, page: page, preferences: menu.preferences, updater: updater)
-                    .frame(height: menu.panelLimit)
+            if menu.pickingModel, let workspace = menu.workspace {
+                LocalModelPicker(workspace: workspace, selection: workspace.status?.id ?? workspace.history.chat.model,
+                                 menu: menu, select: { model in
+                    if workspace.status?.id != model.id, workspace.modelChange == nil {
+                        workspace.toggle(model.id)
+                    }
+                    if workspace.modelChange != nil { menu.openHancho() }
+                    else { menu.back() }
+                }, configure: menu.openModels)
+            } else {
+                dashboard
+                    .opacity(inSettings ? 0 : 1)
+                    .allowsHitTesting(!inSettings)
+                    .accessibilityHidden(inSettings)
+                if let page = menu.settings {
+                    MemorySettingsView(menu: menu, page: page, preferences: menu.preferences, updater: updater)
+                        .frame(height: menu.panelLimit)
+                }
             }
         }
         .frame(width: MemoryPanel.width)
@@ -73,7 +86,7 @@ struct MemoryMenuView: View {
                             Button("Open Settings") { menu.settings = .display }.foregroundStyle(.blue)
                         }
                         .padding(.horizontal, 10)
-                    } else if let version = menu.updateVersion, version != menu.dismissedUpdate {
+                    } else if selectModel == nil, let version = menu.updateVersion, version != menu.dismissedUpdate {
                         HStack {
                             Text("Update \(version) available").lineLimit(1)
                             Spacer()
@@ -106,10 +119,10 @@ struct MemoryMenuView: View {
             VStack(spacing: 8) {
                 if !menu.customizing {
                     if let workspace = menu.workspace {
-                        MemoryModelActions(menu: menu, workspace: workspace)
+                        MemoryModelActions(menu: menu, workspace: workspace, selectModel: selectModel)
                             .frame(height: 28)
                     }
-                    appActions.frame(height: 28)
+                    if selectModel == nil { appActions.frame(height: 28) }
                 }
             }
             .buttonStyle(.bordered)
@@ -141,18 +154,14 @@ struct MemoryMenuView: View {
             Spacer(minLength: 0)
             if !menu.customizing {
                 Button(action: menu.openRecovery) {
-                    ViewThatFits(in: .horizontal) {
-                        Text("Recover Memory…").fixedSize()
-                        Text("Recover…").fixedSize()
-                    }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.blue)
-                    .padding(.horizontal, 10)
-                    .frame(height: 28)
-                    .background(.blue.opacity(0.10), in: Capsule())
+                    Text("Recover Memory")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.blue)
+                        .fixedSize()
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(.blue.opacity(0.10), in: Capsule())
                 }
-                .layoutPriority(menu.tab == .overview ? 1 : 0)
-                .accessibilityLabel("Recover Memory")
                 .help("Review apps and processes you could close")
             }
             if menu.tab == .details {
@@ -228,66 +237,34 @@ struct MemoryCircle: View {
 private struct MemoryModelActions: View {
     let menu: MemoryMenuController
     let workspace: Workspace
+    let selectModel: ((LocalModelStatus) -> Void)?
 
     var body: some View {
+        let model = workspace.status
+        let name = menu.board.options.privacy ? "Local Model" : model?.name
         HStack(spacing: 8) {
-            if let model = workspace.status {
-                let name = menu.board.options.privacy ? "Local Model" : model.name
-                Label(name, systemImage: "cpu")
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .help("\(name) · \(model.title)")
-                activeAction(model).fixedSize()
-            } else if workspace.reply != nil {
-                Text("Starting…").frame(maxWidth: .infinity, alignment: .leading)
-                Button("Stop", action: workspace.stop)
-            } else {
-                loadControls
+            Button { menu.pickingModel = true } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "cpu")
+                    Text(model == nil ? "Choose Model…" : name ?? "Local Model")
+                        .lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    if let model { ModelLoadingProgress(model: model) }
+                    Image(systemName: "chevron.down").font(.caption).foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
             }
-        }
-    }
-
-    @ViewBuilder private var loadControls: some View {
-        let models = workspace.models.filter { workspace.installed.contains($0.id) }
-        let selected = models.first { $0.id == menu.loadModelID }
-            ?? models.first { $0.id == workspace.history.chat.model }
-            ?? models.first
-        let selection = Binding(get: { selected?.id }, set: { menu.loadModelID = $0 })
-        Picker("Model to load", selection: selection) {
-            if models.isEmpty {
-                Text("No installed models").tag(String?.none)
+            .help("Choose a model to load or unload")
+            if let model, let selectModel {
+                Button("Model Status", systemImage: "info.circle") { selectModel(model) }
+                    .labelStyle(.iconOnly).buttonStyle(.plain).help("Open Model Status")
             }
-            ForEach(Array(models.enumerated()), id: \.element.id) { index, model in
-                Text(menu.board.options.privacy ? "Model \(index + 1)" : model.name).tag(Optional(model.id))
+            if workspace.reply != nil {
+                Button("Stop", action: workspace.stop).help("Stop generating the current reply")
+            } else if let ticket = workspace.api.activeTicket {
+                Button("Stop API") { workspace.stopAPIRequest(ticket) }
+                    .help("Stop the current Local API request")
             }
-        }
-        .labelsHidden()
-        .pickerStyle(.menu)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .help(menu.board.options.privacy ? "Model to load" : selected?.name ?? "Install a model in Local Models")
-        .disabled(models.isEmpty || workspace.busy)
-        Button("Load") {
-            if let selected, workspace.status == nil { workspace.toggle(selected.id) }
-        }
-        .fixedSize()
-        .disabled(selected.map { !workspace.canToggle($0.id) } ?? true)
-        .help("Load the selected model")
-    }
-
-    @ViewBuilder private func activeAction(_ model: LocalModelStatus) -> some View {
-        if workspace.reply != nil {
-            Button("Stop", action: workspace.stop).help("Stop generating the current reply")
-        } else if let ticket = workspace.api.activeTicket {
-            Button("Stop API") { workspace.stopAPIRequest(ticket) }
-                .help("Stop the current Local API request")
-        } else {
-            let starting = model.phase == .starting
-            Button(starting ? "Cancel" : "Unload") {
-                if workspace.status?.id == model.id { workspace.toggle(model.id) }
-            }
-            .disabled(!workspace.canToggle(model.id))
-            .help(starting ? "Cancel the model load" : "Release the loaded model and its context")
         }
     }
 }
