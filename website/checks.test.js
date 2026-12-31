@@ -155,6 +155,23 @@ test("model links, result filters, sorting and reset work on the published repor
   assert.deepEqual(rows().map(tr => tr.dataset.modelId), results.map(row => row.model_id));
 });
 
+test("the chat table keeps its column labels and returns to the first match when filtered far down the page", async t => {
+  const { get, rows, Event } = await checks(t, "page-scroll", report);
+  const headings = [...document.querySelectorAll("#checks thead th")].map(th => th.textContent);
+  assert.deepEqual([...rows()[0].children].map(cell => cell.dataset.label), headings);
+  assert.ok(get("search").closest("aside"));
+  assert.ok(get("summary").closest("aside"));
+  const count = get("count");
+  count.scrollIntoView = t.mock.fn();
+  count.getBoundingClientRect = () => ({ top: -1200 });
+  get("search").value = report.results[0].model_id;
+  get("search").dispatchEvent(new Event("input"));
+  assert.equal(count.scrollIntoView.mock.callCount(), 1);
+  count.getBoundingClientRect = () => ({ top: 100 });
+  get("reset").click();
+  assert.equal(count.scrollIntoView.mock.callCount(), 1);
+});
+
 test("a model link can show both a refusal and the successful recheck", async t => {
   const retry = rechecks[0].results.find(r => r.status === "pass");
   const { rows, get } = await checks(t, "repeat", report, "?model=" + retry.model_id);
@@ -201,6 +218,7 @@ test("registry links open the exact size exclusion without adding a trial", asyn
   const { model_id, file } = report.not_run[0];
   const id = "excluded-" + model_id;
   const { rows, get } = await checks(t, "excluded", report, "", "#" + id);
+  assert.equal(get("info").open, true);
   assert.equal(get("exclusions").open, true);
   const entry = document.getElementById(id);
   assert.equal(entry.dataset.scrolled, "true");
