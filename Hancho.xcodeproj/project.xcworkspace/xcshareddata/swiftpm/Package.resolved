@@ -6,7 +6,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/gabriel/fritz.git",
       "state" : {
-        "revision" : "3921956f4305f5876d660a6ab1519755a75fa12e"
+        "revision" : "d2d887c2506e292580dbe852b8ee9018b77c51c5"
       }
     },
     {
@@ -14,7 +14,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/gabriel/model-catalog.git",
       "state" : {
-        "revision" : "e66d4b818d2c8e19b419b3e50a707805dfac8b27"
+        "revision" : "a65b778942b17a349c9587228c5464c63d2eed67"
       }
     },
     {
@@ -31,7 +31,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/gabriel/swift-component-catalog.git",
       "state" : {
-        "revision" : "72f2ef087f5fd5d52ed37a65951649bff6ca5bb3"
+        "revision" : "2a28a5075c16930b8ae3e7ca8e1b8d62cd70ef3d"
       }
     },
     {

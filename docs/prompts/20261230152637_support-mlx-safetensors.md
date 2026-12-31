@@ -35,3 +35,11 @@ Monitor gabriel/hancho PR #84 after the shared checkpoint catalog update through
 ## Follow-up for GPT-6 Luna
 
 I checked catalog 59 and corrected the Qwen4 assertion for the unmeasured Q4 variant, and removed a duplicate entry from an unrelated prompt log. Monitor the latest Hancho push through completion. Do not edit unrelated prompt logs. Report any failures to me before changing files.
+
+## Follow-up request
+
+merge all 4 PRs in order and update the dependency pins as you go, making sure CI passes
+
+## Delegated prompt for GPT-6 Luna
+
+Monitor gabriel/hancho PR #84 after the final merged dependency pins. Use runner-ci for app and GUI tests, fix failures, commit and push necessary changes and monitor again. Report the green head or blockers. Do not merge.

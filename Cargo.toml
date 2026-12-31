@@ -20,7 +20,7 @@ anyhow = "1"
 base64 = "0.23"
 clap = { version = "4.6", features = ["derive", "env"] }
 clap_complete = "4.6"
-fritz-gguf = { git = "https://github.com/gabriel/fritz.git", rev = "3921956f4305f5876d660a6ab1519755a75fa12e", features = ["chat-catalog"] }
+fritz-gguf = { git = "https://github.com/gabriel/fritz.git", rev = "d2d887c2506e292580dbe852b8ee9018b77c51c5", features = ["chat-catalog"] }
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 hex = "0.4"
@@ -29,7 +29,7 @@ hyper = { version = "1.13", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 # Tool schemas are client data. Never enable file or HTTP reference resolution.
 jsonschema = { version = "0.46", default-features = false }
-model-catalog = { git = "https://github.com/gabriel/model-catalog.git", rev = "e66d4b818d2c8e19b419b3e50a707805dfac8b27", default-features = false, features = ["chat"] }
+model-catalog = { git = "https://github.com/gabriel/model-catalog.git", rev = "a65b778942b17a349c9587228c5464c63d2eed67", default-features = false, features = ["chat"] }
 nuvec-core = "0.31.0"
 nuvec-io = "0.31.0"
 nuvec-lm = { version = "0.31.0", default-features = false, features = ["metal", "chat"] }

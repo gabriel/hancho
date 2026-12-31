@@ -6,13 +6,13 @@ options:
 packages:
   SwiftComponentCatalog:
     url: https://github.com/gabriel/swift-component-catalog.git
-    revision: 72f2ef087f5fd5d52ed37a65951649bff6ca5bb3
+    revision: 2a28a5075c16930b8ae3e7ca8e1b8d62cd70ef3d
   SwiftSettingsUI:
     url: https://github.com/gabriel/swift-settings-ui.git
     exactVersion: 0.1.9
   Fritz:
     url: https://github.com/gabriel/fritz.git
-    revision: 3921956f4305f5876d660a6ab1519755a75fa12e
+    revision: d2d887c2506e292580dbe852b8ee9018b77c51c5
 settings:
   base:
     SWIFT_VERSION: "6.0"
