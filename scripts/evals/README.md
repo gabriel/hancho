@@ -59,8 +59,11 @@ If a wrong code exactly matches another entry, the runner names that parcel
 so you can see which part of the directory supplied the answer.
 
 Each score is correct replies divided by scored cases. Replies must match
-exactly after trimming whitespace. Empty and truncated replies count as
-incorrect. A generation error or context limit is unscored. The summary
+exactly after trimming whitespace. If the expected number is the only
+number in a reply with extra words or punctuation, the runner explains
+the mismatch. For example, `840957.` fails when the answer must be
+`840957`. Empty and truncated replies count as incorrect.
+A generation error or context limit is unscored. The summary
 shows the denominator and any missing cases. Accuracy is null when no
 case could be scored. A `complete` report row means every case was scored,
 even if some answers were wrong. A `partial` row includes unscored cases.
@@ -270,7 +273,8 @@ measurement, give `mise eval` a new `--run-id`.
   normal. If any trials were interrupted, the command lists their IDs and
   exits with a nonzero status after the sweep.
 - Persistent critical pressure, a broken memory sampler, explicit termination,
-  fatal signals and malformed streams stop the run. Keep process logs local.
+  fatal signals and malformed streams stop the run. The runner rejects
+  duplicate JSON fields in responses and memory readings. Keep process logs local.
 - `addition-v1` asks “What is 17 + 25? Reply with only the number.” with
   `think=false` and a 128-token cap. A normal stop with exactly `42` after
   trimming whitespace passes. A correct equation with extra text is a

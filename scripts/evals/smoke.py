@@ -55,9 +55,9 @@ def context_test(rows):
 
 
 def event_object(line):
-    event = json.loads(line)
+    event = json.loads(line, object_pairs_hook=unique_fields)
     if not isinstance(event, dict):
-        raise ValueError("Expected a JSON object from the host")
+        raise ValueError("Expected a JSON object")
     return event
 
 
@@ -242,12 +242,14 @@ def chat(host, port, key, model_id, messages, expected, timeout=WATCHDOG_SECONDS
     weights.progress(f"{result['status']} · reply {ascii(result['reply'][:80])} · expected {expected} · "
                      f"{result['inputTokens']:,} input / {result['outputTokens']:,} output tokens · "
                      f"{result['replyNs'] / 1e9:.1f}s")
+    if result["status"] == "mismatch" and re.findall(r"\d+", result["reply"]) == [expected]:
+        weights.progress("Expected digits with extra text or punctuation · exact match required")
     return result
 
 
 def memory_sample(line):
-    sample = json.loads(line)
-    if not isinstance(sample, dict) or sample.get("pressure") not in PRESSURE[:3]:
+    sample = event_object(line)
+    if sample.get("pressure") not in PRESSURE[:3]:
         raise RuntimeError("Unknown memory pressure")
     if sample["pressure"] != "critical" and any(
             type(sample.get(k)) is not int or sample[k] < 0 for k in ("available", "freeAndCached")):
@@ -375,7 +377,7 @@ def measure(directory, model_id, imported_file=None, test=TEST, min_context=0):
 def wait_for_memory():
     """Recheck after the host exits and temporary weights have been removed."""
     for attempt in range(31):
-        pressure = json.loads(compare.output(SAMPLER, "--json", timeout=SAMPLE_TIMEOUT))["pressure"]
+        pressure = event_object(compare.output(SAMPLER, "--json", timeout=SAMPLE_TIMEOUT)).get("pressure")
         if pressure in PRESSURE[:2]:
             return
         if pressure != "critical":
@@ -392,7 +394,7 @@ def machine(reference):
         return int(compare.output("sysctl", "-n", name))
 
     [gpu] = json.loads(compare.output("system_profiler", "SPDisplaysDataType", "-json"))["SPDisplaysDataType"]
-    sample = json.loads(compare.output(SAMPLER, "--json", timeout=SAMPLE_TIMEOUT))
+    sample = event_object(compare.output(SAMPLER, "--json", timeout=SAMPLE_TIMEOUT))
     return dict(id=reference, model=compare.output("sysctl", "-n", "hw.model"), chip=gpu["sppci_model"],
                 architecture=compare.output("uname", "-m"), cpu_cores=sysctl("hw.physicalcpu"),
                 performance_cores=sysctl("hw.perflevel0.physicalcpu"),
@@ -600,7 +602,7 @@ def run(args):
     source = args.import_catalog.expanduser() if args.import_catalog else None
     if args.shared and not source:
         source = weights.locked_catalog()
-    catalog = json.loads(compare.output(HOST, "--catalog"))
+    catalog = event_object(compare.output(HOST, "--catalog"))
     data = report(args.machine_id, args.run_id, catalog["version"])
     if args.context_rows:
         # Multi-turn timings and outcomes are not single-turn catalog trials.

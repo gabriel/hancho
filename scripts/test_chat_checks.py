@@ -338,6 +338,32 @@ class ChatCheckTests(unittest.TestCase):
             result = smoke.answer([chunk("  "), chunk("4"), chunk("2\n"), stop()], "tiny", 7)
         self.assertEqual(result, dict(status="pass", reply="42", inputTokens=6, outputTokens=2, ttftNs=7, replyNs=17))
 
+    def test_duplicate_fields_cannot_turn_a_wrong_answer_or_critical_sample_into_a_success(self):
+        line = '{"model":"tiny","done":false,"message":{"role":"assistant","content":"41","content":"42"}}'
+        with self.assertRaisesRegex(ValueError, "Duplicate JSON field"):
+            smoke.answer([line, stop()], "tiny", 0)
+        sample = '{"pressure":"critical","pressure":"normal","available":400,"freeAndCached":100}'
+        with self.assertRaisesRegex(ValueError, "Duplicate JSON field"):
+            smoke.memory_sample(sample)
+        with (patch.object(compare, "output", return_value=sample),
+              self.assertRaisesRegex(ValueError, "Duplicate JSON field")):
+            smoke.wait_for_memory()
+
+    def test_extra_text_is_explained_without_changing_the_exact_score(self):
+        for reply, note in [("840957.", True), ("I gave 840957.", True), ("8409570", False),
+                            ("915063 or 840957", False), ("840957", False)]:
+            @contextmanager
+            def http(*args, **kwargs):
+                yield [chunk(reply), stop()], smoke.clock()
+
+            event = dict(type="complete", usage=dict(inputTokens=6, outputTokens=2))
+            host = SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO(json.dumps(event)))
+            with (self.subTest(reply=reply), patch.object(compare, "http", http),
+                  patch("sys.stderr", new_callable=io.StringIO) as log):
+                outcome = smoke.chat(host, 1, "key", "tiny", [], "840957")
+                self.assertEqual(outcome["status"], "pass" if reply == "840957" else "mismatch")
+                self.assertEqual("exact match required" in log.getvalue(), note)
+
     def test_formatting_wrong_arithmetic_empty_and_length_are_not_passes(self):
         for reply, reason, expected in [("42.", "stop", "mismatch"), ("52", "stop", "mismatch"),
                                         ("\n", "stop", "empty"), ("42", "length", "truncated"),

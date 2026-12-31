@@ -79,3 +79,7 @@ Monitor the updated head of gabriel/hancho PR #92 on codex/eval-load-interruptio
 ## Monitor the retry summary correction
 
 Monitor the newest commit on gabriel/hancho PR #92 for the retry summary correction through all automatic checks including runner-ci. Fix failures caused by the change, run targeted tests, commit and push any necessary fixes and monitor each updated head. Retry transient infrastructure failures when appropriate. Do not merge, run model evals, transfer weights, modify reports, start VMs, or launch apps locally. Report the final commit, checks, run URL and blockers. This prompt is already logged.
+
+## Monitor the stream validation change
+
+Monitor the latest commit for duplicate field validation and exact-match diagnostics on gabriel/hancho PR #92 through all automatic checks including runner-ci. Fix any failures caused by this change, test, commit and push required fixes, and monitor any updated head. Retry transient infrastructure failures when appropriate. Do not merge, run model evals, transfer weights, modify reports, start VMs or launch apps locally. Report the final commit, checks, run URL and blockers. This prompt is already logged.
