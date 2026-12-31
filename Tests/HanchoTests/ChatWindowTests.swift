@@ -495,6 +495,10 @@ import XCTest
                 clip.scroll(to: NSPoint(x: clip.bounds.minX, y: 80))
                 transcript.reflectScrolledClipView(clip)
                 try await capture(window, name: width == 560 ? "chat-scrolled" : "chat-scrolled-wide")
+                XCTAssertEqual(window.titleVisibility, .visible)
+                let items = try XCTUnwrap(window.toolbar?.visibleItems)
+                XCTAssertTrue(items.contains { $0.label == "New Chat" })
+                XCTAssertTrue(items.contains { $0.label == "Models" })
             }
         }
         window.appearance = NSAppearance(named: .aqua)

@@ -16,14 +16,6 @@ struct ConversationView: View {
     private var isResponding: Bool { workspace.reply != nil || workspace.waitingForAPI }
 
     var body: some View {
-        if #available(macOS 26, *) {
-            conversation.scrollEdgeEffectStyle(.hard, for: .top)
-        } else {
-            conversation.toolbarBackgroundVisibility(.visible, for: .windowToolbar)
-        }
-    }
-
-    private var conversation: some View {
         let background = theme.chatBackground(in: scheme)
         return ChatConversation(transcript: transcript, isResponding: isResponding) {
             ForEach(workspace.history.turns) { turn in
