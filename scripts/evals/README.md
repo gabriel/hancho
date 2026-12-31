@@ -29,42 +29,47 @@ token counts and elapsed time. The final line for each model confirms that
 its result was saved. Remote copies show bytes transferred and average speed
 every ten seconds. Long-running hosts print memory readings every 15 seconds.
 
-### Check a longer conversation
+### Score three conversation skills independently
 
-The default addition check exercises loading, streaming, simple arithmetic
-and exact output formatting. It cannot tell you whether the model can use
-earlier replies or find a fact in a long prompt. Add `--context-rows` to
-measure both with one load per model. Try the same pin at two sizes.
+The default addition check exercises loading, streaming, arithmetic and
+exact output formatting. Use `--context-rows` for nine independent requests
+with one model load. To compare a short and a longer directory with the
+same small model, try the following commands.
 
 ~~~sh
-mise eval ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-9b-q4_k_m --context-rows 64 --keep
-mise eval ~/Models --model qwen3.5-9b-q4_k_m --context-rows 512
+mise eval ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-0.8b-q4_k_m --context-rows 64 --keep
+mise eval ~/Models --model qwen3.5-0.8b-q4_k_m --context-rows 512
 ~~~
 
-1. Ask the same addition question as the default check.
-2. Send a fixed list of numbered parcels and six-digit codes. Ask for a
-   code near the middle of the list.
-3. Ask for the code of the parcel numbered by the first answer. The last
-   question contains neither the list nor the original sum. The runner
-   sends the complete conversation, including the model’s actual replies.
+Each case sends a fresh, fixed conversation history and scores only the
+final reply. Earlier assistant messages are fixtures. A wrong answer cannot
+change the prompts or expected answers in another case.
 
-All three answers must match exactly after trimming whitespace. A wrong
-answer stays visible even if a later answer passes. An empty or truncated
-reply ends the conversation. Each turn allows up to 128 output tokens.
-The five-minute watchdog covers the entire trial, including loading.
+| Score | Three cases |
+| --- | --- |
+| Conversation recall | Repeat a reference number from the first assistant reply after an unrelated exchange. Only the reference number changes. |
+| Context retrieval | Look up a parcel by its explicit number near the beginning, middle and end of a directory. |
+| Multi-step reasoning | Combine an earlier parcel assignment with a short code list. Changing the assignment changes which code is correct. |
 
-Choose 64–4096 records. Each tokenizer uses a different number of tokens
-for the same text. Compare `turns[].input_tokens` with `context_tokens` in
-the report. If the API reports that the prompt and output budget will not
-fit, the turn records `context_limit` with `required_tokens`. A wrong answer
-alone does not establish that context length caused the failure. The last
-question also tests instruction following and depends on earlier work.
+Only retrieval uses the 64–4096 record setting. The other two checks stay
+short and identical across sizes. Token counts depend on the tokenizer.
+Compare each case’s `input_tokens` with the model’s `context_tokens`.
 
-Conversation reports use a separate local format under `dist/evals/context/`.
-They include the full prompts, expected answers, per-turn replies, token
-counts, time to first token and total response times. Repeat the same command
-to resume. The single-turn website and catalog importer accepts only the
-original reports. It skips the context subfolder when importing `dist/evals`.
+Each score is correct replies divided by scored cases. Replies must match
+exactly after trimming whitespace. Empty and truncated replies count as
+incorrect. A generation error or context limit is unscored. The summary
+shows the denominator and any missing cases. Accuracy is null when no
+case could be scored. A `complete` report row means every case was scored,
+even if some answers were wrong. A `partial` row includes unscored cases.
+These are small diagnostic checks, with three examples per skill.
+
+The local `context-skills-v1` reports under `dist/evals/context/` include
+the exact histories and expected answers in `test.cases`, per-model
+`scores`, and replies, token counts and timings in each model’s `cases`.
+Match cases by ID. Each request allows 128 output tokens. The five-minute
+watchdog covers loading and all nine requests. Repeat the same command to
+resume or specify a fresh `--run-id` to retest. These reports are separate
+from earlier conversation reports and the single-turn catalog importer.
 
 ### Use weights on another Mac
 

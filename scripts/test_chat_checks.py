@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from evals import compare, smoke, weights
+from evals import compare, context_checks, smoke, weights
 
 
 def chunk(text="", **fields):
@@ -93,18 +93,37 @@ class ChatCheckTests(unittest.TestCase):
             self.assertNotIn(opaque, json.dumps(row))
             self.assertNotIn(tmp, json.dumps(row))
 
-    def test_followups_use_real_replies_and_preserve_each_verdict(self):
-        test = smoke.context_test(512)
-        self.assertEqual(test, smoke.context_test(512))
-        first, lookup, recall = test["turns"]
-        self.assertEqual(first["prompt"], smoke.TEST["prompt"])
-        self.assertIn(f"Parcel 257 | {lookup['expected']}\n", lookup["prompt"])
-        self.assertIn(f"Parcel 42 | {recall['expected']}\n", lookup["prompt"])
-        self.assertNotIn(recall["expected"], recall["prompt"])
-        replies = ["42", "999", recall["expected"]]
+    def test_case_answers_follow_the_history_and_only_retrieval_scales(self):
+        checks = smoke.context_test(512)["cases"]
+        self.assertEqual(checks, smoke.context_test(512)["cases"])
+        self.assertEqual(len({c["id"] for c in checks}), 9)
+        for check, short in zip(checks, smoke.context_test(64)["cases"], strict=True):
+            turns = check["messages"]
+            self.assertEqual([t["role"] for t in turns], ["user", "assistant"] * (len(turns) // 2) + ["user"])
+            question = turns[-1]["content"]
+            self.assertNotIn(check["expected"], question)
+            if check["skill"] == "context_retrieval":
+                target = question.split("parcel ")[1].split("?")[0]
+                lines = turns[0]["content"].splitlines()[2:]
+                self.assertEqual(len(lines), 512)
+                self.assertEqual(lines[int(target) - 1], f"Parcel {target} | {check['expected']}")
+            else:
+                self.assertEqual(short, check)
+                if check["skill"] == "conversation_recall":
+                    self.assertEqual(turns[1]["content"], check["expected"])
+                else:
+                    parcel = turns[1]["content"].rstrip(".")
+                    self.assertIn(f"{parcel} has code {check['expected']}.", turns[2]["content"])
+
+    def test_independent_scores_and_messages_survive_bad_replies_and_limits(self):
+        test = smoke.context_test(64)
+        checks = test["cases"]
+        replies = [c["expected"] for c in checks]
+        replies[0], replies[1], replies[4] = "incorrect", "", None
         events = [dict(type="loaded", modelID="tiny", modelMemory={"contextTokens": 8192})]
-        counts = [12, 5100, 5140]
-        events.extend(dict(type="complete", usage=dict(inputTokens=count, outputTokens=2)) for count in counts)
+        for reply in replies:
+            events.append(dict(type="error", message="Local API generation failed.") if reply is None else
+                          dict(type="complete", usage=dict(inputTokens=100, outputTokens=2)))
         host = SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO("1\n" + "\n".join(map(json.dumps, events))))
         requests = []
 
@@ -113,24 +132,32 @@ class ChatCheckTests(unittest.TestCase):
             if route == "/api/ps":
                 yield io.StringIO(json.dumps({"models": [{"name": "tiny", "context_length": 8192}]})), 0
             else:
-                i = len(requests)
+                reply = replies[len(requests)]
                 requests.append(copy.deepcopy(payload["messages"]))
-                yield [chunk(replies[i]), stop(prompt_eval_count=counts[i])], smoke.clock()
+                if reply is None:
+                    raise RuntimeError("The prompt and output require 9000 tokens. The loaded context has 8192.")
+                yield [chunk(reply), stop(prompt_eval_count=100)], smoke.clock()
 
         row = {}
         with patch.object(compare, "http", http), patch("sys.stderr", new_callable=io.StringIO) as log:
             smoke.probe(host, Path("/models"), "tiny", row, test=test)
-        self.assertIn("Turn 2/3", log.getvalue())
-        self.assertIn("5,140 input", log.getvalue())
+        self.assertIn("Check 9/9", log.getvalue())
         self.assertNotIn("Parcel 42 |", log.getvalue())
-        self.assertEqual([len(m) for m in requests], [1, 3, 5])
-        self.assertEqual(requests[-1], [
-            dict(role="user", content=first["prompt"]), dict(role="assistant", content="42"),
-            dict(role="user", content=lookup["prompt"]), dict(role="assistant", content="999"),
-            dict(role="user", content=recall["prompt"])])
-        self.assertEqual(row["status"], "mismatch")
-        self.assertEqual([turn["status"] for turn in row["turns"]], ["pass", "mismatch", "pass"])
-        self.assertEqual([turn["inputTokens"] for turn in row["turns"]], counts)
+        self.assertEqual(requests, [c["messages"] for c in checks])
+        self.assertEqual(row["status"], "partial")
+        self.assertEqual(row["scores"], {
+            "conversation_recall": dict(correct=1, scored=3, total=3, accuracy=1/3),
+            "context_retrieval": dict(correct=2, scored=2, total=3, accuracy=1),
+            "multi_step_reasoning": dict(correct=3, scored=3, total=3, accuracy=1)})
+        self.assertEqual(row["cases"][4]["requiredTokens"], 9000)
+        self.assertIn("2/2 (1 unscored)", context_checks.describe(row["scores"]))
+
+    def test_no_score_when_a_check_cannot_run(self):
+        rows = [dict(skill="context_retrieval", status=s)
+                for s in ("context_limit", "generation_error", "context_limit")]
+        summary = context_checks.scores(rows)
+        self.assertIsNone(summary["context_retrieval"]["accuracy"])
+        self.assertIn("context retrieval n/a (3 unscored)", context_checks.describe(summary))
 
     def test_native_context_limit_is_distinct_from_a_wrong_answer(self):
         error = dict(type="error", message="Local API generation failed.")

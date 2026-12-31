@@ -45,3 +45,17 @@ Also let's evalute the evals themselves.. I saw asking it to add two numbers but
 ## Delegated PR monitoring
 
 Monitor the gabriel/hancho PR on codex/eval-load-interruptions through all automatic checks including runner-ci. Fix any failures caused by this change, test, commit and push needed fixes, and monitor any updated head. Retry transient infrastructure failures when appropriate. Do not merge, transfer weights, run real model evals, modify the original report, start VMs or launch apps locally. Report the final commit, run URL and any blockers. This prompt is already logged.
+
+## User follow-ups
+
+use smaller models right now that I have other stuff running on this machine
+
+Why are both models missing the follow up.. are we actually sending the full conversation history? Can we test that with the smaller model?
+
+Yeah let's separate those into 3 independent eval scores and test with the smaller model
+
+Are there bugs in the harness? Does it need a harness for evals?
+
+## Monitor the scoring change
+
+Monitor the updated PR #92 for codex/eval-load-interruptions through all automatic checks, including runner-ci. Fix failures caused by this change, test, commit and push any necessary fixes and monitor any new head. Do not merge, run real models or launch apps locally. Report the final commit, run URL and any blockers. This prompt is already logged.

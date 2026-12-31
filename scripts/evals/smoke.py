@@ -6,7 +6,6 @@ from contextlib import suppress
 import hashlib
 import json
 import os
-import random
 import re
 import secrets
 import signal
@@ -22,9 +21,9 @@ from pathlib import Path
 from time import perf_counter_ns as clock
 
 if __package__:
-    from . import compare, weights
+    from . import compare, context_checks, weights
 else:
-    import compare, weights
+    import compare, context_checks, weights
 
 TEST = dict(id="addition-v1", prompt="What is 17 + 25? Reply with only the number.",
             expected="42", max_tokens=128, think=False)
@@ -45,20 +44,8 @@ class TrialInterrupted(ValueError):
 
 
 def context_test(rows):
-    """Use identical records across models, independent of the model's tokenizer."""
-    codes = random.Random(1729).sample(range(100000, 1000000), rows)
-    manifest = "\n".join(f"Parcel {i} | {code}" for i, code in enumerate(codes, 1))
-    target = rows // 2 + 1
-    if target == 42:
-        target += 1
-    lookup = f"What is the code for parcel {target}? Reply with only the six digits."
-    recall = ("Use your answer to the initial addition question as a parcel number. "
-              "What is its code from the list? Reply with only the six digits.")
-    return dict(id=f"parcel-recall-v1-{rows}", rows=rows, max_tokens=TEST["max_tokens"], think=False,
-                turns=[dict(name="addition", prompt=TEST["prompt"], expected=TEST["expected"]),
-                       dict(name="lookup", prompt=f"Parcel number | code\n{manifest}\n\n{lookup}",
-                            expected=str(codes[target - 1])),
-                       dict(name="recall", prompt=recall, expected=str(codes[41]))])
+    return dict(id=f"context-skills-v1-{rows}", rows=rows, max_tokens=TEST["max_tokens"],
+                think=TEST["think"], cases=context_checks.cases(rows))
 
 
 def answer(lines, model_id, start, expected=TEST["expected"]):
@@ -156,25 +143,21 @@ def probe(host, directory, model_id, row, imported_file=None, test=TEST):
         if imported_file and loaded["size"] != imported_file.stat().st_size:
             raise ValueError("Wrong imported model size")
     weights.progress(f"Loaded in {row['loadNs'] / 1e9:.1f}s · {loaded['context_length']:,} token context")
-    messages = []
-    turns = test.get("turns", [test])
-    for number, turn in enumerate(turns, 1):
-        question = turn["prompt"].splitlines()[-1]
-        if turn.get("name") == "lookup":
-            question = f"Sending {test['rows']:,} parcel records. {question}"
-        weights.progress(f"Turn {number}/{len(turns)} · {question}")
-        messages.append(dict(role="user", content=turn["prompt"]))
-        reply = chat(host, port, key, model_id, messages, turn["expected"])
-        if "turns" not in test:
-            row.update(reply)
-            return
-        row.setdefault("turns", []).append(dict(name=turn["name"], **reply))
-        # Preserve earlier mismatches even if the subsequent lookup succeeds.
-        if row.get("status", "pass") == "pass" or reply["status"] in ("context_limit", "generation_error"):
-            row["status"] = reply["status"]
-        if not reply.get("reply") or reply["status"] == "truncated":
-            break
-        messages.append(dict(role="assistant", content=reply["reply"]))
+    if "cases" not in test:
+        weights.progress(f"Turn 1/1 · {test['prompt']}")
+        messages = [dict(role="user", content=test["prompt"])]
+        row.update(chat(host, port, key, model_id, messages, test["expected"]))
+        return
+
+    row["cases"] = []
+    for i, check in enumerate(test["cases"], 1):
+        messages = check["messages"]
+        weights.progress(f"Check {i}/{len(test['cases'])} · {check['skill'].replace('_', ' ')} ({check['id']}) · "
+                         f"{messages[-1]['content']}")
+        reply = chat(host, port, key, model_id, messages, check["expected"])
+        row["cases"].append(dict(id=check["id"], skill=check["skill"], **reply))
+    row["scores"] = context_checks.scores(row["cases"])
+    row["status"] = "complete" if all(s["scored"] == s["total"] for s in row["scores"].values()) else "partial"
 
 
 def chat(host, port, key, model_id, messages, expected):
@@ -387,13 +370,11 @@ def result(model, row):
                       weight_bytes=buffers["weightBytes"], context_bytes=buffers["contextBytes"],
                       compute_bytes=buffers["computeBytes"], mapped_bytes=buffers["mappedBytes"],
                       pageable=buffers["fit"]["pageable"])
-    if "turns" in row:
-        record["turns"] = [dict(name=t["name"], status=t["status"],
-                                **{field: t[key] for key, field in (
-                                    ("reply", "answer"), ("inputTokens", "input_tokens"),
-                                    ("outputTokens", "output_tokens"), ("replyNs", "reply_ns"),
-                                    ("ttftNs", "ttft_ns"), ("requiredTokens", "required_tokens")) if key in t})
-                           for t in row["turns"]]
+    if "cases" in row:
+        record["scores"] = row["scores"]
+        fields = {"reply": "answer", "inputTokens": "input_tokens", "outputTokens": "output_tokens",
+                  "replyNs": "reply_ns", "ttftNs": "ttft_ns", "requiredTokens": "required_tokens"}
+        record["cases"] = [{fields.get(k, k): v for k, v in item.items()} for item in row["cases"]]
     if "reply" in row:
         record.update(answer=row["reply"], input_tokens=row["inputTokens"], output_tokens=row["outputTokens"],
                       reply_ns=row["replyNs"], ttft_ns=row["ttftNs"])
@@ -508,7 +489,7 @@ def run(args):
     data = report(args.machine_id, args.run_id, catalog["version"])
     if args.context_rows:
         # Multi-turn timings and outcomes are not single-turn catalog trials.
-        data["schema_version"] = "conversation-v1"
+        data["schema_version"] = "context-skills-v1"
         data["test"] = context_test(args.context_rows)
         data["run"]["test_id"] = data["test"]["id"]
     if not args.machine_id:
@@ -533,7 +514,8 @@ def run(args):
     print(f"{mac['id']} · {mac['chip']} · {mac['memory_bytes'] / 2**30:g} GiB · "
           f"Hancho {data['run']['hancho_revision'][:12]} · {data['test']['id']}")
     if args.context_rows:
-        print(f"Three turns · addition, lookup in {args.context_rows:,} parcel records, then recall from chat history")
+        print(f"Independent checks · conversation recall, retrieval from {args.context_rows:,} parcel records, "
+              "and multi-step reasoning · 3 cases each")
     print(f"Models in {directory}")
     print(f"{len(pending)} queued, {len(done)} recorded, {len(data.get('not_run', []))} above RAM and absent")
     if remote or args.download:
@@ -581,12 +563,18 @@ def run(args):
         if "not_run" in data:
             data["not_run"] = [r for r in data["not_run"] if r["model_id"] != key]
         save(output, data)
+        if "scores" in trial:
+            weights.progress(context_checks.describe(trial["scores"]))
         if (copy or download) and not args.keep:
             weights.progress("Removed temporary weights")
         pressure = f" · peak pressure {trial['peak_pressure']}" if "peak_pressure" in trial else ""
         weights.progress(f"Saved {key} · {trial['status']}{pressure} · {(clock() - started) / 1e9:.1f}s total")
         if trial["status"] == "load_crash":
             raise SystemExit("Native host crashed during load. Inspect the crash report before resuming.")
+    if args.context_rows:
+        for record in data["results"]:
+            if "scores" in record:
+                print(f"{record['model_id']} · {context_checks.describe(record['scores'])}")
     counts = Counter(row["status"] for row in data["results"])
     print("Report totals · " + ", ".join(f"{n} {status}" for status, n in sorted(counts.items())))
     retries = []
@@ -609,7 +597,7 @@ def main():
     parser.add_argument("--import-catalog", type=Path, help="Use a trusted catalog-v2.sqlite for standalone files")
     parser.add_argument("--model", action="append", help="Catalog ID (repeatable). Default: all installed pins")
     parser.add_argument("--skip-model", action="append", help="Leave this catalog ID out of the queue (repeatable)")
-    parser.add_argument("--context-rows", type=int, help="Run a three-turn conversation with 64–4096 parcel records")
+    parser.add_argument("--context-rows", type=int, help="Score recall, retrieval and reasoning separately. Use 64–4096 parcel records for retrieval.")
     parser.add_argument("--plan", action="store_true", help="Preview the queue and transfer size")
     parser.add_argument("--download", action="store_true", help="Stage missing weights one model at a time")
     parser.add_argument("--keep", action="store_true", help="Keep verified downloads")

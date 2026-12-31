@@ -2,7 +2,7 @@
 #USAGE arg "[directory]" help="Model folder (HANCHO_MODELS_DIR or ~/Models)"
 #USAGE flag "--model <id>" var=#true help="Check just this catalog ID. Repeat for multiple variants."
 #USAGE flag "--skip-model <id>" var=#true help="Leave this catalog ID out of the queue. Repeat to skip more."
-#USAGE flag "--context-rows <count>" help="Add two follow-up questions using a manifest of 64–4096 parcels. Saves a separate local report."
+#USAGE flag "--context-rows <count>" help="Score recall, retrieval and reasoning separately. Use 64–4096 parcel records for retrieval."
 #USAGE flag "--plan" help="Preview the queue and transfer size without downloading or testing weights"
 #USAGE flag "--remote <source>" help="Read weights from a Tailscale peer running mise eval-serve at host:/absolute/folder"
 #USAGE flag "--download" help="After existing models, fetch missing pins one at a time. A full sweep can transfer terabytes."
