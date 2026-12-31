@@ -10,9 +10,13 @@ struct ChatWindow: View {
 
     var body: some View {
         let chat = workspace.history.chat
-        ConversationView(workspace: workspace, chat: chat, theme: preferences.theme)
-            .modifier(ChatScrollEdge())
-            .id(chat.id)
+        ChatSplitView {
+            ConversationView(workspace: workspace, chat: chat, theme: preferences.theme,
+                             openLocalModels: openLocalModels)
+                .id(chat.id)
+                .tint(preferences.theme.accent)
+        }
+            .ignoresSafeArea(.container, edges: .top)
             .frame(minWidth: ChatLayout.minimumWindowWidth, maxWidth: .infinity, minHeight: 440, maxHeight: .infinity)
             .overlay {
                 if chat.model == nil && workspace.history.turns.isEmpty && workspace.history.draft.isEmpty {
@@ -28,9 +32,7 @@ struct ChatWindow: View {
             }
             .navigationTitle("Hancho")
             .toolbar { toolbar }
-            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .tint(preferences.theme.accent)
-            .containerBackground(FritzWindowStyle.workspaceBackground, for: .window)
             .sheet(item: $selectedStatus) { ModelStatusView(workspace: workspace, model: $0) }
             .sheet(item: $workspace.renamingChat) { RenameChat(workspace: workspace, chat: $0) }
             .alert("Switch the Shared Model?", isPresented: Binding(
@@ -79,38 +81,35 @@ struct ChatWindow: View {
     }
 }
 
-private struct ChatScrollEdge: ViewModifier {
-    @State private var scrolled = false
+// Match the native Fritz workspace split. Hancho has no project list or sidebar command.
+private struct ChatSplitView<Detail: View>: NSViewControllerRepresentable {
+    @ViewBuilder var detail: Detail
 
-    func body(content: Content) -> some View {
-        GeometryReader { geometry in
-            let top = geometry.safeAreaInsets.top
-            content
-                .onScrollGeometryChange(for: Bool.self) {
-                    $0.contentOffset.y + $0.contentInsets.top > 0
-                } action: { _, value in scrolled = value }
-                .safeAreaPadding(.top, top)
-                .background(FritzWindowStyle.workspaceBackground)
-                .overlay(alignment: .top) {
-                    if top > 0 {
-                        if scrolled {
-                            Rectangle()
-                                .fill(.ultraThinMaterial)
-                                .mask(LinearGradient(colors: [.black, .black, .clear],
-                                                     startPoint: .top, endPoint: .bottom))
-                                .frame(height: top + 12)
-                                .allowsHitTesting(false)
-                        } else {
-                            // Match the empty toolbar to the workspace before any text scrolls under it.
-                            FritzWindowStyle.workspaceBackground
-                                .frame(height: top + 1)
-                                .allowsHitTesting(false)
-                        }
-                    }
-                }
-                .ignoresSafeArea(.container, edges: .top)
-        }
+    func makeCoordinator() -> NSHostingController<Detail> {
+        let host = NSHostingController(rootView: detail)
+        host.sizingOptions = []
+        host.sceneBridgingOptions = []
+        return host
     }
+
+    func makeNSViewController(context: Context) -> ChatSplitController {
+        let controller = ChatSplitController()
+        controller.splitView.isVertical = true
+        let sidebar = NSSplitViewItem(sidebarWithViewController: NSHostingController(rootView: EmptyView()))
+        sidebar.canCollapse = false
+        sidebar.isCollapsed = true
+        controller.splitViewItems = [sidebar, NSSplitViewItem(viewController: context.coordinator)]
+        return controller
+    }
+
+    func updateNSViewController(_ controller: ChatSplitController, context: Context) {
+        context.coordinator.rootView = detail
+    }
+}
+
+private final class ChatSplitController: NSSplitViewController {
+    // Reject toggleSidebar: even when sent directly through the responder chain.
+    override func toggleSidebar(_ sender: Any?) {}
 }
 
 private struct ChatMemoryButton: View {

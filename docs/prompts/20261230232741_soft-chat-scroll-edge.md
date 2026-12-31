@@ -19,3 +19,11 @@ Should the conversation scroll behind a softly blurred toolbar in both apps?
 ## Delegated verification of the full-height chat layout
 
 > Recheck Hancho PR #90 with the full-height layout and clear resting toolbar. Follow every automatic check on this head including runner-ci. Coordinate before editing, fix change-related failures, push and recheck any updates. Report SHA, results and links. No merge, local GUI or app launches. Reap monitors. This is logged.
+
+## Native split view follow-up
+
+> Yes do that.. use the same native split view in both, with the sidebar permanently hidden in Hancho. No custom header, blur or mouse tracking. Show screenshots of both with content scrolled behind the header.
+
+## Delegated native split verification
+
+> Recheck gabriel/hancho PR #90 after the change to a native NSSplitViewController with a permanently collapsed sidebar. Follow the latest head through all automatic checks including runner-ci with gh. Diagnose change-related failures and coordinate before edits. Commit and push necessary fixes and monitor each new head. No merge, app launches or local GUI tests. Reap monitors and report the SHA, results and screenshot links. This is logged.

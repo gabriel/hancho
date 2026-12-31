@@ -304,7 +304,7 @@ import XCTest
         defer { close(window) }
         try await capture(window, name: "onboarding")
         let content = try XCTUnwrap(window.contentView)
-        XCTAssertNil(find(NSSplitView.self, in: content))
+        try assertHiddenChatSidebar(in: content)
         XCTAssertEqual(window.title, "Hancho")
         let first = workspace.history.chat.id
         workspace.editDraft("What should I take on a short hike?", chat: first)
@@ -454,7 +454,7 @@ import XCTest
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         defer { close(window) }
-        XCTAssertNil(find(NSSplitView.self, in: host))
+        try assertHiddenChatSidebar(in: host, attemptToggle: true)
         let glimmer = try XCTUnwrap(workspace.models.first { $0.id == "gguf-918bf98a2073289d" })
         try TinyModel.write(to: glimmer.url(in: root))
         workspace.refreshModels()
@@ -483,6 +483,7 @@ import XCTest
         for width: CGFloat in [940, 900, 560] {
             window.setContentSize(NSSize(width: width, height: width == 940 ? 700 : 440))
             try await capture(window, name: "chat-\(Int(width))")
+            try assertHiddenChatSidebar(in: host)
             let transcript = try XCTUnwrap(find(NSScrollView.self, in: host))
             let viewport = transcript.convert(transcript.bounds, to: nil)
             XCTAssertEqual(viewport.maxY, window.frame.height, accuracy: 1)
@@ -1303,6 +1304,17 @@ import XCTest
         XCTAssertEqual(list.selectedRow, onlyMatch)
         XCTAssertEqual(list.rect(ofRow: onlyMatch + 1).height, detailHeight)
         await workspace.shutdown()
+    }
+
+    private func assertHiddenChatSidebar(in host: NSView, attemptToggle: Bool = false) throws {
+        let split = try XCTUnwrap(find(NSSplitView.self, in: host))
+        let controller = try XCTUnwrap(split.delegate as? NSSplitViewController)
+        let sidebar = try XCTUnwrap(controller.splitViewItems.first)
+        XCTAssertEqual(sidebar.behavior, .sidebar)
+        if attemptToggle { controller.toggleSidebar(nil) }
+        XCTAssertTrue(sidebar.isCollapsed)
+        let detail = try XCTUnwrap(controller.splitViewItems.last?.viewController.view)
+        XCTAssertEqual(detail.bounds.width, host.bounds.width, accuracy: 1)
     }
 
     private func chatWindow(_ workspace: Workspace, defaults: UserDefaults = .standard,
