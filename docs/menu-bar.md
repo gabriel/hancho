@@ -20,8 +20,10 @@ Right-click a model to copy its name, copy the file path, show it in Finder
 or open it in the model catalog. Privacy Mode replaces names with numbers
 and hides these actions.
 
-Use the row below to **Open Hancho**, browse **Local Models** or open the
-gear menu for settings and updates.
+Use **Open** to return to Hancho, **Models** to browse local models, or
+**Recover** to review memory savings. The circular arrow refreshes readings.
+The gear opens settings and other actions. Available updates appear beside
+the version number at the bottom.
 
 ## Reading the strip
 
@@ -35,8 +37,8 @@ A dash preserves a pin while its reading is unavailable, for example
 before the first reply. Unloading removes the model and context from the
 strip until the next load.
 
-**Overview** collects readings that need attention and shows your other pins
-below them. **Details** groups readings by source. Click a card heading
+The panel starts with the RAM bar, alerts and pinned readings. Click
+**Show more details** to see readings grouped by source. Click a card heading
 with a chevron for details such as the context fit, resize or last attempt.
 Click a capacity reading to flip between used and left. Click an attempt
 time to switch between relative and clock time.
@@ -64,7 +66,7 @@ time to switch between relative and clock time.
 
 ## Recover memory
 
-Choose **Recover Memory** from the menu bar panel or the chat toolbar’s
+Choose **Recover** in the menu bar panel or **Recover Memory** in the chat toolbar’s
 memory popover. Both open the same window, even with no model loaded.
 
 The RAM bar shows **Unused** in green, **Cached** in teal, **Apps** in blue
@@ -127,7 +129,7 @@ diagnostic logs and copied images. Hancho does not read command arguments.
 
 ## Customize
 
-In **Details**, click **Customize**, check readings, then drag a card or
+Click **Show more details**, then **Customize**. Check readings and drag a card or
 row by its handle. Changes apply immediately. **Open Settings** goes to
 Display. The back arrow returns to the same list. **Done** finishes editing.
 
@@ -139,8 +141,9 @@ Display. The back arrow returns to the same list. **Done** finishes editing.
   **Show Alerts Only** filters your pins to those needing attention.
 - **Peak Marks** indicate session highs on capacity bars and rings. In
   **Left** mode a mark shows the least remaining space observed.
-- The copy button renders **Overview** or a single card as a PNG without
-  capturing other windows.
+- The footer copy button places the panel’s readings, selected model, status
+  and version on the clipboard as Markdown. It includes all rows in the
+  scrolling list and any expanded sections. Use a card’s copy button for a PNG.
 
 ## Alerts and privacy
 
@@ -154,11 +157,11 @@ release. See [unified memory](unified-memory.md) for the runtime policy.
 In **Alerts**, use the **Overview** column for the panel and **Notify** for
 macOS notifications. Notifications are opt-in. The first request asks for
 permission. A reading has to recover beyond its threshold by more than two
-points to alert at that level again. Click a notification to open **Details**.
+points to alert at that level again. Click a notification to open the panel with details expanded.
 
-**Privacy Mode** masks model names in the menu and copied cards, switches to
+**Privacy Mode** masks model names in the menu, Markdown and copied cards, switches to
 an icon and silences menu alerts. **Mask During Screen Sharing** uses the
-macOS Screen Sharing session signal and masks names in all copied cards.
+macOS Screen Sharing session signal and masks names in all copied readings.
 For third-party recording, conferencing or still screenshots, turn on
 Privacy Mode yourself. Neither setting hides the main chat window.
 

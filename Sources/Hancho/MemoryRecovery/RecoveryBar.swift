@@ -56,6 +56,14 @@ struct RecoveryBar: View {
         return items
     }
 
+    var summary: [MemoryDetail] {
+        let estimate = (usage.potential == nil ? "" : "≈") + usage.percent(usage.potential)
+        return [MemoryDetail(MemoryMetric.ram.title, usage.percent(usage.current)),
+                MemoryDetail("After recovery", estimate)] + segments.map { part in
+            MemoryDetail(part.id, part.bytes.map { MemoryReading.bytes($0) } ?? "—")
+        }
+    }
+
     var body: some View {
         let parts = segments
         VStack(spacing: compact ? 7 : 12) {

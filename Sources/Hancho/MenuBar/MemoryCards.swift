@@ -217,6 +217,7 @@ struct MemoryCardView: View {
     let board: MemoryBoard
     var menu: MemoryMenuController?
     var appEstimate: RecoveryEstimate?
+    var showsRAM = true
     @Environment(\.colorScheme) private var scheme
     @State private var hovered = false
     @State private var target: String?
@@ -227,8 +228,7 @@ struct MemoryCardView: View {
     private var expanded: Bool { menu?.expanded.contains(card.id) ?? hasDetails }
     private var editableDetails: Bool { menu != nil && !editing && hasDetails }
     private var visibleRows: [MemoryReading] {
-        let shown = card.readings.filter { editing || expanded || !$0.id.inDetails || board.layout.pins.contains($0.id) }
-        return shown.isEmpty ? card.readings : shown
+        card.visibleReadings(expanded: editing || expanded, pins: board.layout.pins, showsRAM: showsRAM)
     }
 
     var body: some View {
@@ -446,10 +446,87 @@ extension MemoryMenuController {
         announce(pasteboard.setData(data, forType: .png) ? "Image copied" : "Couldn’t copy image")
     }
 
-    func shareImage(card: MemoryCard?, theme: ColorScheme) -> CGImage? {
+    private var shareBoard: MemoryBoard {
         var options = board.options
         options.privacy = options.privacy || options.maskScreenSharing
-        let snapshot = MemoryBoard(sample: board.sample, options: options, layout: board.layout)
+        return MemoryBoard(sample: board.sample, options: options, layout: board.layout)
+    }
+
+    var versionLabel: String {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        return "Hancho \(version)"
+    }
+
+    var visibleUpdate: String? {
+        guard let version = updateVersion, version != dismissedUpdate else { return nil }
+        return version
+    }
+
+    func copyMarkdown() {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        announce(pasteboard.setString(markdown, forType: .string) ? "Markdown copied" : "Couldn’t copy")
+    }
+
+    /// Include the whole scrollable list, but only the cards and rows the user has disclosed.
+    var markdown: String {
+        let snapshot = shareBoard
+        var lines = ["# " + versionLabel, ""]
+        func escape(_ text: String) -> String {
+            text.replacingOccurrences(of: "\n", with: " ")
+                .replacingOccurrences(of: #"([\\*_\[\]<>])"#, with: #"\\$1"#, options: .regularExpression)
+        }
+        func field(_ label: String, _ value: String) {
+            lines.append("- **\(escape(label))** \(escape(value))")
+        }
+        func reading(_ row: MemoryReading) {
+            field(row.label, [row.percent, row.value].compactMap { $0 }.joined(separator: " · "))
+        }
+        if let ram = snapshot.rows.first(where: { $0.id == .ram }) {
+            if snapshot.options.amount == .left, ram.fraction != nil {
+                let bar = RecoveryBar(usage: .init(system: snapshot.sample.system, appEstimate: recoveryPreview.bytes))
+                for part in bar.summary { field(part.id, part.value) }
+            } else {
+                reading(ram)
+            }
+        }
+        if tab == .details {
+            for card in snapshot.cards {
+                let heading = [card.title, card.subtitle].compactMap { $0 }.joined(separator: " · ")
+                lines += ["", "## " + escape(heading), ""]
+                let open = expanded.contains(card.id)
+                for row in card.visibleReadings(expanded: open, pins: snapshot.layout.pins, showsRAM: false) {
+                    reading(row)
+                }
+                if open {
+                    if card.id == .system, !snapshot.layout.hidden.contains(.ram) {
+                        let history = MemoryTrend(board: snapshot).summary
+                        field(history.id, history.value)
+                    }
+                    for detail in card.details { field(detail.id, detail.value) }
+                }
+            }
+        } else {
+            for row in snapshot.highlights { reading(row) }
+            if let pressure = snapshot.rows.first(where: { $0.id == .pressure }) { reading(pressure) }
+        }
+        if let workspace {
+            lines.append("")
+            if let selection = modelSelection {
+                let active = snapshot.sample.model.flatMap { $0.id == selection ? $0 : nil }
+                let name = snapshot.options.privacy ? "Local Model" : active?.name ?? workspace.modelName(selection)
+                field("Selected model", name)
+                field("Status", active?.title ?? "Not loaded")
+            } else {
+                field("Selected model", "None")
+            }
+        }
+        if let version = visibleUpdate { field("Update available", version) }
+        return lines.joined(separator: "\n")
+    }
+
+    func shareImage(card: MemoryCard?, theme: ColorScheme) -> CGImage? {
+        let snapshot = shareBoard
         let picture = VStack(alignment: .leading, spacing: 12) {
             if let card, let safe = snapshot.cards.first(where: { $0.id == card.id }) {
                 MemoryCardView(card: safe, board: snapshot, appEstimate: recoveryPreview.bytes)

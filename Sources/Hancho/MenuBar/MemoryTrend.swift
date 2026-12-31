@@ -22,26 +22,37 @@ struct MemoryTrend: View {
         }
     }
 
+    var summary: MemoryDetail {
+        let values = amounts
+        let points = board.sample.recent
+        guard let first = points.first, let last = points.last, last.date > first.date,
+              board.sample.system.total > 0, let low = values.min(), let high = values.max() else {
+            return MemoryDetail("History", "Collecting memory samples…")
+        }
+        let duration = last.date.timeIntervalSince(first.date)
+        let label = board.options.amount == .left ? MemoryMetric.ram.title : "RAM used"
+        let range = low == high ? MemoryReading.bytes(low) : "\(MemoryReading.bytes(low)) – \(MemoryReading.bytes(high))"
+        return MemoryDetail("\(label) · \(Int(duration.rounded()))s", range)
+    }
+
     var body: some View {
         let points = board.sample.recent
         let values = amounts
         let total = board.sample.system.total
-        if let first = points.first, let last = points.last, last.date > first.date, total > 0,
-           let low = values.min(), let high = values.max() {
+        if let first = points.first, let last = points.last, last.date > first.date, total > 0 {
             let duration = last.date.timeIntervalSince(first.date)
-            let label = board.options.amount == .left ? MemoryMetric.ram.title : "RAM used"
-            let range = low == high ? MemoryReading.bytes(low) : "\(MemoryReading.bytes(low)) – \(MemoryReading.bytes(high))"
+            let summary = summary
             let selected = hover.flatMap { Self.nearest($0, in: points) }
             VStack(spacing: 6) {
                 HStack {
-                    Text("\(label) · \(Int(duration.rounded()))s")
+                    Text(summary.id)
                     Spacer()
                     if let selected {
                         let seconds = Int(last.date.timeIntervalSince(points[selected].date).rounded())
                         Text("\(seconds == 0 ? "Now" : "\(seconds)s ago") · \(MemoryReading.bytes(values[selected]))")
                             .monospacedDigit()
                     } else {
-                        Text(range).monospacedDigit()
+                        Text(summary.value).monospacedDigit()
                     }
                 }
                 .font(.system(size: 11.5, weight: .medium))

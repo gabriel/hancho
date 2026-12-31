@@ -424,6 +424,8 @@ extension ChatWindowTests {
         XCTAssertEqual(picker().choices.first?.displayName, "Model 5")
         XCTAssertEqual(workspace.status?.id, models[2].id)
         XCTAssertNil(workspace.history.chat.model)
+        XCTAssertTrue(menu.markdown.contains("**Selected model** Local Model"))
+        XCTAssertFalse(menu.markdown.contains(models[4].name))
         workspace.status = nil
         await workspace.shutdown()
     }
@@ -471,8 +473,8 @@ extension ChatWindowTests {
         menu.show()
         let panel = try XCTUnwrap(menu.panel)
         try await capture(panel, name: "menu-gguf")
-        let dropdown = NSPoint(x: 170, y: 112)
-        let modelAction = NSPoint(x: panel.frame.width - 40, y: 112)
+        let dropdown = NSPoint(x: 170, y: 90)
+        let modelAction = NSPoint(x: panel.frame.width - 40, y: 90)
         try click(dropdown, in: panel)
         try await settle { menu.pickingModel }
         try await capture(panel, name: "menu-picker-active")
@@ -616,6 +618,13 @@ extension ChatWindowTests {
         XCTAssertTrue(screen.visibleFrame.contains(panel.frame), "Initial panel frame \(panel.frame)")
         XCTAssertEqual(menu.tab, .overview)
         try await capture(panel, name: "menu-idle")
+        XCTAssertTrue(menu.markdown.hasPrefix("# Hancho "))
+        XCTAssertTrue(menu.markdown.contains("**After recovery**"))
+        XCTAssertTrue(menu.markdown.contains("**Cached** 3.75 GiB"))
+        XCTAssertFalse(menu.markdown.contains("## Unified Memory"))
+        try click(NSPoint(x: 292, y: 54), in: panel)
+        try await waitFor("Refresh updates the menu") { menu.message == "Updated now" }
+        menu.message = nil
         let model = try Fixture.glimmer()
         XCTAssertNil(workspace.beginInference(model.id, operation: "Load"))
         workspace.status = model
@@ -627,25 +636,38 @@ extension ChatWindowTests {
         let picture = try XCTUnwrap(menu.shareImage(card: nil, theme: .dark))
         XCTAssertEqual(picture.width, Int(MemoryPanel.width * 2))
 
-        // Click Details and Customize in the actual borderless panel.
-        try click(NSPoint(x: 260, y: panel.frame.height - 26), in: panel)
+        // The disclosure sits directly above the divider until the cards open.
+        let disclosure = NSPoint(x: 76, y: 137)
+        try click(disclosure, in: panel)
         try await waitFor("Details opens") { menu.tab == .details }
         try await capture(panel, name: "menu-details")
-        try click(NSPoint(x: 229, y: panel.frame.height - 102), in: panel)
+        XCTAssertTrue(menu.markdown.contains("## Unified Memory"))
+        XCTAssertTrue(menu.markdown.contains("**Window**"))
+        XCTAssertFalse(menu.markdown.contains("**Wired**"))
+        try click(NSPoint(x: 76, y: panel.frame.height - 105), in: panel)
+        try await waitFor("Details closes") { menu.tab == .overview }
+        try await capture(panel, name: "menu-collapsed")
+        try click(disclosure, in: panel)
+        try await waitFor("Details reopens") { menu.tab == .details }
+        try await capture(panel, name: "menu-expanded")
+        try click(NSPoint(x: 229, y: panel.frame.height - 26), in: panel)
         try await waitFor("Clicking toggles all limits to Used") { menu.board.options.amount == .used }
         XCTAssertEqual(menu.board.rows.first(where: { $0.id == .ram })?.value, "28 GiB")
-        try click(NSPoint(x: 229, y: panel.frame.height - 102), in: panel)
+        XCTAssertFalse(menu.markdown.contains("**After recovery**"))
+        try await capture(panel, name: "menu-used")
+        try click(NSPoint(x: 229, y: panel.frame.height - 26), in: panel)
         try await waitFor("Clicking again restores Left") { menu.board.options.amount == .left }
-        try click(NSPoint(x: 286, y: 24), in: panel)
+        try await capture(panel, name: "menu-free")
+        try click(NSPoint(x: 306, y: panel.frame.height - 105), in: panel)
         try await waitFor("Customize starts") { menu.customizing }
         try await capture(panel, name: "menu-customize")
-        try click(NSPoint(x: 32, y: panel.frame.height - 133), in: panel)
+        try click(NSPoint(x: 32, y: panel.frame.height - 96), in: panel)
         try await waitFor("Unchecking a reading removes it from the strip") {
             !menu.board.strip.flatMap(\.readings).contains { $0.id == .ram }
         }
         try press("z", code: 6, flags: .command)
         XCTAssertTrue(preferences.layout.pins.contains(.ram))
-        try click(NSPoint(x: 291, y: panel.frame.height - 65), in: panel)
+        try click(NSPoint(x: 232, y: panel.frame.height - 28), in: panel)
         try await waitFor("Customize opens Display directly") { menu.settings == .display }
         try press("\u{1b}", code: 53)
         XCTAssertTrue(menu.customizing)
@@ -674,6 +696,13 @@ extension ChatWindowTests {
             .init(date: trend.date.addingTimeInterval(Double(index - 7) * 8), free: UInt64(gib) * Fixture.gib)
         }
         menu.board = MemoryBoard(sample: trend, options: preferences.options, layout: preferences.layout)
+        XCTAssertTrue(menu.markdown.contains("**Wired** 3 GiB"))
+        XCTAssertTrue(menu.markdown.contains("**Free · 56s**"))
+        XCTAssertTrue(menu.markdown.contains("Muse Glimmer"))
+        var masked = preferences.options
+        masked.maskScreenSharing = true
+        menu.board = MemoryBoard(sample: trend, options: masked, layout: preferences.layout)
+        XCTAssertFalse(menu.markdown.contains("Muse"))
         try await capture(panel, name: "menu-history")
         menu.expanded.remove(.system)
 
@@ -703,7 +732,7 @@ extension ChatWindowTests {
         menu.openWindow = { opened = $0 }
         let details = try XCTUnwrap(menu.panel)
         try await capture(details, name: "menu-recovery-action")
-        try click(NSPoint(x: 184, y: 24), in: details)
+        try click(NSPoint(x: 203, y: 54), in: details)
         try await waitFor("Recovery opens from Details") { opened == "memory-recovery" && menu.panel == nil }
         menu.show()
         preferences.options.enabled = false

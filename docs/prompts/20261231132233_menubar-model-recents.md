@@ -9,3 +9,20 @@ The attached screenshot showed the checked model near the bottom of the installe
 ## Delegated PR monitoring
 
 Monitor the gabriel/hancho PR for codex/menubar-model-recents through all automatic checks including runner-ci. Diagnose any failures and fix those caused by this change. Test, commit and push needed fixes, then monitor the updated PR through completion. Retry transient failures when appropriate. Do not merge or launch the app or GUI tests locally. Report the final commit, checks, run URL and any blockers. This prompt is already logged.
+
+## User follow-up
+
+Menu bar.. remove the segmented control..
+
+1. Show the the usage bar first like overview\...
+2. Have "Show/Hide more details" expander, which shows all the details from Details segmented view
+3. Divider
+4. Model dropdown selector + Load button
+5. Actions buttons (move Recover memory there and make it liquid glass), Also move refresh to icon only button here in this row too. Shorten button text to fit all.
+6. Footer text with version and any update display (if update available) and the copy icon button which copies everything in screen in markdown format for paste.
+
+After making this UI with these changes, show me
+
+## Monitor the updated PR
+
+Monitor the new head of PR #93 for the menu bar redesign through all automatic checks, including runner-ci. Diagnose failures, fix those caused by the change, test, commit and push needed fixes, and monitor any new head until checks pass. Retry transient failures when appropriate. Do not merge or launch apps or GUI tests locally. Report results and the run URL. This prompt is already logged.
