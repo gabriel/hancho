@@ -112,7 +112,7 @@ import XCTest
             XCTAssertEqual(model.size, size)
             XCTAssertEqual(model.residentWeightBytes, size - 11_520_258_048)
             XCTAssertNil(model.localEvaluation)
-            XCTAssertNil(model.hardwareVerifications)
+            XCTAssertFalse(try XCTUnwrap(model.hardwareVerifications).isEmpty)
             XCTAssertEqual(model.comparison.score?.configuration, "Qwen4 35B A3B (Xhigh)")
             XCTAssertEqual(model.comparison.score?.points, 24)
         }
