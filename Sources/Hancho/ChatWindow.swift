@@ -82,12 +82,17 @@ private struct ChatHeaderBackground: ViewModifier {
     @State private var hovering = false
 
     func body(content: Content) -> some View {
-        let chat = content.background { ChatHeaderHover(hovering: $hovering).ignoresSafeArea() }
-        if #available(macOS 26, *) {
-            chat.scrollEdgeEffectStyle(hovering ? .hard : .soft, for: .top)
-        } else {
-            chat.toolbarBackgroundVisibility(hovering ? .visible : .automatic, for: .windowToolbar)
-        }
+        content
+            .background { ChatHeaderHover(hovering: $hovering).ignoresSafeArea() }
+            .toolbarBackgroundVisibility(hovering ? .visible : .hidden, for: .windowToolbar)
+            .overlay(alignment: .top) {
+                // Keep scrolled text from showing through the transparent title bar.
+                if !hovering {
+                    Color.clear.frame(height: 1)
+                        .background(FritzWindowStyle.workspaceBackground, ignoresSafeAreaEdges: .top)
+                        .allowsHitTesting(false)
+                }
+            }
     }
 }
 
@@ -108,8 +113,23 @@ struct ChatHeaderHover: NSViewRepresentable {
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+        // AppKit can defer tracking updates in an inactive window.
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            trackHeader()
+        }
+
+        override func layout() {
+            super.layout()
+            trackHeader()
+        }
+
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
+            trackHeader()
+        }
+
+        private func trackHeader() {
             guard let window else { return }
             let frame = convert(bounds, to: nil)
             let top = window.contentLayoutRect.maxY
@@ -117,6 +137,8 @@ struct ChatHeaderHover: NSViewRepresentable {
             let rect = convert(header, from: nil)
             guard area?.rect != rect else { return }
             if let area { removeTrackingArea(area) }
+            area = nil
+            guard !rect.isEmpty else { return }
             let tracking = NSTrackingArea(rect: rect, options: [.mouseEnteredAndExited, .activeAlways],
                                           owner: self, userInfo: nil)
             addTrackingArea(tracking)

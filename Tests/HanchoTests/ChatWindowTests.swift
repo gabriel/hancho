@@ -496,7 +496,8 @@ import XCTest
                 transcript.reflectScrolledClipView(clip)
                 let name = width == 560 ? "chat-scrolled" : "chat-scrolled-wide"
                 let tracker = try XCTUnwrap(find(ChatHeaderHover.TrackingView.self, in: host))
-                let area = try XCTUnwrap(tracker.trackingAreas.first { $0.owner === tracker })
+                let area = try XCTUnwrap(tracker.trackingAreas.first { $0.owner === tracker },
+                    "Tracker \(tracker.convert(tracker.bounds, to: nil)), layout \(window.contentLayoutRect)")
                 let header = tracker.convert(area.rect, to: nil)
                 XCTAssertEqual(header.minY, window.contentLayoutRect.maxY, accuracy: 1)
                 XCTAssertEqual(header.maxY, viewport.maxY, accuracy: 1)
