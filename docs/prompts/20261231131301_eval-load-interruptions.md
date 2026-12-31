@@ -1,0 +1,47 @@
+# Recover from interrupted eval loads
+
+## User
+
+```text
+% mise eval ~/Models --remote ok:/Volumes/Builds/Models
+
+[eval] $ ~/projects/hancho/scripts/evals/eval.sh /Users/local/Models --remote ok:/Volumes/Builds/Models
+
+    Finished `release` profile [optimized] target(s) in 0.31s
+
+mac-8e3daab7588d3878 · Apple M4 Pro · 24 GiB · Hancho beca123bd74f · addition-v1
+
+Models in /Users/local/Models
+
+77 queued, 0 recorded, 26 above RAM and absent
+
+Remote copies 924.06 GiB
+
+Downloads total 0.00 GiB · up to 34.88 GiB of new weights
+
+Report /Users/local/projects/hancho/dist/evals/mac-8e3daab7588d3878-88f3d507287b368b.json
+
+[1/77] Checking gguf-156983ef904295d7
+
+gguf-156983ef904295d7 pass
+
+[2/77] Checking gguf-744d7b43e7b25604
+
+gguf-744d7b43e7b25604 pass
+
+[3/77] Checking gguf-918bf98a2073289d
+
+Host quit during load
+
+[eval] ERROR task failed
+```
+
+## User follow-up
+
+show more details in the mise eval running.. like explain what it is doing...
+
+Also let's evalute the evals themselves.. I saw asking it to add two numbers but can we also ask it to do something more with a follow up.. perhaps testing larger contexts?
+
+## Delegated PR monitoring
+
+Monitor the gabriel/hancho PR on codex/eval-load-interruptions through all automatic checks including runner-ci. Fix any failures caused by this change, test, commit and push needed fixes, and monitor any updated head. Retry transient infrastructure failures when appropriate. Do not merge, transfer weights, run real model evals, modify the original report, start VMs or launch apps locally. Report the final commit, run URL and any blockers. This prompt is already logged.

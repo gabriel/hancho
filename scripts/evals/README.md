@@ -21,6 +21,51 @@ Pass a model folder or set `HANCHO_MODELS_DIR` to use another drive.
 mise eval /Volumes/Builds/Models
 ~~~
 
+The runner prints each model’s name, quantization, size and catalog ID.
+It shows where the weights come from, checks their size and SHA-256, then
+reports loading progress, the selected context window and memory pressure.
+Each turn shows the question, a preview of the reply, the expected answer,
+token counts and elapsed time. The final line for each model confirms that
+its result was saved. Remote copies show bytes transferred and average speed
+every ten seconds. Long-running hosts print memory readings every 15 seconds.
+
+### Check a longer conversation
+
+The default addition check exercises loading, streaming, simple arithmetic
+and exact output formatting. It cannot tell you whether the model can use
+earlier replies or find a fact in a long prompt. Add `--context-rows` to
+measure both with one load per model. Try the same pin at two sizes.
+
+~~~sh
+mise eval ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-9b-q4_k_m --context-rows 64 --keep
+mise eval ~/Models --model qwen3.5-9b-q4_k_m --context-rows 512
+~~~
+
+1. Ask the same addition question as the default check.
+2. Send a fixed list of numbered parcels and six-digit codes. Ask for a
+   code near the middle of the list.
+3. Ask for the code of the parcel numbered by the first answer. The last
+   question contains neither the list nor the original sum. The runner
+   sends the complete conversation, including the model’s actual replies.
+
+All three answers must match exactly after trimming whitespace. A wrong
+answer stays visible even if a later answer passes. An empty or truncated
+reply ends the conversation. Each turn allows up to 128 output tokens.
+The five-minute watchdog covers the entire trial, including loading.
+
+Choose 64–4096 records. Each tokenizer uses a different number of tokens
+for the same text. Compare `turns[].input_tokens` with `context_tokens` in
+the report. If the API reports that the prompt and output budget will not
+fit, the turn records `context_limit` with `required_tokens`. A wrong answer
+alone does not establish that context length caused the failure. The last
+question also tests instruction following and depends on earlier work.
+
+Conversation reports use a separate local format under `dist/evals/context/`.
+They include the full prompts, expected answers, per-turn replies, token
+counts, time to first token and total response times. Repeat the same command
+to resume. The single-turn website and catalog importer accepts only the
+original reports. It skips the context subfolder when importing `dist/evals`.
+
 ### Use weights on another Mac
 
 Use a Hancho checkout with the same eval tools and the `tailscale` CLI on
@@ -56,6 +101,17 @@ required remote files in the local folder, verifies their sizes and SHA-256
 checksums, and removes the copies after each trial. Use `--keep` to retain
 verified copies locally. If the connection fails, restore access and repeat
 the command to resume completed trials. Interrupted files start over.
+
+### Resume after an interrupted load
+
+Repeat the same command to retry unfinished trials. To defer a particular
+variant and avoid copying its weights again, pass its catalog ID with
+`--skip-model`. Repeat the flag for additional IDs. Skipped pins have no
+trial result and are eligible again when you remove the flag.
+
+~~~sh
+mise eval ~/Models --remote ok:/Volumes/Builds/Models --skip-model gguf-918bf98a2073289d
+~~~
 
 ### Download a single model
 
@@ -168,9 +224,15 @@ measurement, give `mise eval` a new `--run-id`.
   must agree with the native token counts. The runner closes the host and
   saves the result before continuing.
   A fatal signal during loading saves a `load_crash` result with just the
-  pin, timestamp and signal. It stops the runner for investigation. Timeouts,
-  critical memory pressure and malformed streams also stop the run and
-  leave the affected trial unfinished. Keep process logs local.
+  pin, timestamp and signal. It stops the runner for investigation.
+- An unexpected host exit during load, a five-minute watchdog timeout or a
+  critical pressure interruption leaves the trial unfinished. The runner
+  prints the cause, removes temporary files and checks memory before moving
+  on. It waits up to 30 seconds for critical pressure to drop to warning or
+  normal. If any trials were interrupted, the command lists their IDs and
+  exits with a nonzero status after the sweep.
+- Persistent critical pressure, a broken memory sampler, explicit termination
+  and malformed streams still stop the run. Keep process logs local.
 - `addition-v1` asks “What is 17 + 25? Reply with only the number.” with
   `think=false` and a 128-token cap. A normal stop with exactly `42` after
   trimming whitespace passes. A correct equation with extra text is a

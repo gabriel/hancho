@@ -10,12 +10,17 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 if __package__:
     from . import compare
 else:
     import compare
+
+
+def progress(message):
+    print(f"  {message}", file=sys.stderr, flush=True)
 
 
 class DownloadError(RuntimeError):
@@ -32,6 +37,7 @@ class Remote:
             raise ValueError("Expected --remote host:/absolute/model/folder")
         # Accept existing user@host commands. Access is granted to the device.
         self.host = host.split("@")[-1]
+        progress(f"Listing GGUFs on {self.host} in {self.path} over Tailscale")
         self.files = set(self.request("list").splitlines())
 
     def request(self, action, *args, cwd=None):
@@ -46,7 +52,28 @@ class Remote:
     def copy(self, name, size, staging):
         if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*\.gguf", name):
             raise ValueError("Unsafe GGUF filename")
-        self.request("get", name, str(size), cwd=staging)
+        progress(f"Copying {name} from {self.host} over Tailscale ({size / 2**30:.2f} GiB)")
+        started = time.monotonic()
+        finished = threading.Event()
+
+        def monitor():
+            while not finished.wait(10):
+                try:
+                    copied = (staging / name).stat().st_size
+                except FileNotFoundError:
+                    copied = 0
+                elapsed = time.monotonic() - started
+                progress(f"Copied {copied / 2**30:.2f} of {size / 2**30:.2f} GiB "
+                         f"({copied / size:.0%}) · {copied / 2**20 / elapsed:.1f} MiB/s · {elapsed:.0f}s elapsed")
+
+        reader = threading.Thread(target=monitor)
+        reader.start()
+        try:
+            self.request("get", name, str(size), cwd=staging)
+        finally:
+            finished.set()
+            reader.join()
+        progress(f"Copy finished in {time.monotonic() - started:.1f}s")
 
 
 def locked_catalog():
@@ -86,6 +113,7 @@ def transfer_sizes(directory, model, remote):
 def verify(directory, model):
     for part in artifacts(model):
         path = directory / part["filename"]
+        progress(f"Checking size and SHA-256 of {path.name}")
         if path.stat().st_size != part["size_bytes"] or compare.digest(path) != part["sha256"]:
             raise ValueError(f"Wrong size or SHA-256 for {path.name}")
 
@@ -150,10 +178,12 @@ def prepared(directory, model, download_from=None, keep=False, remote=None):
                 if remote and name in remote.files:
                     remote.copy(name, part["size_bytes"], staging)
                 else:
+                    progress(f"Downloading {name} from the registry ({part['size_bytes'] / 2**30:.2f} GiB)")
                     fetch(part, staging / name)
                 fresh.append(name)
         verify(staging, model)
         if keep:
+            progress("Keeping verified copies in the local model folder")
             for name in fresh:
                 # A concurrent installation wins. Never overwrite its files.
                 os.link(staging / name, directory / name)

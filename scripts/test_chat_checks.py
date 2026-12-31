@@ -37,8 +37,33 @@ class ChatCheckTests(unittest.TestCase):
                     self.assertEqual(smoke.result(pin, row), smoke.identity(pin) | dict(
                         status="load_crash", crash_signal="SIGABRT", tested_at=row["date"]))
                 else:
-                    with self.assertRaisesRegex(ValueError, "Host quit"):
+                    detail = signal.Signals(-code).name if code < 0 else f"exit code {code}"
+                    error = ValueError if code == -signal.SIGTERM else smoke.TrialInterrupted
+                    with self.assertRaisesRegex(error, detail) as caught:
                         smoke.probe(host, Path("/models"), pin["id"], row)
+                    self.assertIs(type(caught.exception), error)
+                    self.assertNotIn("status", row)
+
+    def test_monitor_and_watchdog_kills_preserve_the_cause(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            host = Path(tmp) / "host"
+            sampler = Path(tmp) / "sampler"
+            host.write_text("#!/usr/bin/env python3\ninput()\nprint(1234, flush=True)\ninput()\ninput()\n")
+            host.chmod(0o755)
+            for action, error, reason in [
+                ("print('{\"pressure\":\"critical\"}', flush=True)", smoke.TrialInterrupted, "critical"),
+                ("raise SystemExit()", RuntimeError, "sampler quit"),
+                ("print('bad', flush=True)", RuntimeError, "monitoring failed"),
+                ("pass", smoke.TrialInterrupted, "watchdog"),
+            ]:
+                sampler.write_text("#!/usr/bin/env python3\nimport time\n"
+                                   "print('{\"pressure\":\"normal\",\"freeAndCached\":123}', flush=True)\n"
+                                   f"{action}\ntime.sleep(10)\n")
+                sampler.chmod(0o755)
+                with (self.subTest(action=action), patch.object(smoke, "HOST", host),
+                      patch.object(smoke, "SAMPLER", sampler), patch.object(smoke, "WATCHDOG_SECONDS", 1),
+                      self.assertRaisesRegex(error, reason)):
+                    smoke.measure(Path(tmp), "tiny")
 
     def test_imports_use_the_temporary_api_id_and_keep_the_public_pin(self):
         opaque = "gguf-" + "1" * 24
@@ -67,6 +92,53 @@ class ChatCheckTests(unittest.TestCase):
             self.assertEqual(row["modelId"], "stable-id")
             self.assertNotIn(opaque, json.dumps(row))
             self.assertNotIn(tmp, json.dumps(row))
+
+    def test_followups_use_real_replies_and_preserve_each_verdict(self):
+        test = smoke.context_test(512)
+        self.assertEqual(test, smoke.context_test(512))
+        first, lookup, recall = test["turns"]
+        self.assertEqual(first["prompt"], smoke.TEST["prompt"])
+        self.assertIn(f"Parcel 257 | {lookup['expected']}\n", lookup["prompt"])
+        self.assertIn(f"Parcel 42 | {recall['expected']}\n", lookup["prompt"])
+        self.assertNotIn(recall["expected"], recall["prompt"])
+        replies = ["42", "999", recall["expected"]]
+        events = [dict(type="loaded", modelID="tiny", modelMemory={"contextTokens": 8192})]
+        counts = [12, 5100, 5140]
+        events.extend(dict(type="complete", usage=dict(inputTokens=count, outputTokens=2)) for count in counts)
+        host = SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO("1\n" + "\n".join(map(json.dumps, events))))
+        requests = []
+
+        @contextmanager
+        def http(port, route, key, payload=None):
+            if route == "/api/ps":
+                yield io.StringIO(json.dumps({"models": [{"name": "tiny", "context_length": 8192}]})), 0
+            else:
+                i = len(requests)
+                requests.append(copy.deepcopy(payload["messages"]))
+                yield [chunk(replies[i]), stop(prompt_eval_count=counts[i])], smoke.clock()
+
+        row = {}
+        with patch.object(compare, "http", http), patch("sys.stderr", new_callable=io.StringIO) as log:
+            smoke.probe(host, Path("/models"), "tiny", row, test=test)
+        self.assertIn("Turn 2/3", log.getvalue())
+        self.assertIn("5,140 input", log.getvalue())
+        self.assertNotIn("Parcel 42 |", log.getvalue())
+        self.assertEqual([len(m) for m in requests], [1, 3, 5])
+        self.assertEqual(requests[-1], [
+            dict(role="user", content=first["prompt"]), dict(role="assistant", content="42"),
+            dict(role="user", content=lookup["prompt"]), dict(role="assistant", content="999"),
+            dict(role="user", content=recall["prompt"])])
+        self.assertEqual(row["status"], "mismatch")
+        self.assertEqual([turn["status"] for turn in row["turns"]], ["pass", "mismatch", "pass"])
+        self.assertEqual([turn["inputTokens"] for turn in row["turns"]], counts)
+
+    def test_native_context_limit_is_distinct_from_a_wrong_answer(self):
+        error = dict(type="error", message="Local API generation failed.")
+        host = SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO(json.dumps(error)))
+        overflow = "The prompt and output require 9000 tokens. The loaded context has 8192."
+        with patch.object(compare, "http", side_effect=RuntimeError(json.dumps({"error": overflow}))):
+            result = smoke.chat(host, 1, "key", "tiny", [{}, {}, {}], "123456")
+        self.assertEqual(result, dict(status="context_limit", requiredTokens=9000))
 
     def test_import_manifest_rejects_unsafe_paths_and_never_overrides_bundled_pins(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -168,7 +240,7 @@ class ChatCheckTests(unittest.TestCase):
             report = Path(tmp) / "report.json"
             pin = dict(id="tiny", display_name="Tiny", repository="example/tiny", quantization="Q8_0",
                        file="tiny.gguf", size=1, sha256="a" * 64)
-            prior = dict(machine=dict(id="mac-01", chip="Test", memory_bytes=2**30),
+            prior = dict(test=smoke.TEST, machine=dict(id="mac-01", chip="Test", memory_bytes=2**30),
                          run=dict(id="test", hancho_revision="a" * 40), results=[smoke.identity(pin) | {"status": "pass"}])
             smoke.save(report, prior)
             args = ["smoke", tmp, "--machine-id", "mac-01", "--run-id", "test", "--model", "tiny",

@@ -1,10 +1,12 @@
-"""Verify catalog GGUFs with one fixed streaming chat request per pin."""
+"""Verify catalog GGUFs with a streaming chat check or a longer conversation."""
 
 import argparse
 from collections import Counter
+from contextlib import suppress
 import hashlib
 import json
 import os
+import random
 import re
 import secrets
 import signal
@@ -13,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,6 +31,7 @@ TEST = dict(id="addition-v1", prompt="What is 17 + 25? Reply with only the numbe
 HOST = "dist/eval-host"
 SAMPLER = "dist/eval-memory"
 INTERVAL_MS = 100
+WATCHDOG_SECONDS = 300
 PRESSURE = ("normal", "warning", "critical", "unknown")
 CRASH_SIGNALS = (signal.SIGABRT, signal.SIGBUS, signal.SIGFPE, signal.SIGILL, signal.SIGSEGV, signal.SIGTRAP)
 
@@ -36,8 +40,29 @@ class GenerationError(ValueError):
     """The API reported a failed generation after starting a stream."""
 
 
-def answer(lines, model_id, start):
-    """Check both stream identity and natural completion, even after seeing 42."""
+class TrialInterrupted(ValueError):
+    """No valid measurement. Leave this pin pending for a later run."""
+
+
+def context_test(rows):
+    """Use identical records across models, independent of the model's tokenizer."""
+    codes = random.Random(1729).sample(range(100000, 1000000), rows)
+    manifest = "\n".join(f"Parcel {i} | {code}" for i, code in enumerate(codes, 1))
+    target = rows // 2 + 1
+    if target == 42:
+        target += 1
+    lookup = f"What is the code for parcel {target}? Reply with only the six digits."
+    recall = ("Use your answer to the initial addition question as a parcel number. "
+              "What is its code from the list? Reply with only the six digits.")
+    return dict(id=f"parcel-recall-v1-{rows}", rows=rows, max_tokens=TEST["max_tokens"], think=False,
+                turns=[dict(name="addition", prompt=TEST["prompt"], expected=TEST["expected"]),
+                       dict(name="lookup", prompt=f"Parcel number | code\n{manifest}\n\n{lookup}",
+                            expected=str(codes[target - 1])),
+                       dict(name="recall", prompt=recall, expected=str(codes[41]))])
+
+
+def answer(lines, model_id, start, expected=TEST["expected"]):
+    """Check both stream identity and natural completion, even after seeing the expected answer."""
     text = []
     first = done = None
     for line in lines:
@@ -68,23 +93,29 @@ def answer(lines, model_id, start):
     if done["done_reason"] == "length":
         status = "truncated"
     elif reply:
-        status = "pass" if reply == TEST["expected"] else "mismatch"
+        status = "pass" if reply == expected else "mismatch"
     else:
         status = "empty"
     return dict(status=status, reply=reply, ttftNs=first - start if first else None,
                 replyNs=end - start, inputTokens=done["prompt_eval_count"], outputTokens=done["eval_count"])
 
 
-def probe(host, directory, model_id, row, imported_file=None):
+def probe(host, directory, model_id, row, imported_file=None, test=TEST):
     key = secrets.token_hex(32)
     print(key, file=host.stdin, flush=True)
     port = int(host.stdout.readline())
     command = dict(operation="load", directory=str(directory), model=str(imported_file or model_id))
+    weights.progress("Loading verified weights into a fresh Hancho host")
+    milestone = 0
     start = clock()
     print(json.dumps(command), file=host.stdin, flush=True)
     for line in host.stdout:
         event = json.loads(line)
         if event["type"] == "loading":
+            percent = int(100 * event.get("fraction", 0))
+            if percent >= milestone + 25:
+                weights.progress(f"Loading {percent}%")
+                milestone = percent
             continue
         row["loadNs"] = clock() - start
         if event["type"] == "error":
@@ -113,19 +144,48 @@ def probe(host, directory, model_id, row, imported_file=None):
         if -code in CRASH_SIGNALS:
             row.update(status="load_crash", crashSignal=signal.Signals(-code).name)
             return
-        raise ValueError("Host quit during load")
+        reason = signal.Signals(-code).name if code < 0 else f"exit code {code}"
+        message = f"Host quit during load ({reason}, {(clock() - start) / 1e9:.1f}s)"
+        if -code in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            raise ValueError(message)
+        raise TrialInterrupted(message)
     with compare.http(port, "/api/ps", key) as (response, _):
         [loaded] = json.load(response)["models"]
         if loaded["name"] != model_id or loaded["context_length"] != row["buffers"]["contextTokens"]:
             raise ValueError("Wrong active model or context")
         if imported_file and loaded["size"] != imported_file.stat().st_size:
             raise ValueError("Wrong imported model size")
+    weights.progress(f"Loaded in {row['loadNs'] / 1e9:.1f}s · {loaded['context_length']:,} token context")
+    messages = []
+    turns = test.get("turns", [test])
+    for number, turn in enumerate(turns, 1):
+        question = turn["prompt"].splitlines()[-1]
+        if turn.get("name") == "lookup":
+            question = f"Sending {test['rows']:,} parcel records. {question}"
+        weights.progress(f"Turn {number}/{len(turns)} · {question}")
+        messages.append(dict(role="user", content=turn["prompt"]))
+        reply = chat(host, port, key, model_id, messages, turn["expected"])
+        if "turns" not in test:
+            row.update(reply)
+            return
+        row.setdefault("turns", []).append(dict(name=turn["name"], **reply))
+        # Preserve earlier mismatches even if the subsequent lookup succeeds.
+        if row.get("status", "pass") == "pass" or reply["status"] in ("context_limit", "generation_error"):
+            row["status"] = reply["status"]
+        if not reply.get("reply") or reply["status"] == "truncated":
+            break
+        messages.append(dict(role="assistant", content=reply["reply"]))
+
+
+def chat(host, port, key, model_id, messages, expected):
     body = dict(model=model_id, stream=True, think=TEST["think"], options=dict(num_predict=TEST["max_tokens"]),
-                messages=[dict(role="user", content=TEST["prompt"])])
+                messages=messages)
     print("serve", file=host.stdin, flush=True)
     try:
         with compare.http(port, "/api/chat", key, body) as (response, started):
-            result = answer(response, model_id, started)
+            result = answer(response, model_id, started, expected)
+    except TimeoutError as error:
+        raise TrialInterrupted("Timed out waiting for the chat stream") from error
     except (GenerationError, RuntimeError) as error:
         # An HTTP error by itself could be a broken harness. Require the
         # matching native failure before recording a generation failure.
@@ -133,42 +193,67 @@ def probe(host, directory, model_id, row, imported_file=None):
         if event["type"] != "error" or event["message"] != "Local API generation failed.":
             raise
         print(error, file=sys.stderr)
-        row["status"] = "generation_error"
-        return
+        # Ollama's wire format includes only the error message.
+        overflow = re.search(r"The prompt and output require (\d+) tokens\. The loaded context has (\d+)\.", str(error))
+        if overflow and len(messages) > 1:
+            return dict(status="context_limit", requiredTokens=int(overflow[1]))
+        return dict(status="generation_error")
     event = json.loads(host.stdout.readline())
     if event["type"] != "complete" or any(event["usage"][k] != result[k] for k in ("inputTokens", "outputTokens")):
         raise ValueError("Incomplete host response")
-    row.update(result)
+    weights.progress(f"{result['status']} · reply {ascii(result['reply'][:80])} · expected {expected} · "
+                     f"{result['inputTokens']:,} input / {result['outputTokens']:,} output tokens · "
+                     f"{result['replyNs'] / 1e9:.1f}s")
+    return result
 
 
-def measure(directory, model_id, imported_file=None):
+def measure(directory, model_id, imported_file=None, test=TEST):
     row = dict(modelId=model_id, date=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     samples = []
     sampler_args = [SAMPLER, "--json", "--interval-ms", str(INTERVAL_MS), "4000"]
     with (subprocess.Popen(sampler_args, text=True, stdout=subprocess.PIPE) as sampler,
           subprocess.Popen([HOST], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as host):
         finished = threading.Event()
+        stops = []
+
+        def stop(error):
+            if not finished.is_set() and host.poll() is None:
+                # Record the cause before killing the host unblocks the probe.
+                stops.append(error)
+                host.kill()
 
         def monitor():
+            started = last = time.monotonic()
             try:
                 for line in sampler.stdout:
                     sample = json.loads(line)
                     samples.append(sample)
+                    if sample["pressure"] == "critical":
+                        stop(TrialInterrupted("Memory monitor stopped the host at critical pressure"))
+                        return
                     if sample["pressure"] not in PRESSURE[:2]:
-                        break
-            finally:
-                if not finished.is_set():
-                    host.kill()
+                        raise RuntimeError("Unknown memory pressure")
+                    now = time.monotonic()
+                    if now - last >= 15:
+                        weights.progress(f"Host running for {now - started:.0f}s · {sample['pressure']} pressure · "
+                                         f"{sample['freeAndCached'] / 2**30:.2f} GiB free and cached")
+                        last = now
+                raise RuntimeError("Memory sampler quit unexpectedly")
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
+                stop(RuntimeError(f"Memory monitoring failed: {error}"))
 
         reader = threading.Thread(target=monitor)
-        watchdog = threading.Timer(300, host.kill)
+        watchdog = threading.Timer(WATCHDOG_SECONDS, stop,
+                                   args=(TrialInterrupted(f"Host exceeded the {WATCHDOG_SECONDS}s watchdog"),))
         try:
             samples.append(json.loads(sampler.stdout.readline()))
             if samples[0]["pressure"] not in PRESSURE[:2]:
                 raise RuntimeError("Insufficient memory to start safely")
+            weights.progress(f"Starting memory monitor · {samples[0]['freeAndCached'] / 2**30:.2f} GiB free and cached "
+                             f"· {samples[0]['pressure']} pressure")
             reader.start()
             watchdog.start()
-            probe(host, directory, model_id, row, imported_file)
+            probe(host, directory, model_id, row, imported_file, test)
             if row["status"] == "load_crash":
                 return row
             # Include a sample with the model still loaded even for a fast one-token reply.
@@ -176,22 +261,48 @@ def measure(directory, model_id, imported_file=None):
             host.stdin.close()
             if host.wait(timeout=15):
                 raise RuntimeError("Unclean host shutdown")
+        except Exception as error:
+            if stops:
+                raise stops[0] from error
+            raise
         finally:
             finished.set()
             watchdog.cancel()
+            if watchdog.is_alive():
+                watchdog.join()
             sampler.terminate()
             if reader.is_alive():
                 reader.join()
             if host.poll() is None:
                 host.kill()
+            # Popen.__exit__ would otherwise retry a failed flush and mask the stop reason.
+            with suppress(BrokenPipeError):
+                host.stdin.close()
     peak = max((s["pressure"] for s in samples), key=PRESSURE.index)
+    if peak == "critical":
+        raise TrialInterrupted("Critical memory pressure during the trial")
     if peak not in PRESSURE[:2]:
-        raise RuntimeError("Memory pressure interrupted the test")
+        raise RuntimeError("Unknown memory pressure")
     row["memory"] = dict(startAvailable=samples[0]["available"], minAvailable=min(s["available"] for s in samples),
                          startFreeAndCached=samples[0]["freeAndCached"],
                          minFreeAndCached=min(s["freeAndCached"] for s in samples),
                          peakPressure=peak, samples=len(samples))
     return row
+
+
+def wait_for_memory():
+    """Recheck after the host exits and temporary weights have been removed."""
+    for attempt in range(31):
+        pressure = json.loads(compare.output(SAMPLER, "--json"))["pressure"]
+        if pressure in PRESSURE[:2]:
+            return
+        if pressure != "critical":
+            raise RuntimeError("Cannot confirm safe memory pressure")
+        if attempt == 30:
+            raise RuntimeError("Memory pressure still critical after 30s. Free memory before resuming.")
+        if not attempt:
+            print("Waiting for memory pressure to recover", file=sys.stderr)
+        time.sleep(1)
 
 
 def machine(reference):
@@ -276,6 +387,13 @@ def result(model, row):
                       weight_bytes=buffers["weightBytes"], context_bytes=buffers["contextBytes"],
                       compute_bytes=buffers["computeBytes"], mapped_bytes=buffers["mappedBytes"],
                       pageable=buffers["fit"]["pageable"])
+    if "turns" in row:
+        record["turns"] = [dict(name=t["name"], status=t["status"],
+                                **{field: t[key] for key, field in (
+                                    ("reply", "answer"), ("inputTokens", "input_tokens"),
+                                    ("outputTokens", "output_tokens"), ("replyNs", "reply_ns"),
+                                    ("ttftNs", "ttft_ns"), ("requiredTokens", "required_tokens")) if key in t})
+                           for t in row["turns"]]
     if "reply" in row:
         record.update(answer=row["reply"], input_tokens=row["inputTokens"], output_tokens=row["outputTokens"],
                       reply_ns=row["replyNs"], ttft_ns=row["ttftNs"])
@@ -354,10 +472,11 @@ def priority(item):
 
 
 def queue(args, directory, models, data, done, remote=None):
+    skipped = set(args.skip_model or [])
+    unknown = (set(args.model or []) | skipped) - models.keys()
+    if unknown:
+        raise ValueError("Unknown catalog IDs: " + ", ".join(sorted(unknown)))
     if args.model:
-        unknown = set(args.model) - models.keys()
-        if unknown:
-            raise ValueError("Unknown catalog IDs: " + ", ".join(sorted(unknown)))
         selected = set(args.model)
     else:
         selected = set(models)
@@ -365,7 +484,7 @@ def queue(args, directory, models, data, done, remote=None):
             data["not_run"] = oversized_imports(models, directory, data["machine"]["memory_bytes"], done, remote)
             selected.difference_update(r["model_id"] for r in data["not_run"])
     pending = []
-    for key in sorted(selected - done):
+    for key in sorted(selected - done - skipped):
         model = models[key]
         copy, download = weights.transfer_sizes(directory, model, remote)
         if not args.model:
@@ -387,6 +506,11 @@ def run(args):
         source = weights.locked_catalog()
     catalog = json.loads(compare.output(HOST, "--catalog"))
     data = report(args.machine_id, args.run_id, catalog["version"])
+    if args.context_rows:
+        # Multi-turn timings and outcomes are not single-turn catalog trials.
+        data["schema_version"] = "conversation-v1"
+        data["test"] = context_test(args.context_rows)
+        data["run"]["test_id"] = data["test"]["id"]
     if not args.machine_id:
         data["machine"]["id"] = data["run"]["machine_id"] = local_id(data["machine"], args.plan)
     models = {m["id"]: m for m in catalog["models"]}
@@ -397,7 +521,8 @@ def run(args):
     # New engine, test, OS or catalog revisions automatically start another file.
     mac = data["machine"]
     tag = args.run_id or fingerprint(data)
-    output = args.output or Path("dist/evals") / f"{mac['id']}-{tag}.json"
+    reports = Path("dist/evals/context" if args.context_rows else "dist/evals")
+    output = args.output or reports / f"{mac['id']}-{tag}.json"
     output = output.expanduser().absolute()
     data, done = resume(output, data, models)
     remote = weights.Remote(args.remote) if args.remote else None
@@ -406,7 +531,9 @@ def run(args):
         raise ValueError(f"No matching GGUFs in {directory}. Pass a model folder or try "
                          "mise eval --download --model qwen3.5-0.8b-q4_k_m")
     print(f"{mac['id']} · {mac['chip']} · {mac['memory_bytes'] / 2**30:g} GiB · "
-          f"Hancho {data['run']['hancho_revision'][:12]} · {TEST['id']}")
+          f"Hancho {data['run']['hancho_revision'][:12]} · {data['test']['id']}")
+    if args.context_rows:
+        print(f"Three turns · addition, lookup in {args.context_rows:,} parcel records, then recall from chat history")
     print(f"Models in {directory}")
     print(f"{len(pending)} queued, {len(done)} recorded, {len(data.get('not_run', []))} above RAM and absent")
     if remote or args.download:
@@ -428,28 +555,47 @@ def run(args):
     output.parent.mkdir(parents=True, exist_ok=True)
     print(f"Report {output}", flush=True)
     failed = []
-    for index, (model, _, _) in enumerate(pending, 1):
+    interrupted = []
+    for index, (model, copy, download) in enumerate(pending, 1):
         key = model["id"]
-        print(f"[{index}/{len(pending)}] Checking {key}", file=sys.stderr, flush=True)
+        print(f"[{index}/{len(pending)}] {model['display_name']} {model['quantization']} · "
+              f"{model['size'] / 2**30:.2f} GiB · {key}", file=sys.stderr, flush=True)
+        started = clock()
+        if not copy and not download:
+            weights.progress("Using installed weights")
         try:
             with weights.prepared(directory, model, source if args.download else None, args.keep, remote) as folder:
                 imported_file = folder / model["file"] if model.get("imported") else None
-                trial = result(model, measure(folder, key, imported_file))
+                trial = result(model, measure(folder, key, imported_file, data["test"]))
         except weights.DownloadError as error:
             print(f"{key} unavailable for this run. {error}", file=sys.stderr)
             failed.append(key)
+            continue
+        except TrialInterrupted as error:
+            print(f"{key} interrupted. {error}. No result saved.", file=sys.stderr)
+            interrupted.append(key)
+            if index < len(pending):
+                wait_for_memory()
             continue
         data["results"].append(trial)
         if "not_run" in data:
             data["not_run"] = [r for r in data["not_run"] if r["model_id"] != key]
         save(output, data)
-        print(key, trial["status"], file=sys.stderr, flush=True)
+        if (copy or download) and not args.keep:
+            weights.progress("Removed temporary weights")
+        pressure = f" · peak pressure {trial['peak_pressure']}" if "peak_pressure" in trial else ""
+        weights.progress(f"Saved {key} · {trial['status']}{pressure} · {(clock() - started) / 1e9:.1f}s total")
         if trial["status"] == "load_crash":
             raise SystemExit("Native host crashed during load. Inspect the crash report before resuming.")
     counts = Counter(row["status"] for row in data["results"])
     print("Report totals · " + ", ".join(f"{n} {status}" for status, n in sorted(counts.items())))
+    retries = []
     if failed:
-        raise SystemExit("Repeat the command to retry missing downloads: " + ", ".join(failed))
+        retries.append("missing downloads: " + ", ".join(failed))
+    if interrupted:
+        retries.append("interrupted trials: " + ", ".join(interrupted))
+    if retries:
+        raise SystemExit("Repeat the command to retry " + " and ".join(retries))
 
 
 def main():
@@ -462,10 +608,14 @@ def main():
     parser.add_argument("--shared", action="store_true", help="Include standalone pins from the locked catalog")
     parser.add_argument("--import-catalog", type=Path, help="Use a trusted catalog-v2.sqlite for standalone files")
     parser.add_argument("--model", action="append", help="Catalog ID (repeatable). Default: all installed pins")
+    parser.add_argument("--skip-model", action="append", help="Leave this catalog ID out of the queue (repeatable)")
+    parser.add_argument("--context-rows", type=int, help="Run a three-turn conversation with 64–4096 parcel records")
     parser.add_argument("--plan", action="store_true", help="Preview the queue and transfer size")
     parser.add_argument("--download", action="store_true", help="Stage missing weights one model at a time")
     parser.add_argument("--keep", action="store_true", help="Keep verified downloads")
     args = parser.parse_args()
+    if args.context_rows is not None and not 64 <= args.context_rows <= 4096:
+        parser.error("--context-rows must be between 64 and 4096")
     if args.keep and not (args.download or args.remote):
         parser.error("--keep requires --download or --remote")
     if args.download and not (args.shared or args.import_catalog):
