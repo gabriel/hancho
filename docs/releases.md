@@ -124,7 +124,9 @@ With no arguments this **publishes immediately** after verification. It checks
 signing credentials, GitHub access and the R2 bucket, then prepares and verifies
 the installer, creates a GitHub prerelease, updates the signed Sparkle feed and
 checks the public download at [hancho.app/download/beta](https://hancho.app/download/beta).
-The existing Worker serves the new beta without a site deployment.
+After uploading the feed, the publisher deploys the Worker and static assets
+from the same commit. This includes the automatic beta after CI passes on
+`main`. Set `HANCHO_DEPLOY_SITE=0` to skip the site for a one-off beta.
 
 Hancho and Fritz share the macos-release version selector.
 It starts from the version in `Cargo.toml`, increments `-beta.N`, and moves to
@@ -178,10 +180,10 @@ IDs are retained in the version’s `work/` folder.
 
 The publish command repeats verification, creates the GitHub release with the
 DMG and checksum, compares the GitHub asset digests, and checks the R2 copy
-before publishing the feed. Beta versions are GitHub prereleases. For the
-first deployment or a change to the site, prefix the publish command with
-`HANCHO_DEPLOY_SITE=1` to deploy the Worker and static assets after uploading
-the objects. For site-only changes use the [website commands](development.md#website).
+before publishing the feed. Beta versions are GitHub prereleases. When publishing
+a prepared build manually, use `HANCHO_DEPLOY_SITE=1 mise publish VERSION BUILD`
+to include the website. To deploy just the site, use the
+[website commands](development.md#website).
 
 Sparkle’s Release channel sees only untagged items. Beta allows both untagged
 items and items tagged `beta`. The feed is signed and bound to

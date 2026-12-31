@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "runs": [
+    {
+      "id": "20261230-hancho-mac-01",
+      "machine_id": "hancho-mac-01",
+      "chip": "Apple M2 Pro",
+      "memory_bytes": 34359738368,
+      "test_id": "addition-v1",
+      "hancho_revision": "99c4804eb22fe9769304eb1e662feb2abf407b55",
+      "date": "2026-12-30",
+      "rechecks": [
+        "20261230-hancho-mac-01-recheck",
+        "20261230-hancho-mac-01-recheck2"
+      ]
+    }
+  ]
+}

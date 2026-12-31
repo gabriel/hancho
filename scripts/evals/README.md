@@ -21,6 +21,27 @@ Pass a model folder or set `HANCHO_MODELS_DIR` to use another drive.
 mise eval /Volumes/Builds/Models
 ~~~
 
+### Use weights on another Mac
+
+Pass the **local** model folder first and the other Mac's folder with
+`--remote`. Use an SSH host or alias with working noninteractive SFTP access.
+The remote folder can stay unmounted. For example, preview the existing models
+on both Macs, then run them on this Mac with the second command.
+
+~~~sh
+mise eval /Volumes/External/Models --remote user@macbook:/Volumes/Builds/Models --plan
+mise eval /Volumes/External/Models --remote user@macbook:/Volumes/Builds/Models
+~~~
+
+The preview lists filenames over SFTP. During a run, Hancho copies only
+the required remote files into temporary storage in the local folder, verifies
+their sizes and checksums, and removes the copies after each trial. Use
+`--keep` to retain verified copies locally. The remote folder stays unchanged.
+Keep the other Mac awake and reachable during transfers. If the connection
+fails, restore access and repeat the command to resume.
+
+### Download a single model
+
 **Starting with an empty folder?** Try a single 508 MiB download first.
 The command below keeps the verified model. Repeat `--model ID` for a selection.
 
@@ -39,12 +60,15 @@ mise eval /Volumes/Builds/Models --download --plan
 mise eval /Volumes/Builds/Models --download
 ~~~
 
-- Without `--download`, the task only reads local weights. With it, the task
+- Without `--download`, automatic sweeps skip models with files missing from
+  the selected folders. With it, the task
   fetches missing files from Hugging Face or the Ollama registry, one model
   at a time. It stages them under the selected folder and removes its
   temporary files after each trial. Add `--keep` to retain every verified
   download. Existing weights stay in place. Allow an extra 1 GiB free.
-- The task checks higher catalog scores first. It includes the bundled models
+- The task runs complete local models first, then models that can be completed
+  over SFTP, then models requiring registry downloads. Within each group,
+  higher catalog scores run first. It includes the bundled models
   and standalone chat GGUFs from the shared catalog locked by Cargo. There’s
   no need to clone another repository. Use `--import-catalog /path/to/catalog-v2.sqlite`
   to select another trusted snapshot. Bundled IDs always use Hancho’s own pins.
@@ -80,9 +104,45 @@ and `--run-id` for a distinct recheck. Choose globally unique IDs using up to
 mise eval --machine-id lab-mac-02 --run-id lab-mac-02-recheck --model qwen3.5-0.8b-q4_k_m
 ~~~
 
-Results stay local. To add a reviewed report to the [model catalog](https://github.com/gabriel/model-catalog),
-run `python3 -B -m scripts.import_hancho /path/to/checks.json` in the catalog
-checkout. Keep the original JSON with the other evals for publication.
+### Import reports from another Mac
+
+Copy the other Mac’s `dist/evals/` folder or individual JSON reports to the
+computer where you maintain the two repositories. You only need the reports.
+They include the prompt, visible replies, public machine ID and hardware
+details. Review those before publishing.
+
+From the Hancho root, use a trusted [model-catalog](https://github.com/gabriel/model-catalog)
+checkout at `../model-catalog`. To set one up, run
+`git clone https://github.com/gabriel/model-catalog.git ../model-catalog` once.
+If it's elsewhere, pass `--catalog-dir /path/to/model-catalog` or set
+`HANCHO_CATALOG_DIR`. Both checkouts need the Hancho chat import support.
+
+~~~sh
+mise eval-import ~/Downloads/evals --dry-run
+mise eval-import ~/Downloads/evals
+~~~
+
+Pass several files or folders together to make one catalog release. With no
+arguments, `mise eval-import` reads this checkout’s `dist/evals/`. Mise and uv
+manage the tools and schema validator. No model weights or app launch are needed.
+
+The task checks the [report schema](../../website/public/evals/chat-checks.schema.json),
+hardware and test IDs, model metadata and every file checksum against the catalog.
+It verifies the existing and rebuilt SQLite snapshots in a temporary directory.
+The preview lists the runs and files that would change. The import updates both
+working trees locally without committing or publishing anything.
+
+- Hancho keeps each report as `website/public/evals/<run-id>.json` and adds
+  the run to [the index](../../website/public/evals/chat-runs.json). Choose
+  the hardware and run on the evals page or open `/evals?run=<run-id>#checks`.
+- The catalog keeps the machine, test, run, trial and exclusion rows under
+  `catalog/data/` and rebuilds `Sources/ModelCatalog/catalog-v2.sqlite`.
+  Each catalog check links back to its run.
+
+Importing the same report again makes no changes. After resuming `mise eval`,
+import the updated file to add trials, including newly installed models
+previously screened out by size. Existing trials must match. For a fresh
+measurement, give `mise eval` a new `--run-id`.
 
 ### What counts as a pass
 
@@ -161,11 +221,6 @@ requires at least one sliding layer when that mode is active. The run log
 and macOS crash report agree on the affected host and `SIGABRT`.
 This file was already marked unavailable in the shared catalog and is
 outside Hancho’s Local Models list. Avoid opening this file on this build.
-
-Review answers before publishing. Reports include the prompt and visible
-replies but omit local paths, API keys and per-installation model IDs.
-In the catalog checkout, import the same reports together with
-`python3 -B -m scripts.import_hancho /path/to/20261230-hancho-mac-01*.json`.
 
 ## Compare Hancho and Ollama on one Mac
 

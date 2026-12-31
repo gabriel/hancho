@@ -58,6 +58,12 @@ alias = ["evals"]
 description = "Run the same chat check on each installed GGUF variant on this Mac"
 file = "scripts/evals/eval.sh"
 
+[tasks.eval-import]
+alias = ["import-evals", "eval:import"]
+description = "Import chat reports into Hancho evals and the shared model catalog"
+tools = { node = "24.22.2", uv = "0.12.9" }
+file = "scripts/evals/import.sh"
+
 [tasks.dev-open]
 description = "Build and launch this checkout at the shared Hancho Debug path"
 run = "scripts/with-build.sh scripts/build-app.sh --open"

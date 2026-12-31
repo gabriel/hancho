@@ -16,6 +16,23 @@ from signed import SignedRelease
 
 
 class HanchoReleaseTests(unittest.TestCase):
+    def test_automatic_beta_requests_site_deployment_unless_disabled(self):
+        wrapper = Path("scripts/release.sh").resolve()
+        with tempfile.TemporaryDirectory() as tmp:
+            cli = Path(tmp) / "macos-release"
+            cli.write_text('#!/bin/bash\necho "$*|${HANCHO_DEPLOY_SITE-unset}"\n')
+            cli.chmod(0o700)
+            for args, override, expected in [
+                (["beta"], {}, "1"),
+                (["beta"], {"HANCHO_DEPLOY_SITE": "0"}, "0"),
+                (["beta", "0.1.0-beta.2", "3"], {}, "unset"),
+                (["release", "0.1.0", "4"], {}, "unset"),
+            ]:
+                with self.subTest(args=args, override=override):
+                    env = {"MACOS_RELEASE_ROOT": tmp, **override}
+                    output = subprocess.check_output([wrapper, *args], cwd=tmp, env=env, text=True)
+                    self.assertEqual(output.strip(), f"{' '.join(args)}|{expected}")
+
     def test_distribution_build_receives_the_installed_apps_update_identity(self):
         with patch.dict(os.environ, {"HANCHO_RELEASE_CREDENTIALS_DIR": "/example",
                                      "HANCHO_CODE_SIGN_IDENTITY": "-"}, clear=True):

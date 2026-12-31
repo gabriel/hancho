@@ -128,6 +128,9 @@ Only in-process chat weights appear in its catalog. No model files ship in the a
 - [`mise eval`](../scripts/evals/README.md) checks installed GGUFs on this Mac
   with the release library and saves hardware-linked reports under `dist/evals/`.
   Use `mise eval --download --plan` to preview a full sweep before downloading weights.
+- [`mise eval-import /path/to/reports`](../scripts/evals/README.md#import-reports-from-another-mac)
+  imports another Mac’s JSON reports into the evals page and the sibling
+  `model-catalog` checkout. Add `--dry-run` to preview changes to both.
 - Run `mise exec -- scripts/with-build.sh cargo test --locked` for Rust tests.
   After a CLI build, run `mise exec -- scripts/with-build.sh python3 -B Tests/Clients/cli.py dist/hancho`.
   The same tests exercise the signed app helper on the Mac mini. They use
@@ -179,8 +182,12 @@ chat and `menu-overview` for the menu bar.
 The [README](../README.md) uses the same files in `website/public/`. When
 replacing them, check the dimensions and captions in `website/public/index.html`.
 
-An authorized maintainer can run `npm run deploy` with Wrangler signed in to the account
-for hancho.app. The configuration binds only the apex domain and disables
+After CI passes on `main`, the [automatic beta](releases.md#publish-the-next-beta)
+deploys the Worker and static assets with the release Mac’s Wrangler credentials.
+PR checks only test and package the site. If the beta stops before deployment,
+an authorized maintainer can run `npm run deploy` in `website/` from a clean,
+tested `origin/main` checkout with Wrangler signed in to the account for
+hancho.app. The configuration binds only the apex domain and disables
 public preview URLs. Keep credentials outside the checkout.
 
 The self-hosted DM Sans and Fraunces files come from Fontsource variable

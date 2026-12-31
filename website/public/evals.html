@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#fffbf1">
   <title>Local model evals · Hancho</title>
-  <meta name="description" content="Check which GGUF variants ran on a 32 GB M2 Pro and compare Qwen3.5 performance in Hancho and Ollama on a 24 GB M4 Pro.">
+  <meta name="description" content="Check which GGUF variants ran on each tested Mac and compare Qwen3.5 performance in Hancho and Ollama on a 24 GB M4 Pro.">
   <link rel="canonical" href="https://hancho.app/evals">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://hancho.app/evals">
@@ -36,58 +36,84 @@
     </nav>
   </header>
   <main class="wrap" id="main">
-    <h1>Local model evals</h1>
-    <p><a href="#checks">GGUF chat checks</a> · <a href="#comparison">Hancho and Ollama benchmarks</a></p>
+    <div class="title">
+      <h1>Local model evals</h1>
+      <nav aria-label="Evaluation">
+        <a id="checks-title" href="#checks">GGUF chat checks</a>
+        <a id="comparison-title" href="#comparison">Hancho vs. Ollama</a>
+      </nav>
+    </div>
 
-    <section id="checks" aria-labelledby="checks-title">
-      <div class="title">
-        <h2 id="checks-title">GGUF chat checks</h2>
-        <div class="check-links">
-          <a data-report href="/evals/20261230-hancho-mac-01.json" download>Run JSON</a>
-          <a data-report href="/evals/20261230-hancho-mac-01-recheck.json" download>Rechecks JSON</a>
-          <a data-report href="/evals/20261230-hancho-mac-01-recheck2.json" download>Final rechecks JSON</a>
-          <a href="/evals/chat-checks.schema.json" download>Schema</a>
-        </div>
-      </div>
-      <p id="check-summary">One arithmetic question per catalog variant on a 32 GB M2 Pro.</p>
-      <p id="check-error" role="status" hidden>Couldn’t load the checks. Use the run and recheck JSON links to inspect the data.</p>
-      <noscript><p>Download the JSON files to see individual results, or enable JavaScript to filter the table.</p></noscript>
-      <div id="check-results" hidden>
-        <p id="check-prompt"></p>
-        <p id="check-repeat-summary"></p>
-        <details id="check-method">
-          <summary>Machine and test settings</summary>
-          <p id="check-machine"></p>
-          <p id="check-build"></p>
-          <p>Local Models uses Hancho’s built-in catalog settings. Open GGUF uses standalone files from the shared model catalog.
-            Hancho reads their embedded chat templates, including for files from the Ollama registry. No Ollama server runs during these checks.</p>
-          <p>Each file was checked against its SHA-256 before loading. Hancho selected the context and KV cache automatically.
-            Load time includes the memory check. First text measures the time from sending the request to receiving visible text.
-            The minimum available memory estimate includes pageable memory. Other apps, downloads and file caching affect these single observations.</p>
-          <p>Open a quantization for the filenames and a link to that variant. Open a result for the reply or both memory budgets.
-            Metal allocations use unified memory, so the budgets overlap. Select <strong>Latest attempt only</strong> for one row per variant.</p>
-          <p>A different reply can include the correct sum with extra text.
-            This check covers one chat turn. It does not measure overall quality, tool use or sustained speed.</p>
+    <section class="view" id="checks" aria-labelledby="checks-title">
+      <aside aria-label="Chat filters">
+        <details class="panel" open>
+          <summary>Filters</summary>
+          <div id="check-selection" class="toolbar" hidden>
+            <label>Hardware <select id="check-hardware"></select></label>
+            <label>Run <select id="check-run"></select></label>
+          </div>
+          <div class="toolbar controls">
+            <label>Find <input id="check-search" type="search" placeholder="Model, publisher, quant" autocomplete="off"></label>
+            <label>Source <select id="check-method-filter">
+              <option value="all" selected>Both methods</option>
+              <option value="catalog">Local Models</option>
+              <option value="file">Open GGUF</option>
+            </select></label>
+            <label>Result <select id="check-outcome"><option value="all" selected>All results</option></select></label>
+            <label>Order <select id="check-order">
+              <option value="run" selected>Test order</option>
+              <option value="name">Model name</option>
+              <option value="wait">First text, fastest first</option>
+              <option value="room">Most memory left</option>
+            </select></label>
+            <label><input id="check-latest" type="checkbox">Latest attempt only</label>
+            <button id="check-reset" type="button">Reset filters</button>
+          </div>
         </details>
-        <div class="toolbar">
-          <label>Find <input id="check-search" type="search" placeholder="Model, publisher or quant" autocomplete="off"></label>
-          <label>Source <select id="check-method-filter">
-            <option value="all" selected>Both methods</option>
-            <option value="catalog">Local Models</option>
-            <option value="file">Open GGUF</option>
-          </select></label>
-          <label>Result <select id="check-outcome"><option value="all" selected>All results</option></select></label>
-          <label>Order <select id="check-order">
-            <option value="run" selected>Test order</option>
-            <option value="name">Model name</option>
-            <option value="wait">First text, fastest first</option>
-            <option value="room">Most memory left</option>
-          </select></label>
-          <label><input id="check-latest" type="checkbox">Latest attempt only</label>
-          <button id="check-reset" type="button">Reset</button>
-        </div>
-        <p id="check-count" aria-live="polite"></p>
-        <div class="sheet" tabindex="0" role="region" aria-labelledby="checks-title">
+      </aside>
+      <aside aria-label="Chat run details">
+        <details class="panel" id="check-info" open>
+          <summary>Run details</summary>
+          <p id="check-summary" aria-live="polite">One arithmetic question per catalog variant.</p>
+          <div class="controls">
+            <p id="check-repeat-summary"></p>
+            <h3>Chat prompt</h3>
+            <p id="check-prompt"></p>
+            <details id="check-method">
+              <summary>Machine and test settings</summary>
+              <p id="check-machine"></p>
+              <p id="check-build"></p>
+              <p>Local Models uses Hancho’s built-in catalog settings. Open GGUF uses standalone files from the shared model catalog.
+                Hancho reads their embedded chat templates, including for files from the Ollama registry. No Ollama server runs during these checks.</p>
+              <p>Each file was checked against its SHA-256 before loading. Hancho selected the context and KV cache automatically.
+                Load time includes the memory check. First text measures the time from sending the request to receiving visible text.
+                The minimum available memory estimate includes pageable memory. Other apps, downloads and file caching affect these single observations.</p>
+              <p>Open a quantization for the filenames and a link to that variant. Open a result for the reply or both memory budgets.
+                Metal allocations use unified memory, so the budgets overlap. Select <strong>Latest attempt only</strong> for one row per variant.</p>
+              <p>A different reply can include the correct sum with extra text.
+                This check covers one chat turn. It does not measure overall quality, tool use or sustained speed.</p>
+            </details>
+            <details id="check-exclusions" hidden>
+              <summary id="check-excluded-count"></summary>
+              <p>These standalone registry files exceeded the Mac’s total memory and had no disk-backed weights listed.
+                They were screened by file size before download. The table counts only actual load attempts.</p>
+              <ul id="check-excluded-list"></ul>
+            </details>
+          </div>
+          <h3>Downloads</h3>
+          <div class="check-links">
+            <span id="check-downloads" class="check-links">
+              <a href="/evals/chat-runs.json" download>Run index</a>
+            </span>
+            <a href="/evals/chat-checks.schema.json" download>Schema</a>
+          </div>
+        </details>
+      </aside>
+      <div class="tables">
+        <p id="check-error" role="status" hidden>Couldn’t load these checks. <a href="/evals#checks">Open the default run</a> or use the JSON links to inspect the data.</p>
+        <noscript><p>Download the <a href="/evals/20261230-hancho-mac-01.json">M2 Pro run</a> or enable JavaScript to choose a Mac and filter the table.</p></noscript>
+        <div id="check-results" hidden>
+          <p id="check-count" aria-live="polite"></p>
           <table>
             <caption class="sr-only">Chat result, loading, latency, context and memory for each tested GGUF</caption>
             <thead><tr>
@@ -99,56 +125,84 @@
             <tbody></tbody>
           </table>
         </div>
-        <details id="check-exclusions" hidden>
-          <summary id="check-excluded-count"></summary>
-          <p>These standalone registry files exceeded the Mac’s total memory and had no disk-backed weights listed.
-            They were screened by file size before download. The table above counts only actual load attempts.</p>
-          <ul id="check-excluded-list"></ul>
-        </details>
       </div>
     </section>
 
-    <h2 id="comparison">Hancho and Ollama benchmarks</h2>
-    <div id="selection" class="toolbar" hidden>
-      <label for="model">Model <select id="model"></select></label>
-      <label for="hardware">Hardware <select id="hardware"></select></label>
-      <span id="run-info" aria-live="polite"></span>
-    </div>
-    <p>Paired trials with three longer prompts per load. Timings vary by hardware, model, prompt and system load.</p>
-
-    <section aria-labelledby="timings">
-      <div class="title">
-        <h2 id="timings">Timings</h2>
-        <a id="csv" hidden></a>
-      </div>
-      <p id="status" role="status" hidden>Tables unavailable. <a href="#data">See the raw data</a>.</p>
-      <noscript><p>See the <a href="#data">raw data</a> or enable JavaScript to choose a model and hardware.</p></noscript>
-      <div id="results" hidden>
-        <p id="settings"></p>
-        <div class="toolbar">
-          <label>Prompt
-            <select id="prompt">
-              <option value="all" selected>All prompts</option>
-              <option value="first" data-label="First reply"></option>
-              <option value="short" data-label="Short"></option>
-              <option value="long" data-label="Long"></option>
-            </select>
-          </label>
-          <label><input type="checkbox" id="ranges"> Show min–max</label>
-          <button type="button" aria-controls="limits" aria-expanded="false" id="filters">Filter rows</button>
-        </div>
-        <div id="limits" hidden>
-          <div class="thresholds">
-            <label>Max TTFT (ms)<input type="number" min="0" step="any" id="wait" placeholder="Any"></label>
-            <label>Min tokens/s<input type="number" min="0" step="any" id="rate" placeholder="Any"></label>
-            <label>Min free + cached after (GiB)<input type="number" min="0" step="any" id="room" placeholder="Any"></label>
-            <button type="button" id="clear">Clear filters</button>
+    <section class="view" id="comparison" aria-labelledby="comparison-title">
+      <aside aria-label="Benchmark filters">
+        <details class="panel" open>
+          <summary>Filters</summary>
+          <div id="selection" class="toolbar" hidden>
+            <div><label for="model">Model</label><select id="model"></select></div>
+            <div><label for="hardware">Hardware</label><select id="hardware"></select></div>
           </div>
-          <p>Limits apply to the displayed medians. With all prompts selected, each prompt must meet the limits.</p>
-        </div>
-        <output for="wait rate room prompt" aria-live="polite"></output>
-        <p class="scroll-hint">Scroll horizontally to see each prompt.</p>
-        <div class="sheet" tabindex="0" role="region" aria-labelledby="timings">
+          <div class="controls">
+            <div class="toolbar">
+              <label>Prompt
+                <select id="prompt">
+                  <option value="all" selected>All prompts</option>
+                  <option value="first" data-label="First reply"></option>
+                  <option value="short" data-label="Short"></option>
+                  <option value="long" data-label="Long"></option>
+                </select>
+              </label>
+              <label><input type="checkbox" id="ranges"> Show min–max</label>
+              <button type="button" aria-controls="limits" aria-expanded="false" id="filters">Filter rows</button>
+            </div>
+            <div id="limits" hidden>
+              <div class="thresholds">
+                <label>Max TTFT (ms)<input type="number" min="0" step="any" id="wait" placeholder="Any"></label>
+                <label>Min tokens/s<input type="number" min="0" step="any" id="rate" placeholder="Any"></label>
+                <label>Min free + cached after (GiB)<input type="number" min="0" step="any" id="room" placeholder="Any"></label>
+                <button type="button" id="clear">Clear filters</button>
+              </div>
+              <p>Limits apply to the displayed medians. With all prompts selected, each prompt must meet the limits.</p>
+            </div>
+          </div>
+        </details>
+      </aside>
+      <aside aria-label="Benchmark details">
+        <details class="panel" open>
+          <summary>Run details</summary>
+          <p id="run-info" aria-live="polite"></p>
+          <p id="settings" class="controls"></p>
+          <p>Paired trials with three longer prompts per load. Timings vary by hardware, model, prompt and system load.</p>
+          <details>
+            <summary>Reading the tables</summary>
+            <p>Time to first token (TTFT) starts at the request and excludes model load. Output speed counts tokens after the first visible token.</p>
+            <p>Median free and cached memory across the Mac before loading and after the third reply, with the model still loaded. Other apps and macOS caches affect both readings.</p>
+          </details>
+          <details id="method">
+            <summary>Method and data</summary>
+            <div id="data">
+              <dl data-model="Qwen3.5" data-hardware="M4 Pro Mac mini · 24 GB" data-csv="qwen35-m4-pro-runs.csv">
+                <dt>Runtimes</dt>
+                <dd>Hancho <a href="https://github.com/gabriel/hancho/tree/e29f4d191056193f8f1ef0693e4a8dcb1074b87f">e29f4d1</a> (release build) and Ollama 0.33.2. Both used the same Unsloth GGUF for each size after import into Ollama, with temperature zero and thinking off.</dd>
+                <dt>Run order</dt>
+                <dd>For each model, we ran one warm-up per runtime, then 10 pairs of trials. We alternated which runtime ran first. We repeated the complete 2B and 4B batches after a build overlapped the initial runs. Other work continued on the Mac.</dd>
+                <dt>Timing</dt>
+                <dd>Each run loaded the model with the host already running. macOS could cache files between runs. One client timed three consecutive <code>/api/chat</code> requests with no chat history. Each run started with a book swap prompt, then a short question about rainfall and a longer task using a 144-shelf inventory. Each rate uses 127 tokens divided by the seconds between first and last text.</dd>
+                <dt>Memory</dt>
+                <dd>We counted runs that ended with a macOS memory pressure warning. The raw files include model buffer sizes for Hancho only. We did not measure per-process memory use.</dd>
+                <dt>Raw data</dt>
+                <dd class="files">
+                  <a href="/evals/qwen35-2b.json" download>2B JSON</a>
+                  <a href="/evals/qwen35-4b.json" download>4B JSON</a>
+                  <a href="/evals/qwen35-9b.json" download>9B JSON</a>
+                  <a href="https://github.com/gabriel/hancho/tree/main/scripts/evals">Benchmark code and prompts</a>
+                </dd>
+              </dl>
+            </div>
+          </details>
+          <a id="csv" hidden></a>
+        </details>
+      </aside>
+      <div class="tables">
+        <p id="status" role="status" hidden>Tables unavailable. <a href="#data">See the raw data</a>.</p>
+        <noscript><p>See the <a href="#data">raw data</a> or enable JavaScript to choose a model and hardware.</p></noscript>
+        <section id="results" aria-labelledby="timings" hidden>
+          <h2 id="timings">Timings</h2>
+          <output for="wait rate room prompt" aria-live="polite"></output>
           <table id="times">
             <caption class="sr-only">Model load in seconds, time to first token in milliseconds and output tokens per second by prompt</caption>
             <thead>
@@ -168,50 +222,24 @@
             </thead>
             <tbody></tbody>
           </table>
-        </div>
-        <p>Time to first token (TTFT) starts at the request and excludes model load. Output speed counts tokens after the first visible token.</p>
+        </section>
+        <section id="memory" hidden aria-labelledby="memory-title">
+          <h2 id="memory-title">System memory</h2>
+          <table>
+            <caption class="sr-only">System memory before and after each run and number of runs that ended with a memory pressure warning</caption>
+            <thead>
+              <tr>
+                <th scope="col">Size</th>
+                <th scope="col">Runtime</th>
+                <th scope="col">Before (GiB)</th>
+                <th scope="col">After (GiB)</th>
+                <th scope="col">Pressure warnings</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </section>
       </div>
-    </section>
-
-    <section id="memory" hidden aria-labelledby="memory-title">
-      <h2 id="memory-title">System memory</h2>
-      <p>Median free and cached memory across the Mac before loading and after the third reply, with the model still loaded. Other apps and macOS caches affect both readings.</p>
-      <div class="sheet" tabindex="0" role="region" aria-labelledby="memory-title">
-        <table>
-          <caption class="sr-only">System memory before and after each run and number of runs that ended with a memory pressure warning</caption>
-          <thead>
-            <tr>
-              <th scope="col">Size</th>
-              <th scope="col">Runtime</th>
-              <th scope="col">Before (GiB)</th>
-              <th scope="col">After (GiB)</th>
-              <th scope="col">Pressure warnings</th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </section>
-
-    <section id="method" aria-labelledby="data">
-      <h2 id="data">Method and data</h2>
-      <dl data-model="Qwen3.5" data-hardware="M4 Pro Mac mini · 24 GB" data-csv="qwen35-m4-pro-runs.csv">
-        <dt>Runtimes</dt>
-        <dd>Hancho <a href="https://github.com/gabriel/hancho/tree/e29f4d191056193f8f1ef0693e4a8dcb1074b87f">e29f4d1</a> (release build) and Ollama 0.33.2. Both used the same Unsloth GGUF for each size after import into Ollama, with temperature zero and thinking off.</dd>
-        <dt>Run order</dt>
-        <dd>For each model, we ran one warm-up per runtime, then 10 pairs of trials. We alternated which runtime ran first. We repeated the complete 2B and 4B batches after a build overlapped the initial runs. Other work continued on the Mac.</dd>
-        <dt>Timing</dt>
-        <dd>Each run loaded the model with the host already running. macOS could cache files between runs. One client timed three consecutive <code>/api/chat</code> requests with no chat history. Each run started with a book swap prompt, then a short question about rainfall and a longer task using a 144-shelf inventory. Each rate uses 127 tokens divided by the seconds between first and last text.</dd>
-        <dt>Memory</dt>
-        <dd>We counted runs that ended with a macOS memory pressure warning. The raw files include model buffer sizes for Hancho only. We did not measure per-process memory use.</dd>
-        <dt>Raw data</dt>
-        <dd class="files">
-          <a href="/evals/qwen35-2b.json" download>2B JSON</a>
-          <a href="/evals/qwen35-4b.json" download>4B JSON</a>
-          <a href="/evals/qwen35-9b.json" download>9B JSON</a>
-          <a href="https://github.com/gabriel/hancho/tree/main/scripts/evals">Benchmark code and prompts</a>
-        </dd>
-      </dl>
     </section>
   </main>
   <footer class="wrap">

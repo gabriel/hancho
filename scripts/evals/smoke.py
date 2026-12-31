@@ -235,13 +235,13 @@ def add_imports(models, run, path):
             models[row["id"]] = dict(row) | dict(archived=bool(row["archived"]), imported=True)
 
 
-def oversized_imports(models, directory, memory, done):
+def oversized_imports(models, directory, memory, done, remote=None):
     """Account for absent standalone registry files without claiming a load attempt."""
     return [dict(model_id=key, file=weights.artifacts(pin)[0], reason="larger_than_memory")
             for key, pin in sorted(models.items())
             if key not in done and pin.get("imported") and pin["source"] == "ollama"
             and pin["size"] > memory and not pin["disk_backed_weight_bytes"]
-            and not (directory / pin["file"]).is_file()]
+            and not (directory / pin["file"]).is_file() and not (remote and pin["file"] in remote.files)]
 
 
 def identity(model):
@@ -345,28 +345,37 @@ def resume(path, data, models):
     return data, done
 
 
-def priority(model):
+def priority(item):
+    model, copy, download = item
     score = model.get("points") if model.get("imported") else (
         model.get("model_specs", {}).get("catalog_score", {}).get("points"))
-    return (-(score if score is not None else -1), model["size"], model["id"])
+    tier = 2 if download else 1 if copy else 0
+    return (tier, -(score if score is not None else -1), model["size"], model["id"])
 
 
-def queue(args, directory, models, data, done):
+def queue(args, directory, models, data, done, remote=None):
     if args.model:
         unknown = set(args.model) - models.keys()
         if unknown:
             raise ValueError("Unknown catalog IDs: " + ", ".join(sorted(unknown)))
         selected = set(args.model)
     else:
-        selected = {key for key, m in models.items() if args.download or (directory / m["file"]).is_file()}
+        selected = set(models)
         if "import_catalog_version" in data["run"]:
-            data["not_run"] = oversized_imports(models, directory, data["machine"]["memory_bytes"], done)
+            data["not_run"] = oversized_imports(models, directory, data["machine"]["memory_bytes"], done, remote)
             selected.difference_update(r["model_id"] for r in data["not_run"])
-        for key in sorted(selected - done):
-            if models[key].get("status") == "unavailable":
+    pending = []
+    for key in sorted(selected - done):
+        model = models[key]
+        copy, download = weights.transfer_sizes(directory, model, remote)
+        if not args.model:
+            if download and not args.download:
+                continue
+            if model.get("status") == "unavailable":
                 print(f"Skipping unavailable pin {key}", file=sys.stderr)
-                selected.remove(key)
-    return sorted((models[k] for k in selected - done), key=priority)
+                continue
+        pending.append((model, copy, download))
+    return sorted(pending, key=priority)
 
 
 def run(args):
@@ -391,21 +400,27 @@ def run(args):
     output = args.output or Path("dist/evals") / f"{mac['id']}-{tag}.json"
     output = output.expanduser().absolute()
     data, done = resume(output, data, models)
-    pending = queue(args, directory, models, data, done)
+    remote = weights.Remote(args.remote) if args.remote else None
+    pending = queue(args, directory, models, data, done, remote)
     if not pending and not done:
         raise ValueError(f"No matching GGUFs in {directory}. Pass a model folder or try "
                          "mise eval --download --model qwen3.5-0.8b-q4_k_m")
     print(f"{mac['id']} · {mac['chip']} · {mac['memory_bytes'] / 2**30:g} GiB · "
           f"Hancho {data['run']['hancho_revision'][:12]} · {TEST['id']}")
     print(f"Models in {directory}")
-    sizes = [weights.missing_bytes(directory, model) for model in pending]
     print(f"{len(pending)} queued, {len(done)} recorded, {len(data.get('not_run', []))} above RAM and absent")
-    if args.download:
+    if remote or args.download:
+        sizes = [copy + download for _, copy, download in pending]
         space = sum(sizes) if args.keep else max(sizes, default=0)
-        print(f"Downloads total {sum(sizes) / 2**30:.2f} GiB · up to {space / 2**30:.2f} GiB of new weights")
+        if remote:
+            print(f"Remote copies {sum(copy for _, copy, _ in pending) / 2**30:.2f} GiB")
+        downloads = sum(download for _, _, download in pending) if args.download else 0
+        print(f"Downloads total {downloads / 2**30:.2f} GiB · up to {space / 2**30:.2f} GiB of new weights")
     if args.plan:
-        for model, missing in zip(pending, sizes):
-            state = ("download" if args.download else "missing") if missing else "local"
+        for model, copy, download in pending:
+            state = "remote" if copy else "local"
+            if download:
+                state = "download" if args.download else "missing"
             print(f"{state:8} {model['size'] / 2**30:7.2f} GiB  {model['id']}  "
                   f"{model['display_name']} {model['quantization']}")
         return
@@ -413,11 +428,11 @@ def run(args):
     output.parent.mkdir(parents=True, exist_ok=True)
     print(f"Report {output}", flush=True)
     failed = []
-    for index, model in enumerate(pending, 1):
+    for index, (model, _, _) in enumerate(pending, 1):
         key = model["id"]
         print(f"[{index}/{len(pending)}] Checking {key}", file=sys.stderr, flush=True)
         try:
-            with weights.prepared(directory, model, source if args.download else None, args.keep) as folder:
+            with weights.prepared(directory, model, source if args.download else None, args.keep, remote) as folder:
                 imported_file = folder / model["file"] if model.get("imported") else None
                 trial = result(model, measure(folder, key, imported_file))
         except weights.DownloadError as error:
@@ -440,6 +455,7 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", nargs="?", type=Path, default=os.environ.get("HANCHO_MODELS_DIR") or "~/Models")
+    parser.add_argument("--remote", help="Read existing weights over SFTP from [user@]host:/absolute/folder")
     parser.add_argument("--machine-id", type=public_id, help="Override the saved public alias for this Mac")
     parser.add_argument("--run-id", type=public_id, help="Use a separate run ID for a recheck")
     parser.add_argument("--output", type=Path, help="Write or resume a JSON report (default under dist/evals)")
@@ -450,8 +466,8 @@ def main():
     parser.add_argument("--download", action="store_true", help="Stage missing weights one model at a time")
     parser.add_argument("--keep", action="store_true", help="Keep verified downloads")
     args = parser.parse_args()
-    if args.keep and not args.download:
-        parser.error("--keep requires --download")
+    if args.keep and not (args.download or args.remote):
+        parser.error("--keep requires --download or --remote")
     if args.download and not (args.shared or args.import_catalog):
         parser.error("--download requires --shared or --import-catalog")
     try:

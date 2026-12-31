@@ -4,8 +4,10 @@ import { test } from "node:test";
 import { parseHTML } from "linkedom";
 
 const read = name => readFileSync(new URL("./public/" + name, import.meta.url), "utf8");
-const { document: page } = parseHTML(read("evals.html"));
-const urls = [...page.querySelectorAll("#checks a[data-report]")].map(link => link.href);
+const indexURL = "/evals/chat-runs.json";
+const index = JSON.parse(read(indexURL.slice(1)));
+const original = index.runs.find(item => item.id === "20261230-hancho-mac-01");
+const urls = [original.id, ...original.rechecks].map(id => `/evals/${id}.json`);
 const reports = urls.map(url => JSON.parse(read(url.slice(1))));
 const [report, ...rechecks] = reports;
 const trials = reports.flatMap(batch => batch.results).sort((a, b) => Date.parse(a.tested_at) - Date.parse(b.tested_at));
@@ -89,7 +91,7 @@ test("each chat result identifies its files, test, machine and actual outcome", 
   }
 });
 
-async function checks(t, name, data, search = "", hash = "") {
+async function checks(t, name, data, search = "", hash = "", extra = []) {
   const { document, Event, HTMLElement } = parseHTML(read("evals.html"));
   globalThis.document = document;
   globalThis.location = { search, hash };
@@ -100,12 +102,15 @@ async function checks(t, name, data, search = "", hash = "") {
   }
   t.after(() => { delete globalThis.document; delete globalThis.location; });
   const fetch = t.mock.method(globalThis, "fetch", async path => {
+    if (path === indexURL) return Response.json({ schema_version: 1, runs: [original, ...extra.map(r => r.entry)] });
+    const match = extra.find(r => path === `/evals/${r.entry.id}.json`);
+    if (match) return Response.json(match.report);
     const batch = reports[urls.indexOf(path)];
     return Response.json(batch === report ? data : data === report ? batch : { ...batch, results: [] });
   });
   await import("./public/checks.js?" + name);
-  assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), urls);
-  return { get: id => document.getElementById("check-" + id), Event,
+  if (!extra.length) assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), [indexURL, ...urls]);
+  return { get: id => document.getElementById("check-" + id), Event, fetch,
     rows: () => [...document.querySelectorAll("#checks tbody tr")] };
 }
 
@@ -124,7 +129,7 @@ test("model links, result filters, sorting and reset work on the published repor
   const split = results.find(row => row.files.length > 1);
   const files = rows().find(tr => tr.dataset.modelId === split.model_id).children[1];
   for (const part of split.files) assert.ok(files.textContent.includes(part.filename));
-  assert.equal(files.querySelector("a").href, "?model=" + encodeURIComponent(split.model_id) + "#checks");
+  assert.equal(files.querySelector("a").href, `?run=${report.run.id}&model=${encodeURIComponent(split.model_id)}#checks`);
   const select = (id, value) => {
     get(id).querySelector(`option[value="${value}"]`).selected = true;
     get(id).dispatchEvent(new Event("change"));
@@ -148,6 +153,23 @@ test("model links, result filters, sorting and reset work on the published repor
   assert.match(get("count").textContent, /No variants/);
   get("reset").click();
   assert.deepEqual(rows().map(tr => tr.dataset.modelId), results.map(row => row.model_id));
+});
+
+test("the chat table keeps its column labels and returns to the first match when filtered far down the page", async t => {
+  const { get, rows, Event } = await checks(t, "page-scroll", report);
+  const headings = [...document.querySelectorAll("#checks thead th")].map(th => th.textContent);
+  assert.deepEqual([...rows()[0].children].map(cell => cell.dataset.label), headings);
+  assert.ok(get("search").closest("aside"));
+  assert.ok(get("summary").closest("aside"));
+  const count = get("count");
+  count.scrollIntoView = t.mock.fn();
+  count.getBoundingClientRect = () => ({ top: -1200 });
+  get("search").value = report.results[0].model_id;
+  get("search").dispatchEvent(new Event("input"));
+  assert.equal(count.scrollIntoView.mock.callCount(), 1);
+  count.getBoundingClientRect = () => ({ top: 100 });
+  get("reset").click();
+  assert.equal(count.scrollIntoView.mock.callCount(), 1);
 });
 
 test("a model link can show both a refusal and the successful recheck", async t => {
@@ -196,6 +218,7 @@ test("registry links open the exact size exclusion without adding a trial", asyn
   const { model_id, file } = report.not_run[0];
   const id = "excluded-" + model_id;
   const { rows, get } = await checks(t, "excluded", report, "", "#" + id);
+  assert.equal(get("info").open, true);
   assert.equal(get("exclusions").open, true);
   const entry = document.getElementById(id);
   assert.equal(entry.dataset.scrolled, "true");
@@ -237,4 +260,126 @@ test("the token limit explains why a loaded model can have no visible output", a
   const { rows } = await checks(t, "truncated", report, "?model=" + truncated.model_id);
   assert.match(rows()[0].textContent, /token limit before returning visible text/);
   assert.equal(rows()[0].children[4].textContent, "—");
+});
+
+test("each indexed run and recheck resolves to matching hardware, test and engine", () => {
+  assert.equal(index.schema_version, 1);
+  const seen = new Set();
+  const machines = new Map();
+  const tests = new Map();
+  for (const entry of index.runs) {
+    for (const id of [entry.id, ...(entry.rechecks ?? [])]) {
+      assert.match(id, /^[a-z0-9][a-z0-9-]{0,63}$/);
+      assert.ok(!seen.has(id));
+      seen.add(id);
+      const { run, machine, test, results } = JSON.parse(read("evals/" + id + ".json"));
+      if (id === entry.id) {
+        const first = Math.min(...results.map(r => Date.parse(r.tested_at)));
+        assert.equal(entry.date, new Date(first).toISOString().slice(0, 10));
+      }
+      assert.equal(run.id, id);
+      assert.equal(run.hancho_revision, entry.hancho_revision);
+      assert.equal(run.machine_id, entry.machine_id);
+      assert.equal(machine.id, entry.machine_id);
+      assert.equal(machine.chip, entry.chip);
+      assert.equal(machine.memory_bytes, entry.memory_bytes);
+      assert.equal(run.test_id, entry.test_id);
+      assert.equal(test.id, entry.test_id);
+      assert.deepEqual(machines.get(machine.id) ?? machine, machine);
+      assert.deepEqual(tests.get(test.id) ?? test, test);
+      machines.set(machine.id, machine);
+      tests.set(test.id, test);
+    }
+  }
+});
+
+function anotherMac(id, row) {
+  const machine = { ...report.machine, id: "second-mac", chip: "Test chip", memory_bytes: 64 * 2 ** 30 };
+  const run = { ...report.run, id, machine_id: machine.id, hancho_revision: "b".repeat(40) };
+  const entry = { id, machine_id: machine.id, chip: machine.chip, memory_bytes: machine.memory_bytes,
+    date: row.tested_at.slice(0, 10), hancho_revision: run.hancho_revision, test_id: run.test_id };
+  return { entry, report: { ...report, machine, run, results: [row], not_run: [] } };
+}
+
+test("a catalog link fetches only its selected Mac and run, with no M2 Pro retry totals", async t => {
+  const pass = report.results.find(r => r.status === "pass");
+  const second = anotherMac("second-run", pass);
+  const { get, rows, fetch } = await checks(t, "deep-link", report,
+    "?run=second-run&model=" + pass.model_id, "", [second]);
+  assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), [indexURL, "/evals/second-run.json"]);
+  assert.equal(get("hardware").value, "second-mac");
+  assert.equal(get("run").value, "second-run");
+  assert.match(get("machine").textContent, /second-mac.*Test chip.*64 GiB/);
+  assert.equal(rows().length, 1);
+  assert.equal(get("repeat-summary").hidden, true);
+  assert.equal(get("exclusions").hidden, true);
+  assert.equal(get("latest").disabled, true);
+  assert.equal(get("downloads").querySelector("a").href, "/evals/second-run.json");
+  assert.equal(rows()[0].querySelector("a").href, "?run=second-run&model=" + pass.model_id + "#checks");
+});
+
+test("a catalog recheck link preserves the earlier attempts for that model", async t => {
+  const last = rechecks.at(-1);
+  const id = last.results[0].model_id;
+  const { get, rows } = await checks(t, "recheck-link", report,
+    `?run=${last.run.id}&model=${encodeURIComponent(id)}`);
+  assert.equal(get("run").value, original.id);
+  assert.equal(rows().length, trials.filter(r => r.model_id === id).length);
+  assert.equal(rows().at(-1).querySelector("a").href, `?run=${last.run.id}&model=${encodeURIComponent(id)}#checks`);
+});
+
+test("switching machines and runs replaces answers, exclusions, filters and download links", async t => {
+  const pass = anotherMac("second-run", report.results.find(r => r.status === "pass"));
+  const miss = anotherMac("newer-run", report.results.find(r => r.status === "mismatch"));
+  const urls = [];
+  globalThis.history = { replaceState: (_, title, url) => urls.push(url) };
+  t.after(() => { delete globalThis.history; });
+  const { get, rows, Event } = await checks(t, "switch-hardware", report, "", "", [pass, miss]);
+  assert.equal(get("selection").hidden, false);
+  get("latest").checked = true;
+  get("latest").dispatchEvent(new Event("change"));
+  get("outcome").querySelector('[value="memory"]').selected = true;
+  get("outcome").dispatchEvent(new Event("change"));
+  const choose = async (id, value) => {
+    get(id).querySelector('[value="' + value + '"]').selected = true;
+    await get(id).onchange();
+  };
+  await choose("hardware", "second-mac");
+  assert.equal(get("run").options.length, 2);
+  assert.equal(get("latest").checked, false);
+  assert.equal(get("outcome").querySelector('[value="memory"]'), null);
+  assert.equal(get("excluded-list").children.length, 0);
+  assert.equal(get("downloads").children.length, 1);
+  assert.equal(rows().length, 1);
+  assert.match(rows()[0].textContent, /Passed/);
+  await choose("run", "newer-run");
+  assert.equal(urls.at(-1), "?run=newer-run#checks");
+  assert.equal(rows().length, 1);
+  assert.match(rows()[0].textContent, /Different reply/);
+  assert.equal(get("downloads").querySelector("a").href, "/evals/newer-run.json");
+  await choose("hardware", report.machine.id);
+  assert.equal(get("run").options.length, 1);
+  assert.equal(get("excluded-list").children.length, report.not_run.length);
+  assert.equal(get("downloads").children.length, reports.length);
+  assert.equal(rows().length, trials.length);
+  get("search").value = report.results[0].model_id;
+  get("search").dispatchEvent(new Event("input"));
+  assert.ok(rows().length > 0 && rows().every(tr => tr.dataset.modelId === report.results[0].model_id));
+});
+
+test("unknown runs and misdirected files never present another machine's trials", async t => {
+  const other = anotherMac("other", report.results[0]);
+  other.report.run.id = "wrong";
+  const { get, rows } = await checks(t, "mismatched-file", report, "?run=other", "", [other]);
+  assert.equal(get("error").hidden, false);
+  assert.equal(get("results").hidden, true);
+  assert.equal(rows().length, 0);
+});
+
+test("a missing run cannot fall back to unrelated checks", async t => {
+  const { get, rows, fetch } = await checks(t, "unknown-run", report, "?run=absent", "",
+    [anotherMac("other", report.results[0])]);
+  assert.equal(get("error").hidden, false);
+  assert.equal(rows().length, 0);
+  assert.equal(fetch.mock.calls.length, 1);
 });

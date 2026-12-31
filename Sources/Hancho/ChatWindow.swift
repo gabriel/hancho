@@ -27,6 +27,13 @@ struct ChatWindow: View {
             }
             .navigationTitle("Hancho")
             .toolbar { toolbar }
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+            .overlay(alignment: .top) {
+                // Extend the workspace through the title bar and over the transcript's top edge.
+                Color.clear.frame(height: 1)
+                    .background(FritzWindowStyle.workspaceBackground, ignoresSafeAreaEdges: .top)
+                    .allowsHitTesting(false)
+            }
             .tint(preferences.theme.accent)
             .containerBackground(FritzWindowStyle.workspaceBackground, for: .window)
             .sheet(item: $selectedStatus) { ModelStatusView(workspace: workspace, model: $0) }

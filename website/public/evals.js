@@ -5,6 +5,18 @@ const prompt = document.getElementById("prompt");
 const limits = document.getElementById("limits");
 const inputs = [...limits.querySelectorAll("input")];
 
+// On smaller screens the sidebars become disclosures above the table.
+const narrow = globalThis.matchMedia?.("(width < 80rem)");
+function setPanels() {
+  for (const panel of document.querySelectorAll(".panel")) {
+    panel.open = !narrow.matches || !!panel.querySelector(":target");
+  }
+}
+if (narrow) {
+  setPanels();
+  narrow.addEventListener("change", setPanels);
+}
+
 function stats(runs, measure, digits) {
   const values = runs.map(measure).sort((a, b) => a - b);
   const middle = Math.floor(values.length / 2);
@@ -31,7 +43,7 @@ function measurements({ model, runs }, runtime) {
   };
 }
 
-function row(result, cells) {
+function row(result, cells, labels) {
   const tr = document.createElement("tr");
   for (const value of [result.model, result.runtime]) {
     const th = document.createElement("th");
@@ -50,6 +62,9 @@ function row(result, cells) {
     }
     tr.append(td);
   }
+  if (labels) {
+    for (const [index, cell] of [...tr.children].entries()) cell.dataset.label = labels[index];
+  }
   return tr;
 }
 
@@ -60,6 +75,11 @@ function display(results) {
   }
   const times = document.querySelector("#times tbody");
   const memory = document.querySelector("#memory tbody");
+  const labels = [...document.querySelectorAll("#times th[scope=col]:not([hidden])")].map(th => {
+    if (!th.dataset.prompt) return th.textContent;
+    const group = document.querySelector(`#times th[colspan][data-prompt="${th.dataset.prompt}"]`);
+    return `${group.textContent} · ${th.textContent}`;
+  });
   times.replaceChildren();
   memory.replaceChildren();
 
@@ -71,7 +91,7 @@ function display(results) {
     if (invalid || (room !== null && Number(result.after.median) < room)) continue;
     if (replies.some(reply => (wait !== null && Number(reply.ttft.median) > wait)
       || (rate !== null && Number(reply.rate.median) < rate))) continue;
-    times.append(row(result, [result.load, ...replies.flatMap(reply => [reply.ttft, reply.rate])]));
+    times.append(row(result, [result.load, ...replies.flatMap(reply => [reply.ttft, reply.rate])], labels));
     memory.append(row(result, [result.before, result.after, result.warnings]));
   }
   const count = times.children.length;

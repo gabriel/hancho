@@ -18,6 +18,17 @@ extension RecoveryApp {
 enum RecoveryProcesses {
     enum ScanError: Error { case unavailable }
 
+    // Optional, undocumented libSystem SPI. Probe it once on a known live PID.
+    // An individual helper can disappear during a scan without disabling it.
+    typealias ResponsibilityLookup = @convention(c) (pid_t) -> pid_t
+
+    static let responsiblePID: ResponsibilityLookup? = {
+        let defaultHandle = UnsafeMutableRawPointer(bitPattern: -2) // RTLD_DEFAULT
+        guard let address = dlsym(defaultHandle, "responsibility_get_pid_responsible_for_pid") else { return nil }
+        let lookup = unsafeBitCast(address, to: ResponsibilityLookup.self)
+        return lookup(getpid()) > 0 ? lookup : nil
+    }()
+
     /// Only called while a memory surface is open. No command-line arguments,
     /// environment variables or process output are needed to group executables.
     @concurrent static func scan() async throws -> [RecoveryGroup] {
@@ -47,7 +58,10 @@ enum RecoveryProcesses {
             }
         }
         let apps = NSWorkspace.shared.runningApplications.compactMap(RecoveryApp.init)
-        return RecoveryGroup.groups(processes: processes, apps: apps, ownPID: getpid())
+        return RecoveryGroup.groups(processes: processes, apps: apps, ownPID: getpid(),
+                                    responsiblePID: { responsiblePID?($0) }) { pid in
+            NSRunningApplication(processIdentifier: pid)?.localizedName
+        }
     }
 
     static func compressedBytes(_ pid: pid_t) -> UInt64? {
@@ -97,6 +111,8 @@ enum RecoveryProcesses {
     static func requestClose(_ id: RecoveryProcess.ID, in group: RecoveryGroup.ID) -> Bool {
         guard id.pid > 1, id.pid != getpid() else { return false }
         switch group {
+        case .virtualMachines, .background:
+            return false
         case .app(let bundle):
             guard let app = NSRunningApplication(processIdentifier: id.pid),
                   RecoveryApp(app)?.bundle == bundle, read(id.pid)?.id == id else { return false }
