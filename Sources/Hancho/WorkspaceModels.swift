@@ -107,6 +107,10 @@ extension Workspace {
         models.filter { $0.format == format }
     }
 
+    var modelRecency: [String: Int] {
+        Dictionary(uniqueKeysWithValues: zip(recentIDs, recentIDs.indices))
+    }
+
     var pickerModels: [LocalModel] {
         let installed = self.installed
         let current = models.filter { model in
@@ -120,7 +124,7 @@ extension Workspace {
         }) { $0 }
         let recommended = ranked.picks + ranked.remaining
         guard !installed.isEmpty else { return recommended }
-        let recency = Dictionary(uniqueKeysWithValues: zip(recentIDs, recentIDs.indices))
+        let recency = modelRecency
         // Stable sorting keeps the hardware recommendation order for equal or missing scores.
         let installedModels = recommended.filter { installed.contains($0.id) }.sorted { lhs, rhs in
             let left = recency[lhs.id] ?? Int.max

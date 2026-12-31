@@ -147,8 +147,10 @@ struct MemorySettingsView: View {
             }
             if let loginError { note(loginError) }
             Divider()
-            row("Default Tab") {
-                choices("Default Tab", $preferences.options.initialTab, MemoryOptions.Tab.allCases, label: \.title)
+            row("Show Details by Default") {
+                Toggle("Show Details by Default", isOn: Binding(
+                    get: { preferences.options.initialTab == .details },
+                    set: { preferences.options.initialTab = $0 ? .details : .overview }))
             }
             Divider()
             row("Global Shortcut", "Open or close the panel from any app. Press Esc to cancel or Delete to clear.") {

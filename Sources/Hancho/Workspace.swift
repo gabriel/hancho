@@ -188,9 +188,13 @@ final class Workspace {
         guard chat.model != model else { return }
         if change({
             try db.selectModel(model, chat: chat.id)
-            try db.recordSelection(model)
-            recentIDs = try db.recentModels()
+            try recordModelSelection(model)
         }) { currentError = nil }
+    }
+
+    func recordModelSelection(_ id: String) throws {
+        try db.recordSelection(id)
+        recentIDs = try db.recentModels()
     }
 
     // Imported files have no effort parameter. Keep nil distinct from an
