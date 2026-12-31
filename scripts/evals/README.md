@@ -23,7 +23,8 @@ mise eval /Volumes/Builds/Models
 
 The runner prints each model’s name, quantization, size and catalog ID.
 It shows where the weights come from, checks their size and SHA-256, then
-reports loading progress, the selected context window and memory pressure.
+reports loading progress, the selected context window, memory pressure
+and buffer sizes for weights, context and compute.
 Each turn shows the question, a preview of the reply, the expected answer,
 token counts and elapsed time. The final line for each model confirms that
 its result was saved. Remote copies show bytes transferred and average speed
@@ -66,8 +67,9 @@ These are small diagnostic checks, with three examples per skill.
 The local `context-skills-v1` reports under `dist/evals/context/` include
 the exact histories and expected answers in `test.cases`, per-model
 `scores`, and replies, token counts and timings in each model’s `cases`.
-Match cases by ID. Each request allows 128 output tokens. The five-minute
-watchdog covers loading and all nine requests. Repeat the same command to
+Match cases by ID. Each request allows 128 output tokens. Loading and each
+request get separate five-minute timeouts so multiple long prompts can
+finish. A stalled memory monitor stops the trial. Repeat the same command to
 resume or specify a fresh `--run-id` to retest. These reports are separate
 from earlier conversation reports and the single-turn catalog importer.
 
@@ -168,7 +170,10 @@ path under `dist/evals/` and saves after each trial. Repeat the command to
 resume, retry a missing download or add newly installed variants. A new build,
 test, catalog, macOS version or hardware configuration gets a separate report.
 Use `--output /path/to/checks.json` to choose a file. The runner checks an
-existing report’s identity and model pins before appending.
+existing report’s identity, model pins and answers before appending.
+For context runs it checks each case against the original test and
+recomputes all three scores. If validation fails, the file stays untouched.
+Use a new `--output` to recheck the model while preserving the old results.
 
 Each Mac gets a random public alias saved under
 `~/Library/Application Support/Hancho/Evals/` (or `$HANCHO_DATA_DIR/Evals/`).

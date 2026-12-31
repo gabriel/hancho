@@ -59,3 +59,15 @@ Are there bugs in the harness? Does it need a harness for evals?
 ## Monitor the scoring change
 
 Monitor the updated PR #92 for codex/eval-load-interruptions through all automatic checks, including runner-ci. Fix failures caused by this change, test, commit and push any necessary fixes and monitor any new head. Do not merge, run real models or launch apps locally. Report the final commit, run URL and any blockers. This prompt is already logged.
+
+## User follow-up
+
+keep running and testing everything and fixing bugs
+
+## Monitor the eval fixes
+
+Monitor the new head of gabriel/hancho PR #92 on codex/eval-load-interruptions through all automatic checks including runner-ci. Diagnose failures and fix any caused by these changes. Run targeted tests, commit and push fixes if needed and monitor any updated head. Retry transient infrastructure failures when appropriate. Do not merge, run model evals, transfer weights, modify existing reports, start VMs, or launch apps locally. Report the final commit, check results, run URL and any blockers. This prompt is already logged.
+
+## User follow-up
+
+pick medium size models that will fit with at least 32k context but try to max out memory

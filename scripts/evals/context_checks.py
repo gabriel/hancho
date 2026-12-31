@@ -1,5 +1,6 @@
 """Controlled chat histories and exact-match scores for the local context checks."""
 
+import json
 import random
 
 SKILLS = ("conversation_recall", "context_retrieval", "multi_step_reasoning")
@@ -45,6 +46,63 @@ def scores(results):
         summary[skill] = dict(correct=correct, scored=scored, total=len(outcomes),
                               accuracy=correct / scored if scored else None)
     return summary
+
+
+def completion(summary):
+    return "complete" if all(s["scored"] == s["total"] for s in summary.values()) else "partial"
+
+
+def validate(test, record):
+    """Never resume a partial or altered set of cases as a measured model."""
+    items = record.get("cases")
+    if not isinstance(items, list) or len(items) != len(test["cases"]):
+        raise ValueError("Missing or extra context cases")
+    pending = {c["id"]: c for c in test["cases"]}
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+            raise ValueError("Missing context case ID")
+        check = pending.pop(item["id"], None)
+        if not check or item.get("skill") != check["skill"]:
+            raise ValueError("Duplicate, unknown or mislabelled context case")
+        validate_reply(item, check["expected"], test["max_tokens"], record["context_tokens"])
+    summary = scores(items)
+    # Plain dict equality treats a boolean as a valid count of zero or one.
+    if (json.dumps(record.get("scores"), sort_keys=True) != json.dumps(summary, sort_keys=True)
+            or record.get("status") != completion(summary)):
+        raise ValueError("Context scores disagree with recorded cases")
+
+
+def validate_reply(item, expected, limit, window):
+    status = item.get("status")
+    if status != "context_limit" and "required_tokens" in item:
+        raise ValueError("Unexpected context limit")
+    if status in ("generation_error", "context_limit"):
+        if any(key in item for key in ("answer", "input_tokens", "output_tokens", "ttft_ns", "reply_ns")):
+            raise ValueError("Unexpected reply for an unscored case")
+        required = item.get("required_tokens")
+        if status == "context_limit" and not (type(required) is int and required > window):
+            raise ValueError("Invalid context limit")
+        return
+    text = item.get("answer")
+    if not isinstance(text, str):
+        raise ValueError("Missing answer")
+    if status != "truncated" and status != verdict(text, expected):
+        raise ValueError("Verdict disagrees with recorded answer")
+    prompt, output = item.get("input_tokens"), item.get("output_tokens")
+    if (type(prompt) is not int or type(output) is not int or prompt < 1
+            or not (int(bool(text)) <= output <= limit) or prompt + output > window):
+        raise ValueError("Invalid reply token counts")
+    first, duration = item.get("ttft_ns"), item.get("reply_ns")
+    if (type(duration) is not int or duration <= 0 or "ttft_ns" not in item
+            or (text and not (type(first) is int and 0 < first <= duration))
+            or (not text and first is not None)):
+        raise ValueError("Invalid reply timing")
+
+
+def verdict(reply, expected):
+    if not reply.strip():
+        return "empty"
+    return "pass" if reply.strip() == expected else "mismatch"
 
 
 def describe(summary):

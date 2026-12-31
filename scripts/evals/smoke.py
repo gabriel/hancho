@@ -31,6 +31,7 @@ HOST = "dist/eval-host"
 SAMPLER = "dist/eval-memory"
 INTERVAL_MS = 100
 WATCHDOG_SECONDS = 300
+SAMPLE_TIMEOUT = 5
 PRESSURE = ("normal", "warning", "critical", "unknown")
 CRASH_SIGNALS = (signal.SIGABRT, signal.SIGBUS, signal.SIGFPE, signal.SIGILL, signal.SIGSEGV, signal.SIGTRAP)
 
@@ -77,17 +78,12 @@ def answer(lines, model_id, start, expected=TEST["expected"]):
     reply = "".join(text).strip()
     if reply and not done["eval_count"]:
         raise ValueError("Visible reply with no output tokens")
-    if done["done_reason"] == "length":
-        status = "truncated"
-    elif reply:
-        status = "pass" if reply == expected else "mismatch"
-    else:
-        status = "empty"
+    status = "truncated" if done["done_reason"] == "length" else context_checks.verdict(reply, expected)
     return dict(status=status, reply=reply, ttftNs=first - start if first else None,
                 replyNs=end - start, inputTokens=done["prompt_eval_count"], outputTokens=done["eval_count"])
 
 
-def probe(host, directory, model_id, row, imported_file=None, test=TEST):
+def probe(host, directory, model_id, row, imported_file=None, test=TEST, begin=None):
     key = secrets.token_hex(32)
     print(key, file=host.stdin, flush=True)
     port = int(host.stdout.readline())
@@ -142,8 +138,16 @@ def probe(host, directory, model_id, row, imported_file=None, test=TEST):
             raise ValueError("Wrong active model or context")
         if imported_file and loaded["size"] != imported_file.stat().st_size:
             raise ValueError("Wrong imported model size")
+    buffers = row["buffers"]
     weights.progress(f"Loaded in {row['loadNs'] / 1e9:.1f}s · {loaded['context_length']:,} token context")
+    if "weightBytes" in buffers:
+        cache = "Q8" if buffers["quantized"] else "standard"
+        weights.progress(f"Buffers · {buffers['weightBytes'] / 2**30:.2f} GiB weights · "
+                         f"{buffers['contextBytes'] / 2**30:.2f} GiB context ({cache} KV) · "
+                         f"{buffers['computeBytes'] / 2**30:.2f} GiB compute")
     if "cases" not in test:
+        if begin:
+            begin(test["id"])
         weights.progress(f"Turn 1/1 · {test['prompt']}")
         messages = [dict(role="user", content=test["prompt"])]
         row.update(chat(host, port, key, model_id, messages, test["expected"]))
@@ -151,13 +155,15 @@ def probe(host, directory, model_id, row, imported_file=None, test=TEST):
 
     row["cases"] = []
     for i, check in enumerate(test["cases"], 1):
+        if begin:
+            begin(check["id"])
         messages = check["messages"]
         weights.progress(f"Check {i}/{len(test['cases'])} · {check['skill'].replace('_', ' ')} ({check['id']}) · "
                          f"{messages[-1]['content']}")
         reply = chat(host, port, key, model_id, messages, check["expected"])
         row["cases"].append(dict(id=check["id"], skill=check["skill"], **reply))
     row["scores"] = context_checks.scores(row["cases"])
-    row["status"] = "complete" if all(s["scored"] == s["total"] for s in row["scores"].values()) else "partial"
+    row["status"] = context_checks.completion(row["scores"])
 
 
 def chat(host, port, key, model_id, messages, expected):
@@ -165,7 +171,7 @@ def chat(host, port, key, model_id, messages, expected):
                 messages=messages)
     print("serve", file=host.stdin, flush=True)
     try:
-        with compare.http(port, "/api/chat", key, body) as (response, started):
+        with compare.http(port, "/api/chat", key, body, timeout=WATCHDOG_SECONDS) as (response, started):
             result = answer(response, model_id, started, expected)
     except TimeoutError as error:
         raise TrialInterrupted("Timed out waiting for the chat stream") from error
@@ -193,30 +199,52 @@ def chat(host, port, key, model_id, messages, expected):
 def measure(directory, model_id, imported_file=None, test=TEST):
     row = dict(modelId=model_id, date=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     samples = []
-    sampler_args = [SAMPLER, "--json", "--interval-ms", str(INTERVAL_MS), "4000"]
+    # The monitor must outlive even a series of slow, successful long prompts.
+    sampler_args = [SAMPLER, "--json", "--interval-ms", str(INTERVAL_MS), str(sys.maxsize)]
     with (subprocess.Popen(sampler_args, text=True, stdout=subprocess.PIPE) as sampler,
           subprocess.Popen([HOST], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as host):
         finished = threading.Event()
+        ready = threading.Event()
         stops = []
+        last_sample = time.monotonic()
+        phase = ("load", last_sample)
+
+        def begin(name):
+            nonlocal phase
+            phase = (name, time.monotonic())
 
         def stop(error):
-            if not finished.is_set() and host.poll() is None:
+            if not finished.is_set() and (not samples or host.poll() is None):
                 # Record the cause before killing the host unblocks the probe.
                 stops.append(error)
                 host.kill()
+            ready.set()
+
+        def watch():
+            while not finished.wait(INTERVAL_MS / 1000):
+                now = time.monotonic()
+                name, started = phase
+                if now - last_sample > SAMPLE_TIMEOUT:
+                    stop(RuntimeError("Memory sampler stopped responding"))
+                    return
+                if now - started > WATCHDOG_SECONDS:
+                    stop(TrialInterrupted(f"Host exceeded the {WATCHDOG_SECONDS}s watchdog during {name}"))
+                    return
 
         def monitor():
+            nonlocal last_sample
             started = last = time.monotonic()
             try:
                 for line in sampler.stdout:
                     sample = json.loads(line)
-                    samples.append(sample)
                     if sample["pressure"] == "critical":
                         stop(TrialInterrupted("Memory monitor stopped the host at critical pressure"))
                         return
                     if sample["pressure"] not in PRESSURE[:2]:
                         raise RuntimeError("Unknown memory pressure")
-                    now = time.monotonic()
+                    samples.append(sample)
+                    last_sample = now = time.monotonic()
+                    ready.set()
                     if now - last >= 15:
                         weights.progress(f"Host running for {now - started:.0f}s · {sample['pressure']} pressure · "
                                          f"{sample['freeAndCached'] / 2**30:.2f} GiB free and cached")
@@ -226,38 +254,41 @@ def measure(directory, model_id, imported_file=None, test=TEST):
                 stop(RuntimeError(f"Memory monitoring failed: {error}"))
 
         reader = threading.Thread(target=monitor)
-        watchdog = threading.Timer(WATCHDOG_SECONDS, stop,
-                                   args=(TrialInterrupted(f"Host exceeded the {WATCHDOG_SECONDS}s watchdog"),))
+        watchdog = threading.Thread(target=watch)
         try:
-            samples.append(json.loads(sampler.stdout.readline()))
-            if samples[0]["pressure"] not in PRESSURE[:2]:
-                raise RuntimeError("Insufficient memory to start safely")
-            weights.progress(f"Starting memory monitor · {samples[0]['freeAndCached'] / 2**30:.2f} GiB free and cached "
-                             f"· {samples[0]['pressure']} pressure")
             reader.start()
             watchdog.start()
-            probe(host, directory, model_id, row, imported_file, test)
+            ready.wait()
+            if stops:
+                raise stops[0]
+            weights.progress(f"Starting memory monitor · {samples[0]['freeAndCached'] / 2**30:.2f} GiB free and cached "
+                             f"· {samples[0]['pressure']} pressure")
+            probe(host, directory, model_id, row, imported_file, test, begin)
             if row["status"] == "load_crash":
                 return row
             # Include a sample with the model still loaded even for a fast one-token reply.
-            samples.append(json.loads(compare.output(SAMPLER, "--json")))
+            begin("shutdown")
+            samples.append(json.loads(compare.output(SAMPLER, "--json", timeout=SAMPLE_TIMEOUT)))
             host.stdin.close()
             if host.wait(timeout=15):
                 raise RuntimeError("Unclean host shutdown")
         except Exception as error:
-            if stops:
+            if stops and error is not stops[0]:
                 raise stops[0] from error
             raise
         finally:
             finished.set()
-            watchdog.cancel()
+            if host.poll() is None:
+                host.kill()
             if watchdog.is_alive():
                 watchdog.join()
             sampler.terminate()
+            try:
+                sampler.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                sampler.kill()
             if reader.is_alive():
                 reader.join()
-            if host.poll() is None:
-                host.kill()
             # Popen.__exit__ would otherwise retry a failed flush and mask the stop reason.
             with suppress(BrokenPipeError):
                 host.stdin.close()
@@ -276,7 +307,7 @@ def measure(directory, model_id, imported_file=None, test=TEST):
 def wait_for_memory():
     """Recheck after the host exits and temporary weights have been removed."""
     for attempt in range(31):
-        pressure = json.loads(compare.output(SAMPLER, "--json"))["pressure"]
+        pressure = json.loads(compare.output(SAMPLER, "--json", timeout=SAMPLE_TIMEOUT))["pressure"]
         if pressure in PRESSURE[:2]:
             return
         if pressure != "critical":
@@ -293,7 +324,7 @@ def machine(reference):
         return int(compare.output("sysctl", "-n", name))
 
     [gpu] = json.loads(compare.output("system_profiler", "SPDisplaysDataType", "-json"))["SPDisplaysDataType"]
-    sample = json.loads(compare.output(SAMPLER, "--json"))
+    sample = json.loads(compare.output(SAMPLER, "--json", timeout=SAMPLE_TIMEOUT))
     return dict(id=reference, model=compare.output("sysctl", "-n", "hw.model"), chip=gpu["sppci_model"],
                 architecture=compare.output("uname", "-m"), cpu_cores=sysctl("hw.physicalcpu"),
                 performance_cores=sysctl("hw.perflevel0.physicalcpu"),
@@ -418,6 +449,25 @@ def local_id(hardware, plan):
     return public_id(path.read_text().strip())
 
 
+def validate_trial(test, row):
+    status = row.get("status")
+    if status in ("memory", "load_error", "load_crash"):
+        if any(field in row for field in ("cases", "scores", "answer", "context_tokens")):
+            raise ValueError("Unexpected measurements after a failed load")
+        if status == "load_crash" and row.get("crash_signal") not in tuple(s.name for s in CRASH_SIGNALS):
+            raise ValueError("Invalid crash signal")
+        return
+    window = row.get("context_tokens")
+    if type(window) is not int or window < 1:
+        raise ValueError("Missing loaded context")
+    if "cases" in test:
+        context_checks.validate(test, row)
+    else:
+        if status == "context_limit" or "scores" in row or "cases" in row:
+            raise ValueError("Unexpected context result for the single-turn check")
+        context_checks.validate_reply(row, test["expected"], test["max_tokens"], window)
+
+
 def resume(path, data, models):
     done = set()
     if path.exists():
@@ -434,8 +484,13 @@ def resume(path, data, models):
             if not isinstance(row, dict) or not row.get("status"):
                 raise ValueError("Missing trial outcome in previous results")
             key = row.get("model_id")
-            if key in done or key not in models or any(row.get(k) != v for k, v in identity(models[key]).items()):
+            if (not isinstance(key, str) or key in done or key not in models
+                    or any(row.get(k) != v for k, v in identity(models[key]).items())):
                 raise ValueError("Duplicate, unknown or changed pin in previous results")
+            try:
+                validate_trial(data["test"], row)
+            except ValueError as error:
+                raise ValueError(f"Invalid trial for {key} in {path}: {error}") from error
             done.add(key)
         data = previous
     elif data["run"]["id"] is None:
@@ -559,6 +614,7 @@ def run(args):
             if index < len(pending):
                 wait_for_memory()
             continue
+        validate_trial(data["test"], trial)
         data["results"].append(trial)
         if "not_run" in data:
             data["not_run"] = [r for r in data["not_run"] if r["model_id"] != key]

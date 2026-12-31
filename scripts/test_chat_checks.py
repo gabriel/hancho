@@ -7,6 +7,7 @@ from pathlib import Path
 import signal
 import sqlite3
 import tempfile
+import time
 import unittest
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -65,6 +66,43 @@ class ChatCheckTests(unittest.TestCase):
                       self.assertRaisesRegex(error, reason)):
                     smoke.measure(Path(tmp), "tiny")
 
+    def test_stalled_memory_monitor_is_fatal_before_or_after_first_sample(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            host = Path(tmp) / "host"
+            sampler = Path(tmp) / "sampler"
+            host.write_text("#!/usr/bin/env python3\ninput()\nprint(1234, flush=True)\ninput()\ninput()\n")
+            host.chmod(0o755)
+            for sample in ("", "print('{\"pressure\":\"normal\",\"freeAndCached\":123}', flush=True)"):
+                sampler.write_text(f"#!/usr/bin/env python3\nimport time\n{sample}\ntime.sleep(10)\n")
+                sampler.chmod(0o755)
+                with (self.subTest(sample=sample), patch.object(smoke, "HOST", host),
+                      patch.object(smoke, "SAMPLER", sampler), patch.object(smoke, "SAMPLE_TIMEOUT", 0.3),
+                      self.assertRaisesRegex(RuntimeError, "stopped responding")):
+                    smoke.measure(Path(tmp), "tiny")
+
+    def test_watchdog_gives_each_request_its_own_budget(self):
+        def slow_cases(host, directory, model_id, row, imported, test, begin):
+            for case in test["cases"][:4]:
+                begin(case["id"])
+                time.sleep(0.2)
+                self.assertIsNone(host.poll())
+            begin("lookup-middle")
+            host.wait(timeout=3)
+            raise ValueError("host stopped")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            host = Path(tmp) / "host"
+            sampler = Path(tmp) / "sampler"
+            host.write_text("#!/usr/bin/env python3\ninput()\n")
+            host.chmod(0o755)
+            sampler.write_text("#!/usr/bin/env python3\nimport time\nwhile True:\n"
+                               " print('{\"pressure\":\"normal\",\"freeAndCached\":123}', flush=True)\n time.sleep(0.05)\n")
+            sampler.chmod(0o755)
+            with (patch.object(smoke, "HOST", host), patch.object(smoke, "SAMPLER", sampler),
+                  patch.object(smoke, "probe", slow_cases), patch.object(smoke, "WATCHDOG_SECONDS", 0.6),
+                  self.assertRaisesRegex(smoke.TrialInterrupted, "watchdog during lookup-middle")):
+                smoke.measure(Path(tmp), "tiny", test=smoke.context_test(64))
+
     def test_imports_use_the_temporary_api_id_and_keep_the_public_pin(self):
         opaque = "gguf-" + "1" * 24
         events = [dict(type="loaded", modelID=opaque, modelMemory={"contextTokens": 128}),
@@ -76,7 +114,7 @@ class ChatCheckTests(unittest.TestCase):
             path.write_bytes(b"test")
 
             @contextmanager
-            def http(port, route, key, payload=None):
+            def http(port, route, key, payload=None, *, timeout=None):
                 if route == "/api/ps":
                     loaded = dict(name=opaque, context_length=128, size=4)
                     yield io.StringIO(json.dumps({"models": [loaded]})), 0
@@ -128,7 +166,7 @@ class ChatCheckTests(unittest.TestCase):
         requests = []
 
         @contextmanager
-        def http(port, route, key, payload=None):
+        def http(port, route, key, payload=None, *, timeout=None):
             if route == "/api/ps":
                 yield io.StringIO(json.dumps({"models": [{"name": "tiny", "context_length": 8192}]})), 0
             else:
@@ -244,6 +282,39 @@ class ChatCheckTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 weights.verify(directory, pin)
 
+    def test_validate_existing_trials_recomputes_answers_counts_and_scores(self):
+        test = smoke.context_test(64)
+        cases = [dict(id=c["id"], skill=c["skill"], status="pass", answer=c["expected"],
+                      input_tokens=100, output_tokens=6, reply_ns=100, ttft_ns=70) for c in test["cases"]]
+        record = dict(status="complete", cases=cases, scores=context_checks.scores(cases), context_tokens=4096)
+        smoke.validate_trial(test, record)
+        for change in [
+            lambda r: r.update(status="partial"),
+            lambda r: r["cases"].pop(),
+            lambda r: r["cases"].__setitem__(0, r["cases"][1]),
+            lambda r: r["cases"][2].update(skill="context_retrieval"),
+            lambda r: r["cases"][3].update(answer="wrong"),
+            lambda r: r["cases"][4].update(status="empty"),
+            lambda r: r["cases"][5].update(input_tokens=True),
+            lambda r: r["cases"][6].update(output_tokens=129),
+            lambda r: r["cases"][7].update(ttft_ns=101),
+            lambda r: r["cases"][8].update(input_tokens=4097),
+            lambda r: r["scores"]["context_retrieval"].update(correct=1234),
+            lambda r: r["scores"]["conversation_recall"].update(scored=1),
+        ]:
+            corrupted = copy.deepcopy(record)
+            change(corrupted)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                smoke.validate_trial(test, corrupted)
+        cases[0] = dict(id="recall-1", skill="conversation_recall", status="generation_error")
+        cases[3] = dict(id="lookup-early", skill="context_retrieval", status="context_limit", required_tokens=5000)
+        cases[6].update(status="truncated")
+        record.update(status="partial", scores=context_checks.scores(cases))
+        smoke.validate_trial(test, record)
+        cases[3]["required_tokens"] = 1024
+        with self.assertRaisesRegex(ValueError, "context limit"):
+            smoke.validate_trial(test, record)
+
     def test_a_declined_load_has_no_generation_measurements(self):
         pin = dict(id="tiny", display_name="Tiny", repository="example/tiny", quantization="Q8_0",
                    file="tiny.gguf", size=1, sha256="a" * 64)
@@ -267,8 +338,10 @@ class ChatCheckTests(unittest.TestCase):
             report = Path(tmp) / "report.json"
             pin = dict(id="tiny", display_name="Tiny", repository="example/tiny", quantization="Q8_0",
                        file="tiny.gguf", size=1, sha256="a" * 64)
+            trial = smoke.identity(pin) | dict(status="pass", answer="42", input_tokens=10, output_tokens=2,
+                                                context_tokens=4096, reply_ns=200, ttft_ns=50)
             prior = dict(test=smoke.TEST, machine=dict(id="mac-01", chip="Test", memory_bytes=2**30),
-                         run=dict(id="test", hancho_revision="a" * 40), results=[smoke.identity(pin) | {"status": "pass"}])
+                         run=dict(id="test", hancho_revision="a" * 40), results=[trial])
             smoke.save(report, prior)
             args = ["smoke", tmp, "--machine-id", "mac-01", "--run-id", "test", "--model", "tiny",
                     "--output", str(report)]
