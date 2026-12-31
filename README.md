@@ -1,13 +1,17 @@
 # Hancho
 
-Hancho is a native macOS app for comparing GGUF models and running them on
-Apple silicon. Chat and the optional local API share one model in memory.
-Swift calls a Rust runtime that runs llama.cpp with Metal inside the app.
+Find AI models that fit your Mac and compare estimated speed and memory use.
+Run models locally with Hancho’s standalone Rust CLI or native macOS app.
+
+Both use llama.cpp and Metal on Apple silicon and can serve a model over
+a local API.
 
 [Download the beta](https://hancho.app/download/beta) ·
 [Release notes](https://github.com/gabriel/hancho/releases) ·
 [Model catalog](https://hancho.app/catalog) ·
 [Model checks and benchmarks](https://hancho.app/evals)
+
+## Use the macOS app
 
 On macOS 15 or later, open **Models → Local Models…**, choose a model from
 the list and click **Use Model** once it’s ready. Type a message and press Return.
@@ -15,11 +19,20 @@ the list and click **Use Model** once it’s ready. Type a message and press Ret
 [Open an existing GGUF](docs/getting-started.md#start-a-chat) ·
 [Privacy and storage](docs/getting-started.md#privacy-and-storage)
 
-## Use Hancho in Terminal
+## Use the Rust CLI
 
-In **Hancho → Settings → General → Command Line**, choose **Install**.
-The [Rust CLI](docs/cli.md) can run a GGUF directly, reuse the model loaded
-in the app or serve a model from a terminal.
+To [build the CLI from source](docs/development.md#build-from-source),
+install the pinned tools, then run these commands from the repository root.
+
+~~~sh
+mise run build-cli
+export PATH="$PWD/dist:$PATH"
+~~~
+
+If you already have the app, you can also choose **Install** in
+**Hancho → Settings → General → Command Line**.
+
+Find a model, download it and run it directly in Terminal.
 
 ~~~sh
 hancho search --recommended --limit 5
