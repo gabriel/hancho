@@ -4,6 +4,7 @@ from contextlib import closing, contextmanager
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -19,6 +20,27 @@ else:
 
 class DownloadError(RuntimeError):
     """A pin could not be staged. Other variants can still be checked."""
+
+
+class Remote:
+    """Read a single directory through the user's existing SSH access."""
+
+    def __init__(self, address):
+        self.host, _, self.path = address.partition(":")
+        if not (re.fullmatch(r"(?:[\w.][\w.-]*@)?[\w][\w.-]*", self.host)
+                and re.fullmatch(r"/[\w ./()-]+", self.path)):
+            raise ValueError("Expected --remote [user@]host:/absolute/model/folder")
+        self.files = set(self.sftp("@ls -1").splitlines())
+
+    def sftp(self, command, cwd=None):
+        return subprocess.run(["sftp", "-q", "-b", "-", "-oConnectTimeout=15", self.host],
+                              input=f'@cd "{self.path}"\n{command}\n', cwd=cwd, text=True,
+                              stdout=subprocess.PIPE, check=True).stdout
+
+    def copy(self, name, staging):
+        if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*\.gguf", name):
+            raise ValueError("Unsafe GGUF filename")
+        self.sftp(f'@get "./{name}"', staging)
 
 
 def locked_catalog():
@@ -42,8 +64,17 @@ def artifacts(model):
             for f in model.get("shards", [model])]
 
 
-def missing_bytes(directory, model):
-    return sum(f["size_bytes"] for f in artifacts(model) if not (directory / f["filename"]).is_file())
+def transfer_sizes(directory, model, remote):
+    copy = download = 0
+    for part in artifacts(model):
+        name = part["filename"]
+        if (directory / name).is_file():
+            continue
+        if remote and name in remote.files:
+            copy += part["size_bytes"]
+        else:
+            download += part["size_bytes"]
+    return copy, download
 
 
 def verify(directory, model):
@@ -87,16 +118,17 @@ def fetch(part, destination):
 
 
 @contextmanager
-def prepared(directory, model, download_from=None, keep=False):
+def prepared(directory, model, download_from=None, keep=False, remote=None):
     """Never write to an existing model or remove anything outside our own temporary directory."""
-    needed = missing_bytes(directory, model)
+    copy, download = transfer_sizes(directory, model, remote)
+    needed = copy + download
     if not needed:
         verify(directory, model)
         yield directory
         return
-    if not download_from:
+    if download and not download_from:
         raise FileNotFoundError(f"Missing files for {model['id']} in {directory}. Use --download to fetch them.")
-    parts = download_files(download_from, model)
+    parts = download_files(download_from, model) if download else artifacts(model)
     directory.mkdir(exist_ok=True)
     if shutil.disk_usage(directory).free < needed + 2**30:
         raise DownloadError(f"Allow {needed / 2**30:.2f} GiB plus 1 GiB free in {directory} for {model['id']}")
@@ -109,7 +141,10 @@ def prepared(directory, model, download_from=None, keep=False):
             if source.is_file():
                 os.link(source, staging / name)
             else:
-                fetch(part, staging / name)
+                if remote and name in remote.files:
+                    remote.copy(name, staging)
+                else:
+                    fetch(part, staging / name)
                 fresh.append(name)
         verify(staging, model)
         if keep:
