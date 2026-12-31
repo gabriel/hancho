@@ -13,10 +13,6 @@ struct ChatWindow: View {
         ConversationView(workspace: workspace, chat: chat, theme: preferences.theme)
             .id(chat.id)
             .frame(minWidth: ChatLayout.minimumWindowWidth, maxWidth: .infinity, minHeight: 440, maxHeight: .infinity)
-            // Keep scrolling text below the title while the background fills the window.
-            .clipped()
-            .background(FritzWindowStyle.workspaceBackground, ignoresSafeAreaEdges: .top)
-            .background { ChatWindowChrome() }
             .overlay {
                 if chat.model == nil && workspace.history.turns.isEmpty && workspace.history.draft.isEmpty {
                     ContentUnavailableView {
@@ -32,6 +28,12 @@ struct ChatWindow: View {
             .navigationTitle("Hancho")
             .toolbar { toolbar }
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+            .overlay(alignment: .top) {
+                // Extend the workspace through the title bar and over the transcript's top edge.
+                Color.clear.frame(height: 1)
+                    .background(FritzWindowStyle.workspaceBackground, ignoresSafeAreaEdges: .top)
+                    .allowsHitTesting(false)
+            }
             .tint(preferences.theme.accent)
             .containerBackground(FritzWindowStyle.workspaceBackground, for: .window)
             .sheet(item: $selectedStatus) { ModelStatusView(workspace: workspace, model: $0) }
@@ -79,19 +81,6 @@ struct ChatWindow: View {
 
     private func openLocalModels() {
         openWindow(id: "local-models")
-    }
-}
-
-// Match Settings' separator style without hiding the native window title.
-private struct ChatWindowChrome: NSViewRepresentable {
-    func makeNSView(context: Context) -> WindowView { WindowView() }
-    func updateNSView(_ view: WindowView, context: Context) {}
-
-    final class WindowView: NSView {
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            window?.titlebarSeparatorStyle = .none
-        }
     }
 }
 

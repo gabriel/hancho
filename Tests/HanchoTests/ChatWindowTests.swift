@@ -496,7 +496,6 @@ import XCTest
                 transcript.reflectScrolledClipView(clip)
                 try await capture(window, name: width == 560 ? "chat-scrolled" : "chat-scrolled-wide")
                 XCTAssertEqual(window.titleVisibility, .visible)
-                XCTAssertEqual(window.titlebarSeparatorStyle, .none)
                 let items = try XCTUnwrap(window.toolbar?.visibleItems)
                 XCTAssertTrue(items.contains { $0.label == "New Chat" })
                 XCTAssertTrue(items.contains { $0.label == "Models" })

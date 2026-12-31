@@ -39,3 +39,7 @@ What should fade away when the pointer leaves the top of the chat window?
 ## Delegated separator verification
 
 > Recheck PR #88 on the new head with the Settings separator style. Monitor the Mac mini and website checks with gh. Coordinate before edits, fix and push any related failures and recheck each updated head. No merge, app launches or local GUI tests. Reap monitoring processes and report SHA, results and links. This is logged.
+
+## Delegated SwiftUI verification
+
+> Recheck the latest head of PR #88 with the SwiftUI-only background. Monitor all automatic checks including runner-ci with gh. Coordinate before edits, fix related failures, push and check any updates. No merge or local GUI. Reap monitoring processes and report SHA, results and links. This is logged.
