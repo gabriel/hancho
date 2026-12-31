@@ -7,4 +7,5 @@ if [[ "$(cargo tree --locked -p model-catalog --depth 0 --prefix none --format '
   exit 1
 fi
 cargo fmt --all --check
+rustfmt --edition 2024 --check scripts/evals/remote.rs
 cargo clippy --locked --all-targets -- -D warnings

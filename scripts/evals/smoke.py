@@ -455,7 +455,7 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", nargs="?", type=Path, default=os.environ.get("HANCHO_MODELS_DIR") or "~/Models")
-    parser.add_argument("--remote", help="Read existing weights over SFTP from [user@]host:/absolute/folder")
+    parser.add_argument("--remote", help="Read weights from a Tailscale peer running mise eval-serve at host:/absolute/folder")
     parser.add_argument("--machine-id", type=public_id, help="Override the saved public alias for this Mac")
     parser.add_argument("--run-id", type=public_id, help="Use a separate run ID for a recheck")
     parser.add_argument("--output", type=Path, help="Write or resume a JSON report (default under dist/evals)")

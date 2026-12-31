@@ -2,7 +2,7 @@
 #USAGE arg "[directory]" help="Model folder (HANCHO_MODELS_DIR or ~/Models)"
 #USAGE flag "--model <id>" var=#true help="Check just this catalog ID. Repeat for multiple variants."
 #USAGE flag "--plan" help="Preview the queue and transfer size without downloading or testing weights"
-#USAGE flag "--remote <source>" help="Read existing weights over SFTP from [user@]host:/absolute/folder"
+#USAGE flag "--remote <source>" help="Read weights from a Tailscale peer running mise eval-serve at host:/absolute/folder"
 #USAGE flag "--download" help="After existing models, fetch missing pins one at a time. A full sweep can transfer terabytes."
 #USAGE flag "--keep" help="Keep verified remote copies and downloads in the local model folder"
 #USAGE flag "--machine-id <alias>" help="Override the automatically saved public alias for this Mac"
