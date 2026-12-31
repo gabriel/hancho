@@ -97,6 +97,7 @@ import XCTest
         try await capture(popover, name: "memory-load", afterDisclosure: true)
         XCTAssertEqual(menu.modelSelection, file.path)
         XCTAssertNil(workspace.status)
+        let unloadedHeight = popover.frame.height
         try click(action, in: popover)
         try await waitUntil { workspace.busy || workspace.status != nil }
         await workspace.task?.value
@@ -105,12 +106,17 @@ import XCTest
         XCTAssertEqual(workspace.status?.phase, .loaded)
         try click(action, in: popover)
         try await waitUntil { workspace.status == nil && !workspace.busy }
+        // Unloading removes the model readings and shrinks the popover. Let
+        // the toolbar finish that transition before removing its host.
+        try await capture(popover, name: "memory-reload", afterDisclosure: true)
+        XCTAssertEqual(popover.frame.height, unloadedHeight, accuracy: 1)
         XCTAssertNil(workspace.status)
+        XCTAssertFalse(workspace.busy)
         XCTAssertEqual(menu.modelSelection, file.path)
         XCTAssertNil(workspace.history.chat.model)
-        // Let SwiftUI release the resizing popover before removing its toolbar host.
-        menu.dismiss()
-        try await waitUntil { !popover.isVisible }
+        popover.makeFirstResponder(nil)
+        menu.stop()
+        try await waitUntil { !popover.isVisible && popover.parent == nil }
         XCTAssertFalse(popover.isVisible)
         await workspace.shutdown()
     }
