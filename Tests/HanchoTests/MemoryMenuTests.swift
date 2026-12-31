@@ -5,7 +5,7 @@ import SwiftUI
 import XCTest
 @testable import Hancho
 
-@MainActor private enum Fixture {
+@MainActor enum MemoryFixture {
     static let gib: UInt64 = 1 << 30
     static let system = SystemMemorySample(
         total: 32 * gib, freeAndCached: 4 * gib, pressure: .normal, pageable: 7 * gib / 2,
@@ -59,11 +59,11 @@ import XCTest
     }
 
     func testLocalDiagnosticsExcludeNamesPathsAndContentAndRespectPrivacy() throws {
-        let previous = MemoryBoard(sample: .init(system: Fixture.system), options: .init(), layout: .init())
+        let previous = MemoryBoard(sample: .init(system: MemoryFixture.system), options: .init(), layout: .init())
         var attempt = ModelMemoryAttempt(modelName: "/Users/secret/MyPrivate.gguf", operation: "Private content", pressure: .warning)
-        attempt.failure = try Fixture.rejection().memoryFailure
+        attempt.failure = try MemoryFixture.rejection().memoryFailure
         attempt.outcome = "Failed"
-        var sample = MemorySample(system: Fixture.system, model: try Fixture.glimmer(), attempt: attempt)
+        var sample = MemorySample(system: MemoryFixture.system, model: try MemoryFixture.glimmer(), attempt: attempt)
         sample.system.pressure = .warning
         let next = MemoryBoard(sample: sample, options: .init(), layout: .init())
         var log = MemoryEventLog()
@@ -156,13 +156,13 @@ import XCTest
     }
 
     func testMemoryAccountingUsesFreeAndCachedAndRealContext() throws {
-        let sample = MemorySample(system: Fixture.system, model: try Fixture.glimmer())
+        let sample = MemorySample(system: MemoryFixture.system, model: try MemoryFixture.glimmer())
         var options = MemoryOptions()
         let left = MemoryBoard(sample: sample, options: options, layout: .init())
         let rows = Dictionary(uniqueKeysWithValues: left.rows.map { ($0.id, $0) })
         XCTAssertEqual(rows[.ram]?.label, "Free")
         XCTAssertEqual(rows[.ram]?.value, "4 GiB")
-        XCTAssertEqual(rows[.available]?.value, MemoryReading.bytes(Fixture.gib * 15 / 2))
+        XCTAssertEqual(rows[.available]?.value, MemoryReading.bytes(MemoryFixture.gib * 15 / 2))
         XCTAssertEqual(rows[.ram]?.fraction, 0.125)
         XCTAssertEqual(rows[.pressure]?.value, "Normal")
         XCTAssertEqual(rows[.ram]?.level, .warning)
@@ -198,7 +198,7 @@ import XCTest
             $0.move(.cache, to: .buffers)
             $0.pins.insert(.cache)
         }
-        let sample = MemorySample(system: Fixture.system, model: try Fixture.glimmer())
+        let sample = MemorySample(system: MemoryFixture.system, model: try MemoryFixture.glimmer())
         func board() -> MemoryBoard {
             let restored = MemoryPreferences(defaults: defaults)
             return MemoryBoard(sample: sample, options: restored.options, layout: restored.layout)
@@ -220,11 +220,11 @@ import XCTest
         XCTAssertEqual(unavailable.strip.first?.readings.first?.value, "—")
         XCTAssertTrue(unavailable.priority.isEmpty)
         XCTAssertFalse(unavailable.cards.contains { $0.id == .context })
-        var loading = try Fixture.glimmer()
+        var loading = try MemoryFixture.glimmer()
         loading.lastUsage = nil
         var pins = MemoryLayoutChoice()
         pins.pins = [.reused]
-        let idle = MemoryBoard(sample: .init(system: Fixture.system, model: loading), options: .init(), layout: pins)
+        let idle = MemoryBoard(sample: .init(system: MemoryFixture.system, model: loading), options: .init(), layout: pins)
         XCTAssertEqual(idle.strip.first?.readings.first?.value, "—")
         XCTAssertEqual(idle.strip.first?.readings.first?.id, .reused)
     }
@@ -233,7 +233,7 @@ import XCTest
         var options = MemoryOptions()
         var layout = MemoryLayoutChoice()
         layout.pins.formUnion([.pressure, .compressed, .swap])
-        let sample = MemorySample(system: Fixture.system, model: try Fixture.glimmer())
+        let sample = MemorySample(system: MemoryFixture.system, model: try MemoryFixture.glimmer())
         func strip(_ width: CGFloat) -> MemoryStrip {
             MemoryStrip(MemoryBoard(sample: sample, options: options, layout: layout), width: width)
         }
@@ -266,10 +266,10 @@ import XCTest
     }
 
     func testMetalOverTargetAndZeroContextRoomStayDistinct() throws {
-        var model = try Fixture.glimmer()
+        var model = try MemoryFixture.glimmer()
         model.lastUsage = .init(inputTokens: 32_768, cachedInputTokens: 0, outputTokens: 1)
-        var vm = Fixture.system
-        vm.metal = 25 * Fixture.gib
+        var vm = MemoryFixture.system
+        vm.metal = 25 * MemoryFixture.gib
         let sample = MemorySample(system: vm, model: model)
         let board = MemoryBoard(sample: sample, options: MemoryOptions(), layout: MemoryLayoutChoice())
         let metal = try XCTUnwrap(board.rows.first { $0.id == .metal })
@@ -296,13 +296,13 @@ import XCTest
     }
 
     func testPressureShortfallsAndPrivacyRemainSeparateFromCurrentModel() throws {
-        let model = try Fixture.glimmer()
+        let model = try MemoryFixture.glimmer()
         var attempt = ModelMemoryAttempt(modelName: "Private GGUF", operation: "Send", pressure: .warning)
-        attempt.failure = try XCTUnwrap(try Fixture.rejection().memoryFailure)
+        attempt.failure = try XCTUnwrap(try MemoryFixture.rejection().memoryFailure)
         attempt.outcome = "Failed"
         var options = MemoryOptions()
         options.privacy = true
-        let board = MemoryBoard(sample: .init(system: Fixture.system, model: model, attempt: attempt),
+        let board = MemoryBoard(sample: .init(system: MemoryFixture.system, model: model, attempt: attempt),
                                 options: options, layout: .init())
         let rows = Dictionary(uniqueKeysWithValues: board.rows.map { ($0.id, $0) })
         XCTAssertEqual(rows[.peakPressure]?.value, "Warning")
@@ -410,7 +410,7 @@ extension ChatWindowTests {
         let preferences = MemoryPreferences(defaults: defaults)
         preferences.options.privacy = true
         let menu = MemoryMenuController(workspace: workspace, updater: AppUpdater(),
-                                        preferences: preferences, readSystem: { Fixture.system })
+                                        preferences: preferences, readSystem: { MemoryFixture.system })
         menu.refresh()
         func picker() -> LocalModelPicker {
             LocalModelPicker(workspace: workspace, selection: menu.modelSelection, menu: menu,
@@ -444,7 +444,7 @@ extension ChatWindowTests {
         let chat = workspace.history.chat
         let menu = MemoryMenuController(workspace: workspace, updater: AppUpdater(),
                                         preferences: MemoryPreferences(defaults: defaults),
-                                        readSystem: { Fixture.system })
+                                        readSystem: { MemoryFixture.system })
         menu.start()
         defer { menu.stop() }
 
@@ -519,7 +519,7 @@ extension ChatWindowTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let menu = MemoryMenuController(workspace: nil, updater: AppUpdater(),
                                         preferences: MemoryPreferences(defaults: defaults),
-                                        readSystem: { Fixture.system })
+                                        readSystem: { MemoryFixture.system })
         menu.start()
         defer { menu.stop() }
         let button = try XCTUnwrap(menu.item?.button)
@@ -588,7 +588,7 @@ extension ChatWindowTests {
         removeFixture(root, afterClosing: workspace)
         let preferences = MemoryPreferences(defaults: defaults)
         preferences.options.theme = .dark
-        var vm = Fixture.system
+        var vm = MemoryFixture.system
         let menu = MemoryMenuController(workspace: workspace, updater: AppUpdater(),
                                         preferences: preferences, readSystem: { vm })
         menu.start()
@@ -625,7 +625,7 @@ extension ChatWindowTests {
         try click(NSPoint(x: 292, y: 54), in: panel)
         try await waitFor("Refresh updates the menu") { menu.message == "Updated now" }
         menu.message = nil
-        let model = try Fixture.glimmer()
+        let model = try MemoryFixture.glimmer()
         XCTAssertNil(workspace.beginInference(model.id, operation: "Load"))
         workspace.status = model
         workspace.finishInference()
@@ -696,7 +696,7 @@ extension ChatWindowTests {
         menu.refresh()
         var trend = menu.board.sample
         trend.recent = [12, 10, 6, 6, 4, 7, 5, 4].enumerated().map { index, gib in
-            .init(date: trend.date.addingTimeInterval(Double(index - 7) * 8), free: UInt64(gib) * Fixture.gib)
+            .init(date: trend.date.addingTimeInterval(Double(index - 7) * 8), free: UInt64(gib) * MemoryFixture.gib)
         }
         menu.board = MemoryBoard(sample: trend, options: preferences.options, layout: preferences.layout)
         XCTAssertTrue(menu.markdown.contains("**Wired** 3 GiB"))
@@ -715,7 +715,7 @@ extension ChatWindowTests {
         vm.pressure = .warning
         let path = root.appending(path: "Muse Glimmer 1.5 30B.gguf").path
         XCTAssertNil(workspace.beginInference(path, operation: "Load"))
-        workspace.finishInference(try XCTUnwrap(try Fixture.rejection().error))
+        workspace.finishInference(try XCTUnwrap(try MemoryFixture.rejection().error))
         menu.showingDetails = false
         try await waitFor("Both deficits are displayed") {
             menu.board.rows.contains { $0.id == .metalShortfall } && menu.board.sample.model == nil
@@ -757,7 +757,7 @@ extension ChatWindowTests {
 
     func testMemoryMenuCompactStripVariants() async throws {
         var layout = MemoryLayoutChoice()
-        let sample = MemorySample(system: Fixture.system, model: try Fixture.glimmer())
+        let sample = MemorySample(system: MemoryFixture.system, model: try MemoryFixture.glimmer())
         func strip(_ options: MemoryOptions) -> MemoryStrip {
             MemoryStrip(MemoryBoard(sample: sample, options: options, layout: layout), width: 340)
         }

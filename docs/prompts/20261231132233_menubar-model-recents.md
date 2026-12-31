@@ -34,3 +34,7 @@ Now make the menu status overlay in the Hancho window be THE EXACT SAME UI as th
 ## Monitor the shared panel
 
 Monitor PR #93 again for the new shared menu and window overlay head through all automatic checks including runner-ci. Diagnose failures, fix those caused by the change, test, commit and push needed fixes, and monitor the updated head until checks pass. Retry transient failures when appropriate. Do not merge or launch apps or GUI tests locally. Report results and the run URL. This prompt is already logged.
+
+## Verify the shared appearance
+
+Monitor PR #93 again after the toolbar appearance adjustment through all automatic checks including runner-ci. Diagnose failures, fix any caused by this change, test, commit and push needed fixes and monitor the new head until green. Retry transient failures when appropriate. Do not merge or launch apps or GUI tests locally. Report results and the run URL. This prompt is already logged.

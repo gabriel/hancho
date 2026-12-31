@@ -53,6 +53,9 @@ struct MemoryMenuView: View {
                 .strokeBorder(.primary.opacity(0.13), lineWidth: 1).allowsHitTesting(false)
         }
         .environment(\.colorScheme, theme)
+        // A toolbar popover can inherit the window’s inactive appearance even
+        // while it accepts clicks. Match the key status panel in both hosts.
+        .environment(\.appearsActive, true)
         .font(.system(size: 13))
         .buttonStyle(.plain)
         .task(id: showsRecoveryBar) {
@@ -264,6 +267,7 @@ struct MemoryMenuView: View {
             .help("Hancho actions and settings (⌘,)")
         }
         .modifier(FritzGlassControlGroup())
+        .foregroundStyle(.primary)
         .font(.system(size: 12, weight: .medium))
         .lineLimit(1)
     }

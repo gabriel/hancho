@@ -16,7 +16,8 @@ import XCTest
         let defaults = try XCTUnwrap(UserDefaults(suiteName: root.lastPathComponent))
         defer { defaults.removePersistentDomain(forName: root.lastPathComponent) }
         let menu = MemoryMenuController(workspace: workspace, updater: AppUpdater(),
-                                        preferences: MemoryPreferences(defaults: defaults))
+                                        preferences: MemoryPreferences(defaults: defaults),
+                                        readSystem: { MemoryFixture.system })
         menu.openWindow = { openedRecovery = $0 == "memory-recovery" }
         let window = chatWindow(workspace, menu: menu)
         window.appearance = NSAppearance(named: .darkAqua)
