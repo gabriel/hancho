@@ -27,6 +27,7 @@ struct ChatWindow: View {
             }
             .navigationTitle("Hancho")
             .toolbar { toolbar }
+            .modifier(ChatHeaderBackground())
             .tint(preferences.theme.accent)
             .containerBackground(FritzWindowStyle.workspaceBackground, for: .window)
             .sheet(item: $selectedStatus) { ModelStatusView(workspace: workspace, model: $0) }
@@ -74,6 +75,56 @@ struct ChatWindow: View {
 
     private func openLocalModels() {
         openWindow(id: "local-models")
+    }
+}
+
+private struct ChatHeaderBackground: ViewModifier {
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        let chat = content.background { ChatHeaderHover(hovering: $hovering).ignoresSafeArea() }
+        if #available(macOS 26, *) {
+            chat.scrollEdgeEffectStyle(hovering ? .hard : .soft, for: .top)
+        } else {
+            chat.toolbarBackgroundVisibility(hovering ? .visible : .automatic, for: .windowToolbar)
+        }
+    }
+}
+
+// The unified toolbar sits above SwiftUI's content. Track its actual height
+// without intercepting clicks on the toolbar or drags on the title bar.
+struct ChatHeaderHover: NSViewRepresentable {
+    @Binding var hovering: Bool
+
+    func makeNSView(context: Context) -> TrackingView { TrackingView() }
+
+    func updateNSView(_ view: TrackingView, context: Context) {
+        view.onHover = { hovering = $0 }
+    }
+
+    final class TrackingView: NSView {
+        var onHover: (Bool) -> Void = { _ in }
+        private var area: NSTrackingArea?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            guard let window else { return }
+            let frame = convert(bounds, to: nil)
+            let top = window.contentLayoutRect.maxY
+            let header = NSRect(x: frame.minX, y: top, width: frame.width, height: max(0, frame.maxY - top))
+            let rect = convert(header, from: nil)
+            guard area?.rect != rect else { return }
+            if let area { removeTrackingArea(area) }
+            let tracking = NSTrackingArea(rect: rect, options: [.mouseEnteredAndExited, .activeAlways],
+                                          owner: self, userInfo: nil)
+            addTrackingArea(tracking)
+            area = tracking
+        }
+
+        override func mouseEntered(with event: NSEvent) { onHover(true) }
+        override func mouseExited(with event: NSEvent) { onHover(false) }
     }
 }
 
