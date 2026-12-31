@@ -1,28 +1,43 @@
 # Hancho
 
-Hancho runs GGUF, [Safetensors and MLX models](docs/getting-started.md#safetensors-and-mlx)
-on Apple silicon. Chat and the optional local API share one model in memory.
-The Rust runtime includes llama.cpp for GGUF and Nuvec for compatible
-Safetensors and MLX weights. Both use Metal and run inside the app.
+Find AI models that fit your Mac and compare estimated speed and memory use.
+Run GGUF, MLX and Safetensors models locally with Hancho’s standalone Rust CLI
+or native macOS app.
+
+Both use Metal on Apple silicon, with llama.cpp for GGUF and Nuvec for
+compatible [Safetensors and MLX models](docs/getting-started.md#safetensors-and-mlx).
+Chat and the optional local API share one model in memory.
 
 [Download the beta](https://hancho.app/download/beta) ·
 [Release notes](https://github.com/gabriel/hancho/releases) ·
 [Model catalog](https://hancho.app/catalog) ·
 [Model checks and benchmarks](https://hancho.app/evals)
 
+## Use the macOS app
+
 On macOS 15 or later, open **Models → Local Models…**. The format menu
 starts on **GGUF**. Choose **MLX** or **Safetensors** to browse those downloads
 separately. Select a model, click **Download**, then **Use Model**.
 Type a message and press Return.
+
 [Installation and first chat](docs/getting-started.md) ·
 [Open an existing model](docs/getting-started.md#start-a-chat) ·
 [Privacy and storage](docs/getting-started.md#privacy-and-storage)
 
-## Use Hancho in Terminal
+## Use the Rust CLI
 
-In **Hancho → Settings → General → Command Line**, choose **Install**.
-The [Rust CLI](docs/cli.md) can run local models directly, reuse the model loaded
-in the app or serve a model from a terminal.
+To [build the CLI from source](docs/development.md#build-from-source),
+install the pinned tools, then run these commands from the repository root.
+
+~~~sh
+mise run build-cli
+export PATH="$PWD/dist:$PATH"
+~~~
+
+If you already have the app, you can also choose **Install** in
+**Hancho → Settings → General → Command Line**.
+
+Find a model, download it and run it directly in Terminal.
 
 ~~~sh
 hancho search --recommended --limit 5

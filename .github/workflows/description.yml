@@ -1,0 +1,33 @@
+name: Sync GitHub description
+
+on:
+  push:
+    branches: [main]
+    paths: [README.md]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: github-description
+
+jobs:
+  publish:
+    if: github.repository == 'gabriel/hancho' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # A queued run or retry should always publish the latest introduction.
+          ref: main
+          persist-credentials: false
+      - name: Publish the README introduction to GitHub About
+        env:
+          GH_TOKEN: ${{ secrets.HANCHO_DESCRIPTION_TOKEN }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::Set HANCHO_DESCRIPTION_TOKEN in Actions secrets (see AGENTS.md)."
+            exit 1
+          fi
+          scripts/github-description.sh --apply
