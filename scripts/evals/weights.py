@@ -23,24 +23,30 @@ class DownloadError(RuntimeError):
 
 
 class Remote:
-    """Read a single directory through the user's existing SSH access."""
+    """Read one folder shared by a Tailscale peer running mise eval-serve."""
 
     def __init__(self, address):
-        self.host, _, self.path = address.partition(":")
-        if not (re.fullmatch(r"(?:[\w.][\w.-]*@)?[\w][\w.-]*", self.host)
+        host, _, self.path = address.partition(":")
+        if not (re.fullmatch(r"(?:[\w.][\w.-]*@)?[\w][\w.-]*", host)
                 and re.fullmatch(r"/[\w ./()-]+", self.path)):
-            raise ValueError("Expected --remote [user@]host:/absolute/model/folder")
-        self.files = set(self.sftp("@ls -1").splitlines())
+            raise ValueError("Expected --remote host:/absolute/model/folder")
+        # Accept existing user@host commands. Access is granted to the device.
+        self.host = host.split("@")[-1]
+        self.files = set(self.request("list").splitlines())
 
-    def sftp(self, command, cwd=None):
-        return subprocess.run(["sftp", "-q", "-b", "-", "-oConnectTimeout=15", self.host],
-                              input=f'@cd "{self.path}"\n{command}\n', cwd=cwd, text=True,
-                              stdout=subprocess.PIPE, check=True).stdout
+    def request(self, action, *args, cwd=None):
+        helper = Path("dist/eval-remote").resolve()
+        result = subprocess.run([helper, action, self.path, self.host, *args], cwd=cwd,
+                                capture_output=True, text=True)
+        if result.returncode:
+            raise DownloadError(f"Tailscale {action} from {self.host}:{self.path} failed: {result.stderr.strip()}. "
+                                "Check mise eval-serve --allow on the source Mac and TCP port 47423.")
+        return result.stdout
 
-    def copy(self, name, staging):
+    def copy(self, name, size, staging):
         if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*\.gguf", name):
             raise ValueError("Unsafe GGUF filename")
-        self.sftp(f'@get "./{name}"', staging)
+        self.request("get", name, str(size), cwd=staging)
 
 
 def locked_catalog():
@@ -142,7 +148,7 @@ def prepared(directory, model, download_from=None, keep=False, remote=None):
                 os.link(source, staging / name)
             else:
                 if remote and name in remote.files:
-                    remote.copy(name, staging)
+                    remote.copy(name, part["size_bytes"], staging)
                 else:
                     fetch(part, staging / name)
                 fresh.append(name)

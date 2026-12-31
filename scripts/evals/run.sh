@@ -20,6 +20,12 @@ xcrun swiftc -O -import-objc-header Sources/Hancho/HanchoBridge.h \
 xcrun swiftc -O scripts/memory.swift -o dist/eval-memory
 if [[ "${1:-}" == "--smoke" ]]; then
   shift
+  for arg in "$@"; do
+    if [[ "$arg" == "--remote" || "$arg" == --remote=* ]]; then
+      scripts/evals/build-remote.sh
+      break
+    fi
+  done
   exec python3 -B scripts/evals/smoke.py "$@"
 fi
 exec python3 -B scripts/evals/compare.py "$@"

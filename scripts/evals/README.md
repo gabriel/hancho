@@ -23,22 +23,39 @@ mise eval /Volumes/Builds/Models
 
 ### Use weights on another Mac
 
-Pass the **local** model folder first and the other Mac's folder with
-`--remote`. Use an SSH host or alias with working noninteractive SFTP access.
-The remote folder can stay unmounted. For example, preview the existing models
-on both Macs, then run them on this Mac with the second command.
+Use a Hancho checkout with the same eval tools and the `tailscale` CLI on
+both Macs. Check the device names with `tailscale status`. In this example
+`ok` has the weights and `mac-mini` runs the evaluations.
+
+On **`ok`**, keep this command running in the foreground while you evaluate.
 
 ~~~sh
-mise eval /Volumes/External/Models --remote user@macbook:/Volumes/Builds/Models --plan
-mise eval /Volumes/External/Models --remote user@macbook:/Volumes/Builds/Models
+mise eval-serve /Volumes/Builds/Models --allow mac-mini
 ~~~
 
-The preview lists filenames over SFTP. During a run, Hancho copies only
-the required remote files into temporary storage in the local folder, verifies
-their sizes and checksums, and removes the copies after each trial. Use
-`--keep` to retain verified copies locally. The remote folder stays unchanged.
-Keep the other Mac awake and reachable during transfers. If the connection
-fails, restore access and repeat the command to resume.
+The standalone Rust helper listens on the Mac’s Tailscale IPv4 address,
+TCP port 47423. Your tailnet rules must allow the evaluating Mac to reach
+that port. Any process on the allowed device can list and read GGUFs in
+the shared folder. The helper skips symlinks and subdirectories and accepts
+no writes. Press Ctrl-C to stop sharing.
+
+On **`mac-mini`**, pass the local folder first and the same absolute folder
+as above after the peer name. Preview the queue, then run it.
+
+~~~sh
+mise eval ~/Models --remote ok:/Volumes/Builds/Models --plan
+mise eval ~/Models --remote ok:/Volumes/Builds/Models
+~~~
+
+Existing `user@host:/folder` arguments still work. The username is ignored.
+The helper uses Tailscale device names or IPv4 addresses. No SSH login or
+mounted volume is needed.
+
+The preview requests only filenames. During a run, Hancho stages the
+required remote files in the local folder, verifies their sizes and SHA-256
+checksums, and removes the copies after each trial. Use `--keep` to retain
+verified copies locally. If the connection fails, restore access and repeat
+the command to resume completed trials. Interrupted files start over.
 
 ### Download a single model
 
@@ -67,7 +84,7 @@ mise eval /Volumes/Builds/Models --download
   temporary files after each trial. Add `--keep` to retain every verified
   download. Existing weights stay in place. Allow an extra 1 GiB free.
 - The task runs complete local models first, then models that can be completed
-  over SFTP, then models requiring registry downloads. Within each group,
+  over Tailscale, then models requiring registry downloads. Within each group,
   higher catalog scores run first. It includes the bundled models
   and standalone chat GGUFs from the shared catalog locked by Cargo. There’s
   no need to clone another repository. Use `--import-catalog /path/to/catalog-v2.sqlite`

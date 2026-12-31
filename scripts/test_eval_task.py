@@ -137,7 +137,7 @@ class EvalTaskTests(unittest.TestCase):
         with (patch.object(compare, "output", return_value=json.dumps(
                 dict(version=7, models=[self.fast, self.best, missing]))),
               patch.object(smoke, "add_imports"),
-              patch.object(weights.Remote, "sftp", return_value="best.gguf\nfast.gguf\n") as sftp):
+              patch.object(weights.Remote, "request", return_value="best.gguf\nfast.gguf\n") as request):
             args = ("--plan", "--remote", "tester@mac:/My Models")
             self.invoke(*args)
             self.assertIn("2 queued", self.log.getvalue())
@@ -148,7 +148,7 @@ class EvalTaskTests(unittest.TestCase):
             self.assertIn("3 queued", plan)
             self.assertLess(plan.index("local "), plan.index("remote "))
             self.assertLess(plan.index("remote "), plan.index("download "))
-            self.assertEqual([call.args for call in sftp.call_args_list], [("@ls -1",)] * 2)
+            self.assertEqual([call.args for call in request.call_args_list], [("list",)] * 2)
             self.measure.assert_not_called()
 
     def test_explicit_options_allow_a_recheck_and_reject_changed_identity(self):
@@ -248,19 +248,37 @@ class StagingTests(unittest.TestCase):
         self.fetch = self.enterContext(patch.object(weights, "fetch", side_effect=lambda row, p: p.write_text(p.name)))
         self.space = self.enterContext(patch.object(weights.shutil, "disk_usage", return_value=SimpleNamespace(free=2**32)))
 
-    @unittest.skipUnless(Path("/usr/libexec/sftp-server").is_file(), "needs the macOS SFTP server")
-    def test_sftp_stages_and_checks_a_remote_shard_without_a_network_or_registry(self):
+    def test_rust_model_share_over_offline_sockets(self):
+        source = self.root / "Remote Models"
+        source.mkdir()
+        (source / "two.gguf").write_bytes(b"two.gguf")
+        (source / "folder.gguf").mkdir()
+        (source / "notes.txt").write_bytes(b"two.gguf")
+        private = self.root / "private.gguf"
+        private.write_bytes(b"two.gguf")
+        (source / "link.gguf").symlink_to(private)
+        binary = self.root / "test-remote"
+        rust = Path(weights.__file__).with_name("remote.rs")
+        subprocess.run(["rustc", "--edition=2024", "--test", rust, "-o", binary], check=True)
+        subprocess.run([binary], cwd=source, check=True)
+
+    def test_remote_stages_and_checks_a_shard_without_a_registry(self):
         source = self.root / "Remote Models"
         source.mkdir()
         shard = source / "two.gguf"
         shard.write_text(shard.name)
-        run = subprocess.run
 
-        def local_sftp(command, **kwargs):
-            self.assertEqual(command[-1], "tester@mac")
-            return run([*command[:-1], "-D", "/usr/libexec/sftp-server", command[-1]], **kwargs)
+        def transfer(command, cwd, **kwargs):
+            helper, action, path, host, *args = command
+            self.assertEqual((helper.name, host, path), ("eval-remote", "mac", str(source)))
+            if action == "list":
+                self.assertEqual(args, [])
+                return SimpleNamespace(returncode=0, stdout="two.gguf\n")
+            self.assertEqual([action, *args], ["get", shard.name, "8"])
+            (cwd / shard.name).write_bytes(shard.read_bytes())
+            return SimpleNamespace(returncode=0, stdout="")
 
-        with patch.object(subprocess, "run", side_effect=local_sftp):
+        with patch.object(subprocess, "run", side_effect=transfer):
             remote = weights.Remote(f"tester@mac:{source}")
             with weights.prepared(self.root, self.split, remote=remote) as folder:
                 self.assertEqual((folder / shard.name).read_bytes(), shard.read_bytes())
@@ -273,7 +291,21 @@ class StagingTests(unittest.TestCase):
             self.assertFalse((self.root / shard.name).exists())
             self.fetch.assert_not_called()
 
-    def test_remote_rejects_options_and_batch_commands(self):
+    def test_remote_disconnect_discards_partial_file(self):
+        with patch.object(subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout="two.gguf\n")):
+            remote = weights.Remote("mac:/models")
+
+        def disconnect(command, cwd, **kwargs):
+            (cwd / "two.gguf").write_bytes(b"partial")
+            return SimpleNamespace(returncode=1, stderr="Connection reset")
+
+        with (patch.object(subprocess, "run", side_effect=disconnect),
+              self.assertRaisesRegex(weights.DownloadError, "Connection reset.*eval-serve"),
+              weights.prepared(self.root, self.split, keep=True, remote=remote)):
+            self.fail("Partial model reached inference")
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["catalog.sqlite", "one.gguf"])
+
+    def test_remote_rejects_invalid_addresses(self):
         for address in ("-Fconfig:/models", "mac:relative", "mac:/models\n!false", 'mac:/models"'):
             with self.assertRaises(ValueError):
                 weights.Remote(address)
