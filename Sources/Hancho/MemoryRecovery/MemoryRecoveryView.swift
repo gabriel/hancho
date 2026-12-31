@@ -2,17 +2,22 @@ import SwiftUI
 
 struct MemoryRecoveryView: View {
     @State var recovery = MemoryRecovery()
+    var attributionAvailable = RecoveryProcesses.responsiblePID != nil
     @State private var expanded = Set<RecoveryGroup.ID>()
     @State private var search = ""
 
+    private func matchingProcesses(in group: RecoveryGroup) -> [RecoveryProcess] {
+        if search.isEmpty || group.name.localizedCaseInsensitiveContains(search) { return group.processes }
+        return group.processes.filter { $0.name.localizedCaseInsensitiveContains(search) }
+    }
+
     private var visible: [RecoveryGroup] {
-        guard !search.isEmpty else { return recovery.groups }
-        return recovery.groups.filter { $0.name.localizedCaseInsensitiveContains(search) }
+        recovery.groups.filter { !matchingProcesses(in: $0).isEmpty }
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            RecoveryBar(usage: recovery.breakdown, compact: false)
+            RecoveryBar(usage: recovery.breakdown, compact: false, attributionAvailable: attributionAvailable)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 18)
             Divider()
@@ -64,7 +69,7 @@ struct MemoryRecoveryView: View {
             ContentUnavailableView.search(text: search)
         } else if recovery.groups.isEmpty {
             ContentUnavailableView("No Apps to Close", systemImage: "checkmark.circle",
-                                   description: Text("Hancho and system services are excluded."))
+                                   description: Text("No other processes were found for your account."))
         } else {
             let usage = recovery.breakdown
             ScrollView {
@@ -72,7 +77,7 @@ struct MemoryRecoveryView: View {
                     ForEach(visible) { group in
                         row(group, usage: usage)
                         if expanded.contains(group.id) {
-                            ForEach(group.processes) { process in member(process, in: group, usage: usage) }
+                            ForEach(matchingProcesses(in: group)) { process in member(process, in: group, usage: usage) }
                         }
                         Divider().padding(.leading, 66)
                     }
@@ -85,14 +90,18 @@ struct MemoryRecoveryView: View {
 
     private func row(_ group: RecoveryGroup, usage: RecoveryBreakdown) -> some View {
         let count = group.processes.count
-        let detail = group.id.isReadOnly
-            ? (count == 1 ? "1 VM · Shut down manually" : "\(count) VMs · Shut down manually")
-            : (count == 1 ? "1 process" : "\(count) processes")
+        let processCount = count == 1 ? "1 process" : "\(count) processes"
+        let detail: String
+        if case .virtualMachines = group.id {
+            detail = count == 1 ? "1 VM · Shut down manually" : "\(count) VMs · Shut down manually"
+        } else {
+            detail = group.isReadOnly ? "\(processCount) · Read-only" : processCount
+        }
         let open = expanded.contains(group.id)
         return HStack(spacing: 10) {
-            if group.id.isReadOnly {
+            if group.isReadOnly {
                 Image(systemName: "info.circle").foregroundStyle(.secondary)
-                    .help("Shut down virtual machines in their host app or command-line tool to free memory.")
+                    .help("Hancho can show the memory used by these processes but cannot close them.")
             } else {
                 Toggle(group.name, sources: group.targets.map { binding($0) }, isOn: \.self)
                     .toggleStyle(.checkbox)
@@ -113,7 +122,7 @@ struct MemoryRecoveryView: View {
                     }
                     Spacer(minLength: 2)
                     columns(MemoryReading.bytes(group.footprint),
-                            group.id.isReadOnly ? "—" : MemoryReading.bytes(usage.cappedEstimate(group.estimate)))
+                            group.isReadOnly ? "—" : MemoryReading.bytes(usage.cappedEstimate(group.estimate)))
                 }
                 .contentShape(Rectangle())
             }
@@ -130,6 +139,8 @@ struct MemoryRecoveryView: View {
             Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable()
         case .command:
             Image(systemName: "terminal.fill").font(.system(size: 24)).foregroundStyle(.secondary)
+        case .background:
+            Image(systemName: "gearshape.2").font(.system(size: 24)).foregroundStyle(.secondary)
         case .virtualMachines:
             Image(systemName: "desktopcomputer").font(.system(size: 24)).foregroundStyle(.secondary)
         }
@@ -141,12 +152,12 @@ struct MemoryRecoveryView: View {
                 Toggle("Select \(group.name) PID \(process.id.pid)", isOn: binding(process.id))
                     .toggleStyle(.checkbox).labelsHidden()
             }
-            Text(group.id.isReadOnly ? "Virtual machine" : process.name).lineLimit(1).truncationMode(.middle)
+            Text(process.isVirtualMachineService ? "Virtual machine" : process.name).lineLimit(1).truncationMode(.middle)
                 .help(process.id.executable)
             Text("PID \(String(process.id.pid))").foregroundStyle(.secondary).fixedSize()
             Spacer(minLength: 2)
             columns(MemoryReading.bytes(process.footprint),
-                    group.id.isReadOnly ? "—" : MemoryReading.bytes(usage.cappedEstimate(process.estimate)))
+                    group.isReadOnly || process.attributedOnly ? "—" : MemoryReading.bytes(usage.cappedEstimate(process.estimate)))
         }
         .font(.callout)
         .padding(.leading, 46)
@@ -186,7 +197,7 @@ struct MemoryRecoveryView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(plan.groups.isEmpty || recovery.busy)
             }
-            Text("Estimates include helpers. Other recoverable memory may require compression or swap.")
+            Text("A dash means the service may keep running and is excluded from estimated savings.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -233,7 +244,7 @@ private struct RecoveryConfirmation: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(plan.groups) { group in
                 switch group.id {
-                case .virtualMachines:
+                case .virtualMachines, .background:
                     EmptyView()
                 case .app:
                     Text(group.targets.count == 1 ? "Quit \(group.name)" : "Quit \(group.name) (\(group.targets.count))")

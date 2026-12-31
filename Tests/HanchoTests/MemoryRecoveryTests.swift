@@ -162,6 +162,62 @@ import XCTest
         XCTAssertEqual(Set(sent.map(\.pid)), [20, 100, 101])
     }
 
+    func testResponsibleAppIncludesVMAndGPUHelpersOnceWithoutAddingCloseTargets() throws {
+        let bundle = "/Users/test/Applications/Tart.app"
+        let tart = "\(bundle)/Contents/MacOS/tart"
+        let launcher = Fixture.process(40, tart, size: 14)
+        let processes = [
+            launcher, Fixture.process(41, tart, size: 10),
+            Fixture.process(42, Fixture.vmService, size: 8_192),
+            Fixture.process(43, Fixture.vmService, size: 3_072),
+            Fixture.process(44, "/System/Library/Frameworks/Graphics.framework/GPU", size: 200)
+        ]
+        let groups = RecoveryGroup.groups(
+            processes: processes, apps: [RecoveryApp(pid: 40, name: "Tart", bundle: bundle)], ownPID: 88,
+            responsiblePID: { [42: 40, 43: 41, 44: 41][$0] }
+        )
+        XCTAssertEqual(groups.count, 1)
+        let tartGroup = try XCTUnwrap(groups.first)
+        XCTAssertEqual(tartGroup.name, "Tart")
+        XCTAssertEqual(tartGroup.processes.map(\.id.pid), [42, 43, 44, 40, 41])
+        XCTAssertEqual(tartGroup.footprint, (11 << 30) + 224 * Fixture.mib)
+        XCTAssertEqual(tartGroup.estimate.total, 24 * Fixture.mib)
+        XCTAssertEqual(tartGroup.targets, [launcher.id])
+        let plan = RecoveryPlan(groups: groups, selection: Set(processes.map(\.id)),
+                                usage: .init(system: Fixture.system, appEstimate: tartGroup.estimate))
+        XCTAssertEqual(plan.send(validating: groups) { _, _ in true }, [launcher.id])
+
+        let headless = RecoveryGroup.groups(processes: processes, apps: [], ownPID: 88,
+                                            responsiblePID: { _ in 41 })
+        XCTAssertEqual(headless.map(\.name), ["Tart"])
+        XCTAssertEqual(headless.first?.footprint, tartGroup.footprint)
+        XCTAssertEqual(headless.first?.estimate.total, 0)
+        XCTAssertTrue(headless.flatMap(\.targets).isEmpty)
+    }
+
+    func testDetachedServicesRespectOwnerIdentityAndFallBackToBackground() throws {
+        let processes = [
+            Fixture.process(20, "\(Fixture.browser)/Contents/MacOS/Safari", start: 20),
+            Fixture.process(88, "/Applications/Hancho.app/Contents/MacOS/Hancho"),
+            Fixture.process(50, "/usr/libexec/WebContent", start: 21),
+            Fixture.process(51, "/usr/libexec/OlderThanApp", start: 19),
+            Fixture.process(52, "/usr/libexec/OwnerExited"),
+            Fixture.process(53, "/usr/libexec/HanchoHelper"),
+            Fixture.process(54, "/usr/libexec/Self"),
+            Fixture.process(55, "/usr/libexec/Unavailable")
+        ]
+        let owners: [pid_t: pid_t] = [50: 20, 51: 20, 52: 999, 53: 88, 54: 54, 55: -1]
+        let groups = RecoveryGroup.groups(processes: processes, apps: Fixture.apps, ownPID: 88,
+                                          responsiblePID: { owners[$0] })
+        let app = try XCTUnwrap(groups.first { $0.id == .app(Fixture.browser) })
+        XCTAssertEqual(app.processes.map(\.id.pid), [20, 50])
+        let background = try XCTUnwrap(groups.first { $0.id == .background })
+        XCTAssertEqual(background.processes.map(\.id.pid), [51, 52, 54, 55])
+        XCTAssertNil(background.selected(in: Set(processes.map(\.id))))
+        XCTAssertEqual(groups.flatMap(\.targets).map(\.pid), [20])
+        XCTAssertEqual(groups.flatMap(\.processes).count, 6)
+    }
+
     func testVirtualMachinesShowFullFootprintWithoutBecomingCloseTargets() throws {
         let bundle = "/Users/test/Applications/tart.app"
         let launcher = Fixture.process(40, "\(bundle)/Contents/MacOS/tart", size: 14)
@@ -173,9 +229,9 @@ import XCTest
         ]
         let groups = RecoveryGroup.groups(processes: processes, apps: [
             RecoveryApp(pid: 40, name: "Tart", bundle: bundle)
-        ], ownPID: 88) { pid in
+        ], ownPID: 88, vmServiceName: { pid in
             pid == 43 ? "Virtual Machine Service for Another App" : Fixture.tartService
-        }
+        })
         XCTAssertEqual(groups.count, 3)
         let vms = try XCTUnwrap(groups.first)
         XCTAssertEqual(vms.name, Fixture.tartService)
@@ -192,18 +248,19 @@ import XCTest
         XCTAssertEqual(plan.send(validating: groups) { _, _ in true }, [launcher.id])
     }
 
-    func testAnonymousVMIsVisibleWithoutALauncherAndUnrelatedServicesStayHidden() {
+    func testAnonymousVMAndUnrelatedServicesStaySeparateWithoutAttribution() {
         let groups = RecoveryGroup.groups(processes: [
             Fixture.process(50, Fixture.vmService),
             Fixture.process(51, "/opt/tools" + Fixture.vmService),
             Fixture.process(52, Fixture.vmService + "Helper")
         ], apps: [], ownPID: 88)
-        XCTAssertEqual(groups.map(\.name), ["Virtual Machine Service"])
-        XCTAssertEqual(groups.flatMap(\.processes).map(\.id.pid), [50])
+        XCTAssertEqual(groups.map(\.name), ["Background Services", "Virtual Machine Service"])
+        XCTAssertEqual(groups.first?.processes.map(\.id.pid), [51, 52])
+        XCTAssertEqual(groups.last?.processes.map(\.id.pid), [50])
         XCTAssertTrue(groups.flatMap(\.targets).isEmpty)
     }
 
-    func testTerminalProcessesStayIndependentAndSystemServicesAndHanchoAreExcluded() {
+    func testTerminalJobsStayIndependentAndBackgroundServicesAreReadOnly() {
         let shell = "/System/Applications/Utilities/Terminal.app"
         let processes = [
             Fixture.process(90, "/Applications/Hancho.app/Contents/MacOS/Hancho"),
@@ -221,9 +278,12 @@ import XCTest
         ]
         let apps = [RecoveryApp(pid: 90, name: "Hancho", bundle: "/Applications/Hancho.app"),
                     RecoveryApp(pid: 95, name: "Terminal", bundle: shell)]
-        let groups = RecoveryGroup.groups(processes: processes, apps: apps, ownPID: 90)
-        XCTAssertEqual(groups.map(\.name), ["ruby", "Terminal"])
-        XCTAssertEqual(groups.first?.targets.map(\.pid), [96, 97, 112])
+        let groups = RecoveryGroup.groups(processes: processes, apps: apps, ownPID: 90,
+                                          responsiblePID: { [96, 97, 112].contains($0) ? 95 : nil })
+        XCTAssertEqual(groups.map(\.name), ["Background Services", "ruby", "Terminal"])
+        XCTAssertEqual(groups.first?.processes.map(\.id.pid), [93, 94, 98, 99])
+        XCTAssertEqual(groups.first?.estimate.total, 0)
+        XCTAssertEqual(groups.flatMap(\.targets).map(\.pid), [96, 97, 112, 95])
         XCTAssertEqual(groups.last?.processes.map(\.id.pid), [95, 111])
     }
 
@@ -341,12 +401,15 @@ import XCTest
 extension ChatWindowTests {
     func testMemoryRecoveryWindowAndConfirmationUseOnlyFixtureProcesses() async throws {
         let groups = RecoveryGroup.groups(
-            processes: RecoveryFixture.processes + [RecoveryFixture.process(41, RecoveryFixture.vmService, size: 768)],
-            apps: RecoveryFixture.apps, ownPID: 88
-        ) { _ in RecoveryFixture.tartService }
+            processes: RecoveryFixture.processes + [
+                RecoveryFixture.process(41, RecoveryFixture.vmService, size: 768),
+                RecoveryFixture.process(42, "/usr/libexec/BackgroundHelper", size: 256)
+            ],
+            apps: RecoveryFixture.apps, ownPID: 88, vmServiceName: { _ in RecoveryFixture.tartService }
+        )
         let model = MemoryRecovery(scan: { groups }, readSystem: { RecoveryFixture.system },
                                    request: { _, _ in XCTFail("Review must not close anything"); return false })
-        let host = NSHostingController(rootView: MemoryRecoveryView(recovery: model))
+        let host = NSHostingController(rootView: MemoryRecoveryView(recovery: model, attributionAvailable: true))
         let window = NSWindow(contentViewController: host)
         window.isReleasedWhenClosed = false
         window.title = "Memory Recovery"
@@ -392,5 +455,8 @@ extension ChatWindowTests {
         XCTAssertNil(window.attachedSheet)
         XCTAssertNil(model.review)
         XCTAssertEqual(model.selection, Set(jobs.targets.dropFirst()))
+
+        host.rootView = MemoryRecoveryView(recovery: model, attributionAvailable: false)
+        try await capture(window, name: "memory-recovery-attribution-unavailable")
     }
 }

@@ -23,6 +23,9 @@ struct RecoveryProcess: Identifiable, Sendable {
     let footprint: UInt64
     let resident: UInt64
     var hasTerminal = false
+    // macOS can identify the app responsible for an independent service
+    // without guaranteeing that quitting the app will release its memory.
+    var attributedOnly = false
     private(set) var estimateWithCompression: RecoveryEstimate?
 
     var name: String { (id.executable as NSString).lastPathComponent }
@@ -93,31 +96,38 @@ struct RecoveryGroup: Identifiable, Sendable {
         case app(String)
         case command(String)
         case virtualMachines(String)
-
-        var isReadOnly: Bool {
-            if case .virtualMachines = self { return true }
-            return false
-        }
+        case background
     }
 
     let id: ID
     let name: String
     let processes: [RecoveryProcess]
-    // Only an app's primary processes receive a quit request. Helpers
-    // contribute to the estimate, never to the list of commands to stop.
+    // Only eligible app roots and independent commands receive close requests.
     let targets: [RecoveryProcess.ID]
 
+    var isReadOnly: Bool { targets.isEmpty }
     var footprint: UInt64 { processes.reduce(0) { $0 + $1.footprint } }
     var estimate: RecoveryEstimate {
-        guard !id.isReadOnly else { return RecoveryEstimate() }
-        return processes.reduce(RecoveryEstimate()) { $0 + $1.estimate }
+        guard !isReadOnly else { return RecoveryEstimate() }
+        return processes.reduce(RecoveryEstimate()) { $1.attributedOnly ? $0 : $0 + $1.estimate }
     }
 
-    private var sortBytes: UInt64 { id.isReadOnly ? footprint : estimate.total }
+    private var sortBytes: UInt64 {
+        isReadOnly || processes.contains(where: \.attributedOnly) ? footprint : estimate.total
+    }
+
+    private static func sorted(_ entries: [RecoveryProcess], byFootprint: Bool) -> [RecoveryProcess] {
+        entries.sorted {
+            let lhs = byFootprint ? $0.footprint : $0.estimate.total
+            let rhs = byFootprint ? $1.footprint : $1.estimate.total
+            return lhs == rhs ? $0.id.pid < $1.id.pid : lhs > rhs
+        }
+    }
 
     func selected(in selection: Set<RecoveryProcess.ID>) -> Self? {
+        guard !isReadOnly else { return nil }
         switch id {
-        case .virtualMachines:
+        case .virtualMachines, .background:
             return nil
         case .app:
             return selection.isSuperset(of: targets) ? self : nil
@@ -129,6 +139,7 @@ struct RecoveryGroup: Identifiable, Sendable {
     }
 
     static func groups(processes: [RecoveryProcess], apps: [RecoveryApp], ownPID: pid_t,
+                       responsiblePID: (pid_t) -> pid_t? = { _ in nil },
                        vmServiceName: (pid_t) -> String? = { _ in nil }) -> [Self] {
         let byPID = Dictionary(processes.map { ($0.id.pid, $0) }, uniquingKeysWith: { _, last in last })
         let ownBundle = byPID[ownPID]?.bundle
@@ -138,52 +149,69 @@ struct RecoveryGroup: Identifiable, Sendable {
         let byBundle = Dictionary(grouping: running, by: \.bundle)
         let byAppPID = Dictionary(running.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
 
-        func groupID(for process: RecoveryProcess) -> ID? {
+        func groupID(for process: inout RecoveryProcess) -> ID? {
             guard process.id.pid > 1, process.id.pid != ownPID else { return nil }
-            // launchd hosts these XPC services independently of the VM launcher.
-            // The system's display name identifies the host, but isn't a quit target.
-            if process.isVirtualMachineService {
-                return .virtualMachines(vmServiceName(process.id.pid) ?? "Virtual Machine Service")
-            }
             var node = process
             var visited = Set<pid_t>()
+            var independent = false
             while visited.insert(node.id.pid).inserted {
                 if node.id.pid == ownPID { return nil }
                 if let app = byAppPID[node.id.pid] { return .app(app.bundle) }
-                // Embedded helpers and XPC services can be reparented to launchd.
                 if let bundle = node.bundle {
                     if bundle == ownBundle { return nil }
                     if byBundle[bundle] != nil { return .app(bundle) }
                 }
-                // Editors and launchers can run independent shell jobs with
-                // no controlling terminal. Stop attribution at either boundary.
-                guard !node.hasTerminal, let parent = byPID[node.parent], !parent.isShell,
-                      parent.id.start <= node.id.start else { break }
+                // A terminal or shell may be responsible for many independent jobs.
+                let parent = byPID[node.parent]
+                if node.hasTerminal || parent?.isShell == true {
+                    independent = true
+                    break
+                }
+                guard let parent, parent.id.start <= node.id.start else { break }
                 node = parent
             }
-            return process.isUserCommand ? .command(process.name) : nil
+
+            // XPC services often have launchd as their parent. Only trust an
+            // owner present in this user's snapshot and older than the helper.
+            if !independent, let pid = responsiblePID(process.id.pid), pid > 1, pid != process.id.pid,
+               let owner = byPID[pid], owner.id.start <= process.id.start {
+                if pid == ownPID { return nil }
+                if let bundle = byAppPID[pid]?.bundle ?? owner.bundle {
+                    if bundle == ownBundle { return nil }
+                    if byBundle[bundle] != nil || !bundle.hasPrefix("/System/") {
+                        process.attributedOnly = true
+                        return .app(bundle)
+                    }
+                }
+            }
+            if process.isVirtualMachineService {
+                return .virtualMachines(vmServiceName(process.id.pid) ?? "Virtual Machine Service")
+            }
+            if process.isUserCommand { return .command(process.name) }
+            // Headless launchers have a bundle but no eligible running app.
+            if let bundle = process.bundle, !bundle.hasPrefix("/System/") { return .app(bundle) }
+            return .background
         }
 
         var members: [ID: [RecoveryProcess]] = [:]
-        for process in byPID.values {
-            if let id = groupID(for: process) { members[id, default: []].append(process) }
+        for var process in byPID.values {
+            if let id = groupID(for: &process) { members[id, default: []].append(process) }
         }
-        return members.compactMap { id, entries -> Self? in
-            func sortBytes(_ process: RecoveryProcess) -> UInt64 {
-                id.isReadOnly ? process.footprint : process.estimate.total
-            }
-            let sorted = entries.sorted {
-                sortBytes($0) == sortBytes($1) ? $0.id.pid < $1.id.pid : sortBytes($0) > sortBytes($1)
-            }
+        return members.map { id, entries -> Self in
             switch id {
-            case .virtualMachines(let name):
-                return Self(id: id, name: name, processes: sorted, targets: [])
+            case .virtualMachines(let service):
+                return Self(id: id, name: service, processes: sorted(entries, byFootprint: true), targets: [])
+            case .background:
+                return Self(id: id, name: "Background Services", processes: sorted(entries, byFootprint: true), targets: [])
             case .app(let bundle):
-                guard let roots = byBundle[bundle], let app = roots.first else { return nil }
+                let roots = byBundle[bundle] ?? []
+                let name = roots.first?.name ?? URL(fileURLWithPath: bundle).deletingPathExtension().lastPathComponent
                 let targets = roots.compactMap { byPID[$0.pid]?.id }
-                return Self(id: id, name: app.name, processes: sorted, targets: targets)
-            case .command(let name):
-                return Self(id: id, name: name, processes: sorted, targets: sorted.map(\.id))
+                let byFootprint = targets.isEmpty || entries.contains(where: \.attributedOnly)
+                return Self(id: id, name: name, processes: sorted(entries, byFootprint: byFootprint), targets: targets)
+            case .command(let command):
+                let jobs = sorted(entries, byFootprint: false)
+                return Self(id: id, name: command, processes: jobs, targets: jobs.map(\.id))
             }
         }.sorted {
             if $0.sortBytes != $1.sortBytes { return $0.sortBytes > $1.sortBytes }
