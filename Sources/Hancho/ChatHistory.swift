@@ -221,7 +221,7 @@ struct ChatDatabase {
     func localFiles() throws -> [LocalFile] {
         try db.query("SELECT * FROM local_files ORDER BY name").map { row in
             guard let bytes = row["size"]?.integer, bytes >= 0, let context = row["context"]?.integer,
-                  let tokens = UInt32(exactly: context) else { throw StateDatabaseError("Invalid GGUF metadata.") }
+                  let tokens = UInt32(exactly: context) else { throw StateDatabaseError("Invalid local model metadata.") }
             return LocalFile(path: try row.text("path"), name: try row.text("name"), size: UInt64(bytes),
                              context: tokens, repository: row["repository"]?.string)
         }

@@ -1,25 +1,43 @@
 # Hancho
 
-Hancho is a native macOS app for comparing GGUF models and running them on
-Apple silicon. Chat and the optional local API share one model in memory.
-Swift calls a Rust runtime that runs llama.cpp with Metal inside the app.
+Find AI models that fit your Mac and compare estimated speed and memory use.
+Run GGUF, MLX and Safetensors models locally with Hancho’s standalone Rust CLI
+or native macOS app.
+
+Both use Metal on Apple silicon, with llama.cpp for GGUF and Nuvec for
+compatible [Safetensors and MLX models](docs/getting-started.md#safetensors-and-mlx).
+Chat and the optional local API share one model in memory.
 
 [Download the beta](https://hancho.app/download/beta) ·
 [Release notes](https://github.com/gabriel/hancho/releases) ·
 [Model catalog](https://hancho.app/catalog) ·
 [Model checks and benchmarks](https://hancho.app/evals)
 
-On macOS 15 or later, open **Models → Local Models…**, choose a model from
-the list and click **Use Model** once it’s ready. Type a message and press Return.
+## Use the macOS app
+
+On macOS 15 or later, open **Models → Local Models…**. The format menu
+starts on **GGUF**. Choose **MLX** or **Safetensors** to browse those downloads
+separately. Select a model, click **Download**, then **Use Model**.
+Type a message and press Return.
+
 [Installation and first chat](docs/getting-started.md) ·
-[Open an existing GGUF](docs/getting-started.md#start-a-chat) ·
+[Open an existing model](docs/getting-started.md#start-a-chat) ·
 [Privacy and storage](docs/getting-started.md#privacy-and-storage)
 
-## Use Hancho in Terminal
+## Use the Rust CLI
 
-In **Hancho → Settings → General → Command Line**, choose **Install**.
-The [Rust CLI](docs/cli.md) can run a GGUF directly, reuse the model loaded
-in the app or serve a model from a terminal.
+To [build the CLI from source](docs/development.md#build-from-source),
+install the pinned tools, then run these commands from the repository root.
+
+~~~sh
+mise run build-cli
+export PATH="$PWD/dist:$PATH"
+~~~
+
+If you already have the app, you can also choose **Install** in
+**Hancho → Settings → General → Command Line**.
+
+Find a model, download it and run it directly in Terminal.
 
 ~~~sh
 hancho search --recommended --limit 5
@@ -27,7 +45,7 @@ hancho pull qwen3.5-2b-q4_k_m
 hancho run qwen3.5-2b-q4_k_m "Explain why the sky is blue."
 ~~~
 
-Already have weights? Run `hancho run ./model.gguf` for an interactive chat.
+Already have weights? Run `hancho run ./model.gguf` or `hancho run ./mlx-model` for an interactive chat.
 See [installation, scripting and benchmarks](docs/cli.md) for more examples.
 
 ## Which model fits this Mac?

@@ -8,6 +8,7 @@ import Synchronization
 final class NativeRuntime: @unchecked Sendable {
     struct Catalog: Sendable {
         let models: [LocalModel]
+        let checkpoints: [LocalModel]
         let release: NativeCatalogRelease?
         var version: Int { release?.version ?? Int(hancho_bundled_catalog_version()) }
 
@@ -22,13 +23,27 @@ final class NativeRuntime: @unchecked Sendable {
             return models.sorted { $0.size < $1.size }
         }
 
+        private struct DirectoryModels: Decodable {
+            let checkpoints: [LocalModel]
+        }
+
+        static func checkpoints(from data: Data, alongside models: [LocalModel]) throws -> [LocalModel] {
+            let pins = try JSONDecoder().decode(DirectoryModels.self, from: data).checkpoints
+            guard pins.allSatisfy({ !$0.isFile && $0.format != .gguf && !$0.id.isEmpty }),
+                  Set((models + pins).map(\.id)).count == models.count + pins.count else {
+                throw URLError(.cannotParseResponse)
+            }
+            return pins
+        }
+
         fileprivate static func install(_ release: NativeCatalogRelease, session: OpaquePointer) throws -> Catalog {
             let models = try models(from: release.data)
+            let checkpoints = try checkpoints(from: release.data, alongside: models)
             let accepted = release.signedData.withUnsafeBytes { buffer in
                 hancho_apply_catalog(session, buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count)
             }
             guard accepted == release.version else { throw URLError(.cannotParseResponse) }
-            return Catalog(models: models, release: release)
+            return Catalog(models: models, checkpoints: checkpoints, release: release)
         }
     }
 
@@ -41,6 +56,7 @@ final class NativeRuntime: @unchecked Sendable {
 
     @MainActor
     init(catalogURL: URL? = nil, api: LocalAPI = LocalAPI()) throws {
+        let checkpoints = try JSONDecoder().decode([LocalModel].self, from: Data(String(cString: hancho_checkpoints()).utf8))
         let data = Data(String(cString: hancho_catalog()).utf8)
         let bundled = try JSONDecoder().decode([LocalModel].self, from: data).sorted { $0.size < $1.size }
         self.api = api
@@ -55,7 +71,7 @@ final class NativeRuntime: @unchecked Sendable {
         } catch {
             Self.catalogLog.error("Ignoring saved model catalog. \(error.localizedDescription, privacy: .private)")
         }
-        initialCatalog = Catalog(models: bundled, release: nil)
+        initialCatalog = Catalog(models: bundled, checkpoints: checkpoints, release: nil)
     }
 
     /// A download or chat already using a pin finishes before the session

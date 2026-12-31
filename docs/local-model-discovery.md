@@ -1,6 +1,13 @@
 # Choosing a local model
 
-**Models → Local Models…** opens in **Recommended** with the highest base
+**Models → Local Models…** starts with **GGUF**. Use the format menu to
+browse [MLX or Safetensors downloads](getting-started.md#safetensors-and-mlx)
+separately in either layout. Switching formats leaves downloads running.
+The chat picker includes installed models from all three formats.
+**Refresh Catalog** (⌘R) updates all three lists together. It leaves your
+downloaded files in place.
+
+The catalog opens in **Recommended** with the highest base
 model **Score** first. Click a heading to sort by that column, then click it again
 to reverse the order. Missing values stay at the end in either direction.
 Hancho remembers your choice of variants, sort and layout.

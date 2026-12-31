@@ -196,6 +196,18 @@ packages 5.3.1 and 5.3.2 respectively. Their SIL Open Font Licenses are in
 
 ## Catalog updates
 
+The shared catalog supplies [MLX and Safetensors downloads](https://github.com/gabriel/model-catalog/blob/main/docs/catalog.md#update-hancho-directory-downloads)
+alongside GGUF. Each directory pins a Hugging Face revision, file sizes and
+SHA-256 checksums. The downloader publishes the first weight last. Swift
+checks every expected file before offering **Use Model**. Adding a compatible
+model or changing its metadata only requires publishing a new signed catalog.
+Use a new ID for changed files to preserve existing installations and chats.
+
+To exercise a real download, checksum verification and chat, run
+`HANCHO_TEST_PIN=mlx-qwen3-0.6b-4bit mise exec -- scripts/with-build.sh cargo test --locked --lib checkpoints::tests::download_and_chat -- --ignored --nocapture`.
+The filter matches part of an ID. Omitting it downloads all eight snapshots
+in turn (about 12 GB total). Each temporary folder is removed after its test.
+
 The [model catalog](https://hancho.app/catalog), [JSON list](https://hancho.app/models.json)
 and catalog assets publish automatically from [gabriel/model-catalog](https://github.com/gabriel/model-catalog).
 One tested release serves both Hancho and Fritz. Hancho's page uses the same
@@ -203,8 +215,8 @@ chat selector as `fritz_gguf::catalog::CHAT_MODELS`. The shared client checks
 [the shared SQLite database](https://hancho.app/catalog/v2.sqlite) with conditional
 requests. Swift and Rust independently verify the Ed25519 signature before opening
 the database read-only. Both check the schema and version and select Hancho’s
-in-process GGUF models. The runtime switches pins on its serial queue after current
-work finishes. It retains the loaded model and never changes user-opened GGUFs.
+GGUF, MLX and Safetensors models. The runtime switches pins on its serial queue after current
+work finishes. It retains the loaded model and never changes user-opened files.
 
 The app saves accepted releases beside the chat database. Offline it uses the
 last verified release or its bundled chat catalog. Changes that need a newer

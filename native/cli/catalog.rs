@@ -147,7 +147,7 @@ impl Catalog {
     /// A local path is always explicit. Never fall back from a missing path
     /// to a different model or silently start a network download.
     pub fn resolve(&self, dir: &Path, id: &str) -> Result<String> {
-        if let Some(path) = gguf_path(dir, id)? {
+        if let Some(path) = local_path(dir, id)? {
             return Ok(path);
         }
         let model = self.find(id)?;
@@ -167,7 +167,7 @@ impl Catalog {
         if Path::new(id).is_absolute() {
             ensure!(
                 level == "none",
-                "This GGUF has no configured thinking levels."
+                "This local model has no configured thinking levels."
             );
             return Ok(None);
         }
@@ -187,9 +187,22 @@ pub fn import_hash(id: &str) -> Option<&str> {
         .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-pub fn gguf_path(dir: &Path, id: &str) -> Result<Option<String>> {
+pub fn local_path(dir: &Path, id: &str) -> Result<Option<String>> {
     let path = if import_hash(id).is_some() {
         dir.join(format!("{id}.gguf"))
+    } else if Path::new(id)
+        .extension()
+        .is_some_and(|e| e == "safetensors")
+        || (id.contains('/') && Path::new(id).is_dir())
+    {
+        let bundle = hancho::mlx::inspect(&std::path::absolute(id)?)?;
+        return Ok(Some(
+            bundle
+                .path
+                .into_os_string()
+                .into_string()
+                .map_err(|_| anyhow::anyhow!("Invalid model path."))?,
+        ));
     } else if Path::new(id)
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf"))

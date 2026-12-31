@@ -101,10 +101,19 @@ extension Workspace {
         }
     }
 
-    var models: [LocalModel] { files + catalog.models }
+    var models: [LocalModel] { files + catalog.models + catalog.checkpoints }
+
+    func catalogModels(for format: ModelFormat) -> [LocalModel] {
+        models.filter { $0.format == format }
+    }
+
     var pickerModels: [LocalModel] {
         let installed = self.installed
-        let current = models.filter { !$0.belongsInArchive(installed: installed.contains($0.id)) }
+        let current = models.filter { model in
+            let available = installed.contains(model.id)
+            return (model.format == .gguf || available || model.id == status?.id)
+                && !model.belongsInArchive(installed: available)
+        }
         let hardware = LocalModelHardware.current(replacing: status?.memory)
         let ranked = hardware.recommendations(from: current, quantized: {
             $0.id == status?.id && status?.memory?.quantized == true
@@ -140,7 +149,7 @@ extension Workspace {
     func installState(_ model: LocalModel) -> LocalModelInstallState {
         if let transfer = transfers[model.id] { return transfer }
         if installed.contains(model.id) { return .installed }
-        if model.isFile { return .failed("This GGUF is missing. Open the file again or import it from Hugging Face.") }
+        if model.isFile { return .failed("This model is missing. Open its file or folder again.") }
         return .available
     }
 
@@ -196,8 +205,8 @@ extension Workspace {
     }
 
     func openFile(_ url: URL, for target: ModelTarget?) {
-        guard url.isFileURL, url.pathExtension.lowercased() == "gguf" else {
-            modelError = "Choose a local GGUF file."
+        guard url.isFileURL, url.hasDirectoryPath || ["gguf", "safetensors"].contains(url.pathExtension.lowercased()) else {
+            modelError = "Choose a GGUF file or a local Safetensors model folder."
             return
         }
         transfer(ModelRequest(operation: .inspect, model: url.path), id: url.path, target: target)

@@ -42,7 +42,7 @@ hancho run qwen3.5-2b-q4_k_m "Explain the tides in two sentences."
 Use the exact ID from the last column. `pull` can resume an interrupted
 download and checks SHA-256 for every file, including split weights.
 `list` recognizes installed catalog files by name and size. It also finds
-other GGUF files in the model folder. Use `hancho verify ID` for a full
+other GGUF files and MLX model folders in the model folder. Use `hancho verify ID` for a full
 checksum check of a catalog model or a Hugging Face import.
 
 `search` matches every word, ignoring case. It runs offline and sorts by
@@ -77,8 +77,12 @@ hancho lookup unsloth/Qwen3-0.6B-GGUF
 hancho import unsloth/Qwen3-0.6B-GGUF Qwen3-0.6B-Q4_K_M.gguf
 ~~~
 
-An explicit path opens an existing GGUF in place. For a public Hugging Face
-repository, use an exact single-file path from `lookup`. `import` resolves
+An explicit path opens an existing GGUF in place. The
+[built-in MLX backend](getting-started.md#safetensors-and-mlx) works with
+`show`, `run`, `bench` and `serve`. Pass a model folder or its
+`model.safetensors` file. Use `hancho run ./mlx-model` for interactive chat.
+
+For a public Hugging Face repository, use an exact single-file path from `lookup`. `import` resolves
 the current revision or accepts `--revision` with a 40-character commit ID.
 It checks the published hash and GGUF metadata and prints an `hf-…` ID you
 can pass to `run`. The CLI leaves the app's chat and import database alone.

@@ -1,5 +1,5 @@
 use crate::{
-    catalog::{Catalog, Model, gguf_path, import_hash},
+    catalog::{Catalog, Model, import_hash, local_path},
     discovery::{GIB, Memory},
     output::{Output, Progress, size, terminal},
 };
@@ -156,6 +156,22 @@ pub fn list(catalog: &Catalog, dir: &Path, all: bool, out: Output) -> Result<()>
             let path = file.path();
             let name = file.file_name();
             let Some(name) = name.to_str() else { continue };
+            if file.file_type()?.is_dir() {
+                if let Ok(bundle) = hancho::mlx::inspect(&path) {
+                    rows.push(Row {
+                        id: path.to_string_lossy().into_owned(),
+                        path,
+                        name: name.to_owned(),
+                        size: bundle.size,
+                        installed: true,
+                        quantization: None,
+                        estimated_ram: None,
+                        context: Some(bundle.context as usize),
+                        score: None,
+                    });
+                }
+                continue;
+            }
             if names.contains(name)
                 || !file.file_type()?.is_file()
                 || !path
@@ -274,9 +290,14 @@ pub fn search(catalog: &Catalog, dir: &Path, search: Search, out: Output) -> Res
 }
 
 pub async fn show(catalog: &Catalog, dir: &Path, id: &str, out: Output) -> Result<()> {
-    if let Some(path) = gguf_path(dir, id)? {
-        let (architecture, context) = gguf_metadata(Path::new(&path)).await?;
-        let bytes = fs::metadata(&path)?.len();
+    if let Some(path) = local_path(dir, id)? {
+        let (architecture, context, bytes) = if Path::new(&path).is_dir() {
+            let bundle = hancho::mlx::inspect(Path::new(&path))?;
+            (bundle.architecture, bundle.context as usize, bundle.size)
+        } else {
+            let (architecture, context) = gguf_metadata(Path::new(&path)).await?;
+            (architecture, context as usize, fs::metadata(&path)?.len())
+        };
         return out.result(&json!({"path":path,"architecture":architecture,"context":context,"size":bytes}),
             terminal(&format!("{path}\nArchitecture  {architecture}\nContext       {context} tokens\nSize          {}",size(bytes))));
     }
