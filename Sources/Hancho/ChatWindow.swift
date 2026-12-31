@@ -16,44 +16,44 @@ struct ChatWindow: View {
                 .id(chat.id)
                 .tint(preferences.theme.accent)
         }
-            .ignoresSafeArea(.container, edges: .top)
-            .frame(minWidth: ChatLayout.minimumWindowWidth, maxWidth: .infinity, minHeight: 440, maxHeight: .infinity)
-            .overlay {
-                if chat.model == nil && workspace.history.turns.isEmpty && workspace.history.draft.isEmpty {
-                    ContentUnavailableView {
-                        Label("Try a Local Model", systemImage: "cpu")
-                    } description: {
-                        Text("Choose a model to start chatting on this Mac.")
-                    } actions: {
-                        Button("Browse Local Models…", action: openLocalModels)
-                    }
-                    .padding(.bottom, 96)
+        .ignoresSafeArea(.container, edges: .top)
+        .frame(minWidth: ChatLayout.minimumWindowWidth, maxWidth: .infinity, minHeight: 440, maxHeight: .infinity)
+        .overlay {
+            if chat.model == nil && workspace.history.turns.isEmpty && workspace.history.draft.isEmpty {
+                ContentUnavailableView {
+                    Label("Try a Local Model", systemImage: "cpu")
+                } description: {
+                    Text("Choose a model to start chatting on this Mac.")
+                } actions: {
+                    Button("Browse Local Models…", action: openLocalModels)
                 }
+                .padding(.bottom, 96)
             }
-            .navigationTitle("Hancho")
-            .toolbar { toolbar }
-            .tint(preferences.theme.accent)
-            .sheet(item: $selectedStatus) { ModelStatusView(workspace: workspace, model: $0) }
-            .sheet(item: $workspace.renamingChat) { RenameChat(workspace: workspace, chat: $0) }
-            .alert("Switch the Shared Model?", isPresented: Binding(
-                get: { workspace.modelChange != nil }, set: { if !$0 { workspace.modelChange = nil } }
-            ), presenting: workspace.modelChange) { change in
-                Button("Switch Model") { workspace.resolveChange(change) }
-                Button("Cancel", role: .cancel) { workspace.resolveChange(nil) }
-            } message: { change in
-                Text("Queued API requests will stop. Local clients will need the model ID for \(workspace.modelName(change.target)).")
-            }
-            .alert("Delete Chat?", isPresented: Binding(
-                get: { workspace.deletingChat != nil }, set: { if !$0 { workspace.deletingChat = nil } }
-            ), presenting: workspace.deletingChat) { chat in
-                Button("Delete", role: .destructive) { workspace.deleteChat(chat.id) }
-                Button("Cancel", role: .cancel) {}
-            } message: { chat in
-                Text("“\(chat.title)” and its chat history and draft will be permanently deleted.")
-            }
-            .alert("Hancho", isPresented: Binding(
-                get: { workspace.storageError != nil }, set: { if !$0 { workspace.storageError = nil } }
-            )) { Button("OK") {} } message: { Text(workspace.storageError ?? "") }
+        }
+        .navigationTitle("Hancho")
+        .toolbar { toolbar }
+        .tint(preferences.theme.accent)
+        .sheet(item: $selectedStatus) { ModelStatusView(workspace: workspace, model: $0) }
+        .sheet(item: $workspace.renamingChat) { RenameChat(workspace: workspace, chat: $0) }
+        .alert("Switch the Shared Model?", isPresented: Binding(
+            get: { workspace.modelChange != nil }, set: { if !$0 { workspace.modelChange = nil } }
+        ), presenting: workspace.modelChange) { change in
+            Button("Switch Model") { workspace.resolveChange(change) }
+            Button("Cancel", role: .cancel) { workspace.resolveChange(nil) }
+        } message: { change in
+            Text("Queued API requests will stop. Local clients will need the model ID for \(workspace.modelName(change.target)).")
+        }
+        .alert("Delete Chat?", isPresented: Binding(
+            get: { workspace.deletingChat != nil }, set: { if !$0 { workspace.deletingChat = nil } }
+        ), presenting: workspace.deletingChat) { chat in
+            Button("Delete", role: .destructive) { workspace.deleteChat(chat.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { chat in
+            Text("“\(chat.title)” and its chat history and draft will be permanently deleted.")
+        }
+        .alert("Hancho", isPresented: Binding(
+            get: { workspace.storageError != nil }, set: { if !$0 { workspace.storageError = nil } }
+        )) { Button("OK") {} } message: { Text(workspace.storageError ?? "") }
     }
 
     @ToolbarContentBuilder
@@ -97,6 +97,7 @@ private struct ChatSplitView<Detail: View>: NSViewControllerRepresentable {
         controller.splitView.isVertical = true
         let sidebar = NSSplitViewItem(sidebarWithViewController: NSHostingController(rootView: EmptyView()))
         sidebar.canCollapse = false
+        sidebar.isSpringLoaded = false
         sidebar.isCollapsed = true
         controller.splitViewItems = [sidebar, NSSplitViewItem(viewController: context.coordinator)]
         return controller

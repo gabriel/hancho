@@ -451,9 +451,17 @@ import XCTest
         let window = chatWindow(workspace, defaults: defaults)
         let host = try XCTUnwrap(window.contentView)
         window.appearance = NSAppearance(named: .aqua)
-        NSApp.activate()
+        // A command-line test host can be prohibited from activating its windows.
+        let policy = NSApp.activationPolicy()
+        let takingSnapshots = ProcessInfo.processInfo.environment["HANCHO_SNAPSHOTS"] != nil
+        if takingSnapshots && policy == .prohibited { NSApp.setActivationPolicy(.accessory) }
+        defer {
+            close(window)
+            if takingSnapshots && policy == .prohibited { NSApp.setActivationPolicy(policy) }
+        }
         window.makeKeyAndOrderFront(nil)
-        defer { close(window) }
+        NSApp.activate()
+        if takingSnapshots { window.orderFrontRegardless() }
         try assertHiddenChatSidebar(in: host, attemptToggle: true)
         let glimmer = try XCTUnwrap(workspace.models.first { $0.id == "gguf-918bf98a2073289d" })
         try TinyModel.write(to: glimmer.url(in: root))
@@ -496,6 +504,7 @@ import XCTest
                 clip.scroll(to: NSPoint(x: clip.bounds.minX, y: 80))
                 transcript.reflectScrolledClipView(clip)
                 try await capture(window, name: width == 560 ? "chat-scrolled" : "chat-scrolled-wide")
+                XCTAssertGreaterThan(clip.bounds.minY, 0)
                 if width == 900 {
                     clip.scroll(to: NSPoint(x: clip.bounds.minX, y: 60))
                     transcript.reflectScrolledClipView(clip)
@@ -1311,6 +1320,9 @@ import XCTest
         let controller = try XCTUnwrap(split.delegate as? NSSplitViewController)
         let sidebar = try XCTUnwrap(controller.splitViewItems.first)
         XCTAssertEqual(sidebar.behavior, .sidebar)
+        XCTAssertFalse(sidebar.canCollapse)
+        XCTAssertFalse(sidebar.canCollapseFromWindowResize)
+        XCTAssertFalse(sidebar.isSpringLoaded)
         if attemptToggle { controller.toggleSidebar(nil) }
         XCTAssertTrue(sidebar.isCollapsed)
         let detail = try XCTUnwrap(controller.splitViewItems.last?.viewController.view)
