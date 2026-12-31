@@ -114,7 +114,7 @@ def answer(lines, model_id, start, expected=TEST["expected"]):
                 replyNs=end - start, inputTokens=done["prompt_eval_count"], outputTokens=done["eval_count"])
 
 
-def probe(host, directory, model_id, row, imported_file=None, test=TEST, begin=None):
+def probe(host, directory, model_id, row, imported_file=None, test=TEST, begin=None, min_context=0):
     key = secrets.token_hex(32)
     print(key, file=host.stdin, flush=True)
     port = int(host_line(host, "startup"))
@@ -183,6 +183,10 @@ def probe(host, directory, model_id, row, imported_file=None, test=TEST, begin=N
         weights.progress(f"Buffers · {buffers['weightBytes'] / 2**30:.2f} GiB weights · "
                          f"{buffers['contextBytes'] / 2**30:.2f} GiB context ({cache} KV) · "
                          f"{buffers['computeBytes'] / 2**30:.2f} GiB compute")
+    if window < min_context:
+        # Let measure shut down this healthy host normally, without generating a reply.
+        row["status"] = "short_context"
+        return
     if "cases" not in test:
         if begin:
             begin(test["id"])
@@ -251,7 +255,7 @@ def memory_sample(line):
     return sample
 
 
-def measure(directory, model_id, imported_file=None, test=TEST):
+def measure(directory, model_id, imported_file=None, test=TEST, min_context=0):
     row = dict(modelId=model_id, date=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     samples = []
     # The monitor must outlive even a series of slow, successful long prompts.
@@ -318,7 +322,7 @@ def measure(directory, model_id, imported_file=None, test=TEST):
                 raise stops[0]
             weights.progress(f"Starting memory monitor · {samples[0]['freeAndCached'] / 2**30:.2f} GiB free and cached "
                              f"· {samples[0]['pressure']} pressure")
-            probe(host, directory, model_id, row, imported_file, test, begin)
+            probe(host, directory, model_id, row, imported_file, test, begin, min_context)
             if row["status"] == "load_crash":
                 return row
             # Include a sample with the model still loaded even for a fast one-token reply.
@@ -358,6 +362,9 @@ def measure(directory, model_id, imported_file=None, test=TEST):
     peak = max((s["pressure"] for s in samples), key=PRESSURE.index)
     if peak == "critical":
         raise TrialInterrupted("Critical memory pressure during the trial")
+    if row["status"] == "short_context":
+        raise TrialInterrupted(f"Loaded {row['buffers']['contextTokens']:,} tokens, need at least {min_context:,}. "
+                               "Retry when more memory is free")
     row["memory"] = dict(startAvailable=samples[0]["available"], minAvailable=min(s["available"] for s in samples),
                          startFreeAndCached=samples[0]["freeAndCached"],
                          minFreeAndCached=min(s["freeAndCached"] for s in samples),
@@ -411,7 +418,7 @@ def add_imports(models, run, path):
         run.update(import_catalog_version=release[0], import_catalog_sha256=compare.digest(path))
         for row in db.execute("""SELECT d.id, d.display_name, d.repository, d.quantization, d.archived, d.source,
                                  d.status, d.disk_backed_weight_bytes, d.entry_file AS file,
-                                 d.entry_sha256 AS sha256, d.size_bytes AS size, c.points
+                                 d.entry_sha256 AS sha256, d.size_bytes AS size, d.context_tokens AS context, c.points
                                  FROM chat_downloads d LEFT JOIN catalog_scores c ON c.model_id=d.id
                                  WHERE d.file_count=1"""):
             if row["id"] in models:
@@ -510,7 +517,7 @@ def local_id(hardware, plan):
     return public_id(path.read_text().strip())
 
 
-def resume(path, data, models):
+def resume(path, data, models, min_context=0):
     done = set()
     if path.exists():
         previous = json.loads(path.read_text(), object_pairs_hook=unique_fields)
@@ -533,6 +540,9 @@ def resume(path, data, models):
                 validate_trial(data["test"], row)
             except ValueError as error:
                 raise ValueError(f"Invalid trial for {key} in {path}: {error}") from error
+            if row.get("context_tokens", min_context) < min_context:
+                raise ValueError(f"Existing trial for {key} is below {min_context:,} tokens. "
+                                 "Use a new --output or --run-id for this minimum.")
             done.add(key)
         data = previous
     elif data["run"]["id"] is None:
@@ -562,8 +572,14 @@ def queue(args, directory, models, data, done, remote=None):
             data["not_run"] = oversized_imports(models, directory, data["machine"]["memory_bytes"], done, remote)
             selected.difference_update(r["model_id"] for r in data["not_run"])
     pending = []
+    below = 0
     for key in sorted(selected - done - skipped):
         model = models[key]
+        if args.min_context and model.get("context") and model["context"] < args.min_context:
+            if args.model:
+                print(f"Skipping {key} · catalog window {model['context']:,} tokens", file=sys.stderr)
+            below += 1
+            continue
         copy, download = weights.transfer_sizes(directory, model, remote)
         if not args.model:
             if download and not args.download:
@@ -572,6 +588,8 @@ def queue(args, directory, models, data, done, remote=None):
                 print(f"Skipping unavailable pin {key}", file=sys.stderr)
                 continue
         pending.append((model, copy, download))
+    if below:
+        print(f"{below} below the requested {args.min_context:,}-token window in the catalog", file=sys.stderr)
     return sorted(pending, key=priority)
 
 
@@ -598,14 +616,18 @@ def run(args):
     # Keep the default path stable across interruptions, including overnight.
     # New engine, test, OS or catalog revisions automatically start another file.
     mac = data["machine"]
-    tag = args.run_id or fingerprint(data)
+    # A minimum selects trials without changing the published single-turn test.
+    settings = data | {"min_context": args.min_context} if args.min_context else data
+    tag = args.run_id or fingerprint(settings)
     reports = Path("dist/evals/context" if args.context_rows else "dist/evals")
     output = args.output or reports / f"{mac['id']}-{tag}.json"
     output = output.expanduser().absolute()
-    data, done = resume(output, data, models)
+    data, done = resume(output, data, models, args.min_context)
     remote = weights.Remote(args.remote) if args.remote else None
     pending = queue(args, directory, models, data, done, remote)
     if not pending and not done:
+        if args.min_context:
+            raise ValueError(f"No eligible GGUFs in this selection with at least {args.min_context:,} context tokens")
         raise ValueError(f"No matching GGUFs in {directory}. Pass a model folder or try "
                          "mise eval --download --model qwen3.5-0.8b-q4_k_m")
     print(f"{mac['id']} · {mac['chip']} · {mac['memory_bytes'] / 2**30:g} GiB · "
@@ -613,6 +635,8 @@ def run(args):
     if args.context_rows:
         print(f"Independent checks · conversation recall, retrieval from {args.context_rows:,} parcel records, "
               "and multi-step reasoning · 3 cases each")
+    if args.min_context:
+        print(f"Required window · {args.min_context:,} tokens minimum · checked after loading")
     print(f"Models in {directory}")
     print(f"{len(pending)} queued, {len(done)} recorded, {len(data.get('not_run', []))} above RAM and absent")
     if remote or args.download:
@@ -647,7 +671,7 @@ def run(args):
         try:
             with weights.prepared(directory, model, source if args.download else None, args.keep, remote) as folder:
                 imported_file = folder / model["file"] if model.get("imported") else None
-                trial = result(model, measure(folder, key, imported_file, data["test"]))
+                trial = result(model, measure(folder, key, imported_file, data["test"], args.min_context))
         except weights.WeightError as error:
             print(f"{key} skipped. {error}", file=sys.stderr)
             invalid.append(key)
@@ -704,12 +728,16 @@ def main():
     parser.add_argument("--model", action="append", help="Catalog ID (repeatable). Default: all installed pins")
     parser.add_argument("--skip-model", action="append", help="Leave this catalog ID out of the queue (repeatable)")
     parser.add_argument("--context-rows", type=int, help="Score recall, retrieval and reasoning separately. Use 64–4096 parcel records for retrieval.")
+    parser.add_argument("--min-context", type=int, help="Require a loaded window of at least this many tokens (1–32768)")
     parser.add_argument("--plan", action="store_true", help="Preview the queue and transfer size")
     parser.add_argument("--download", action="store_true", help="Stage missing weights one model at a time")
     parser.add_argument("--keep", action="store_true", help="Keep verified downloads")
     args = parser.parse_args()
     if args.context_rows is not None and not 64 <= args.context_rows <= 4096:
         parser.error("--context-rows must be between 64 and 4096")
+    if args.min_context is not None and not 1 <= args.min_context <= 32768:
+        parser.error("--min-context must be between 1 and 32768")
+    args.min_context = args.min_context or 0
     if args.keep and not (args.download or args.remote):
         parser.error("--keep requires --download or --remote")
     if args.download and not (args.shared or args.import_catalog):

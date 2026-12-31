@@ -74,6 +74,14 @@ class ImportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing"):
             imports.read_reports([self.source / "absent"], self.validator)
 
+    def test_import_checks_the_claimed_verdict_before_staging_the_catalog(self):
+        trial = self.report["results"][0]
+        trial.update(status="pass", answer="43")
+        self.input.write_bytes(imports.encode(self.report))
+        with self.assertRaisesRegex(ValueError, f"{trial['model_id']}.*Verdict disagrees"):
+            imports.read_reports([self.input], self.validator)
+        self.assertFalse(self.output.exists())
+
     def test_append_and_replace_a_size_exclusion_without_rewriting_previous_trials(self):
         original = deepcopy(self.report)
         original["results"].pop()

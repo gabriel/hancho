@@ -17,9 +17,9 @@ import sys
 import tempfile
 
 if __package__:
-    from .report_checks import unique_fields
+    from .report_checks import unique_fields, validate_trial
 else:
-    from report_checks import unique_fields
+    from report_checks import unique_fields, validate_trial
 
 ROOT = Path(__file__).resolve().parents[2]
 EVALS = ROOT / "website/public/evals"
@@ -55,6 +55,11 @@ def read_reports(inputs, validator):
                     raise ValueError("Invalid or reserved run ID")
                 if run["machine_id"] != report["machine"]["id"] or run["test_id"] != report["test"]["id"]:
                     raise ValueError("Inconsistent machine or test reference")
+                for row in report["results"]:
+                    try:
+                        validate_trial(report["test"], row)
+                    except ValueError as error:
+                        raise ValueError(f"Invalid trial for {row['model_id']}: {error}") from error
                 if key in reports and reports[key] != report:
                     raise ValueError(f"Different input files claim run {key}")
                 reports[key] = report

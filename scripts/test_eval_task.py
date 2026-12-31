@@ -51,7 +51,7 @@ class EvalTaskTests(unittest.TestCase):
                     run=dict(id=run, machine_id=machine, hancho_revision=self.revision, catalog_version=version),
                     results=[])
 
-    def probe(self, folder, key, imported_file, test=smoke.TEST):
+    def probe(self, folder, key, imported_file, test=smoke.TEST, min_context=0):
         return dict(modelId=key, date="2026-12-30T12:00:00Z", status="load_error", loadNs=10,
                     memory=dict(samples=2, startAvailable=4, minAvailable=2, startFreeAndCached=3,
                                 minFreeAndCached=1, peakPressure="normal"))
@@ -123,6 +123,28 @@ class EvalTaskTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.invoke("--context-rows", count)
 
+    def test_minimum_window_filters_before_copy_and_uses_its_own_resume_file(self):
+        self.install(self.fast)
+        catalog = dict(version=7, models=[dict(self.fast, context=32768), dict(self.best, context=8192)])
+        with (patch.object(compare, "output", return_value=json.dumps(catalog)),
+              patch.object(weights.Remote, "request") as request):
+            args = ("--model", "fast", "--model", "best", "--min-context", 32768, "--remote", "mac:/Models")
+            self.invoke(*args, "--plan")
+            self.assertIn("1 queued", self.log.getvalue())
+            self.assertIn("Skipping best", self.errors.getvalue())
+            self.measure.assert_not_called()
+            self.invoke(*args)
+            self.invoke(*args)
+            request.assert_not_called()
+            self.assertEqual(self.measure.call_args.args[-1], 32768)
+            self.measure.assert_called_once()
+            self.invoke("--model", "fast")
+            self.assertEqual(self.measure.call_count, 2)
+            self.assertEqual(len(list(Path("dist/evals").glob("*.json"))), 2)
+            for value in (0, -1, 32769):
+                with self.subTest(value=value), self.assertRaises(SystemExit):
+                    self.invoke("--min-context", value)
+
     def test_download_plan_and_trials_use_complete_models_before_higher_scores(self):
         self.install(self.fast)
         with (patch.object(smoke, "add_imports"),
@@ -141,7 +163,7 @@ class EvalTaskTests(unittest.TestCase):
         last = part("last")
         split = dict(self.best, shards=[part("best"), last])
         pins = {"best": split, "fast": self.fast}
-        args = SimpleNamespace(model=None, skip_model=None, download=False)
+        args = SimpleNamespace(model=None, skip_model=None, min_context=0, download=False)
         self.assertEqual(smoke.queue(args, self.models, pins, {"run": {}}, set()), [(self.fast, 0, 0)])
         args.download = True
         self.assertEqual(smoke.queue(args, self.models, pins, {"run": {}}, set()),
@@ -287,7 +309,7 @@ class EvalTaskTests(unittest.TestCase):
         self.assertIn("Unknown catalog IDs: typo", self.errors.getvalue())
 
     def test_full_queue_uses_this_macs_memory_and_skips_unavailable_registry_files(self):
-        args = SimpleNamespace(model=None, skip_model=None, download=True)
+        args = SimpleNamespace(model=None, skip_model=None, min_context=0, download=True)
         large = pin("large", 30) | dict(imported=True, points=30, size=2**31, source="ollama",
                                        disk_backed_weight_bytes=None)
         retired = dict(large, id="retired", size=1, status="unavailable")

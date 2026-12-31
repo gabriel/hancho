@@ -76,6 +76,28 @@ five minutes. A stalled memory monitor stops the trial. Repeat the command to
 resume or specify a fresh `--run-id` to retest. These reports are separate
 from earlier conversation reports and the single-turn catalog importer.
 
+### Require a 32K window
+
+Hancho adjusts the context and KV cache to fit the memory available at
+load time. Two runs of the same file can get different windows. To compare
+models at 32K, use `--min-context 32768`. For example, these lookups use
+about 32,470 input tokens with Qwen 3 8B.
+
+~~~sh
+mise eval ~/Models --remote ok:/Volumes/Builds/Models --model qwen3-8b-q4_k_m --min-context 32768 --context-rows 2235
+~~~
+
+The minimum applies to either test. It accepts 1–32768 tokens, up to
+Hancho’s initial target. The runner skips known smaller catalog windows
+before copying weights and checks the window actually loaded before
+generating. A smaller load stays pending. Retry when more memory is free.
+Use `--keep` to retain a verified remote copy across attempts.
+
+The default report path includes the minimum in its fingerprint. If a
+named report already contains smaller windows, choose a new `--run-id`
+or `--output`. A large window alone does not make the input longer.
+Use the reported input counts to compare tokenizers.
+
 ### Use weights on another Mac
 
 Use a Hancho checkout with the same eval tools and the `tailscale` CLI on

@@ -96,7 +96,7 @@ class ChatCheckTests(unittest.TestCase):
             self.assertIs(type(caught.exception), expected)
 
     def test_dropped_connection_requires_confirmed_host_exit_to_retry(self):
-        def disconnect(host, directory, model_id, row, imported, test, begin):
+        def disconnect(host, directory, model_id, row, imported, test, begin, min_context):
             begin("lookup-late")
             if exited:
                 host.kill()
@@ -132,7 +132,7 @@ class ChatCheckTests(unittest.TestCase):
                     smoke.measure(Path(tmp), "tiny")
 
     def test_watchdog_gives_each_request_its_own_budget(self):
-        def slow_cases(host, directory, model_id, row, imported, test, begin):
+        def slow_cases(host, directory, model_id, row, imported, test, begin, min_context):
             for case in test["cases"][:4]:
                 begin(case["id"])
                 time.sleep(0.2)
@@ -153,6 +153,32 @@ class ChatCheckTests(unittest.TestCase):
                   patch.object(smoke, "probe", slow_cases), patch.object(smoke, "WATCHDOG_SECONDS", 0.6),
                   self.assertRaisesRegex(smoke.TrialInterrupted, "watchdog during lookup-middle")):
                 smoke.measure(Path(tmp), "tiny", test=smoke.context_test(64))
+
+    def test_short_window_shuts_down_before_generation_and_remains_retryable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            host, sampler = root / "host", root / "sampler"
+            loaded = json.dumps(dict(type="loaded", modelID="tiny", modelMemory=dict(contextTokens=30720)))
+            host.write_text("#!/usr/bin/env python3\nfrom pathlib import Path\nimport sys\n"
+                            "input()\nprint(1234, flush=True)\ninput()\n"
+                            f"print({loaded!r}, flush=True)\n"
+                            "assert not sys.stdin.read()\nPath(__file__).with_name('finished').touch()\n")
+            sampler.write_text("#!/usr/bin/env python3\nimport sys, time\n"
+                               "print('{\"pressure\":\"normal\",\"freeAndCached\":123,\"available\":456}', flush=True)\n"
+                               "if '--interval-ms' in sys.argv: time.sleep(10)\n")
+            for path in (host, sampler):
+                path.chmod(0o755)
+
+            @contextmanager
+            def http(port, route, key):
+                self.assertEqual(route, "/api/ps")
+                yield io.StringIO('{"models":[{"name":"tiny","context_length":30720}]}'), 0
+
+            with (patch.object(smoke, "HOST", host), patch.object(smoke, "SAMPLER", sampler),
+                  patch.object(compare, "http", http),
+                  self.assertRaisesRegex(smoke.TrialInterrupted, "Loaded 30,720 tokens, need at least 32,768")):
+                smoke.measure(root, "tiny", test=smoke.context_test(64), min_context=32768)
+            self.assertTrue((root / "finished").exists())
 
     def test_imports_use_the_temporary_api_id_and_keep_the_public_pin(self):
         opaque = "gguf-" + "1" * 24
@@ -175,7 +201,7 @@ class ChatCheckTests(unittest.TestCase):
                     yield [chunk("42", model=opaque), stop(model=opaque)], 0
 
             with patch.object(compare, "http", http):
-                smoke.probe(host, path.parent, row["modelId"], row, path)
+                smoke.probe(host, path.parent, row["modelId"], row, path, min_context=128)
             self.assertEqual(json.loads(host.stdin.getvalue().splitlines()[1])["model"], str(path))
             self.assertEqual(row["status"], "pass")
             self.assertEqual(row["modelId"], "stable-id")
@@ -282,10 +308,11 @@ class ChatCheckTests(unittest.TestCase):
                 CREATE TABLE catalog_scores(model_id,points);
                 INSERT INTO catalog_scores VALUES('new',23);
                 CREATE TABLE chat_downloads(id,display_name,repository,quantization,archived,
-                    entry_file, entry_sha256, size_bytes, file_count, source, disk_backed_weight_bytes, status);
-                INSERT INTO chat_downloads VALUES('new','New','a/b','Q8_0',0,'a.gguf','a',100,1,'ollama',NULL,NULL),
-                    ('old','Old','a/b','Q8_0',0,'b.gguf','b',1,1,'hugging_face',NULL,NULL),
-                    ('split','Split','a/b','Q8_0',0,'c.gguf','c',2,2,'hugging_face',NULL,NULL);
+                    entry_file, entry_sha256, size_bytes, file_count, source, disk_backed_weight_bytes,
+                    status, context_tokens);
+                INSERT INTO chat_downloads VALUES('new','New','a/b','Q8_0',0,'a.gguf','a',100,1,'ollama',NULL,NULL,32768),
+                    ('old','Old','a/b','Q8_0',0,'b.gguf','b',1,1,'hugging_face',NULL,NULL,4096),
+                    ('split','Split','a/b','Q8_0',0,'c.gguf','c',2,2,'hugging_face',NULL,NULL,8192);
             """)
             models, run = {"old": {"file": "original.gguf"}}, {}
             smoke.add_imports(models, run, path)
@@ -293,6 +320,7 @@ class ChatCheckTests(unittest.TestCase):
             self.assertEqual(models["old"], {"file": "original.gguf"})
             self.assertEqual(smoke.identity(models["new"])["load_method"], "file")
             self.assertEqual(models["new"]["points"], 23)
+            self.assertEqual(models["new"]["context"], 32768)
             self.assertEqual(run, dict(import_catalog_version=3, import_catalog_sha256=compare.digest(path)))
             [excluded] = smoke.oversized_imports(models, path.parent, 90, set())
             self.assertEqual(excluded["model_id"], "new")
@@ -430,6 +458,11 @@ class ChatCheckTests(unittest.TestCase):
                   patch.object(smoke, "report", return_value=header), patch.object(smoke, "measure") as measure,
                   patch("sys.stdout")):
                 smoke.main()
+                measure.assert_not_called()
+                with (patch("sys.argv", [*args, "--min-context", "32768"]),
+                      self.assertRaises(SystemExit), patch("sys.stderr")):
+                    smoke.main()
+                self.assertEqual(json.loads(report.read_text()), prior)
                 measure.assert_not_called()
                 header["machine"]["id"] = "different-mac"
                 with self.assertRaises(SystemExit), patch("sys.stderr"):

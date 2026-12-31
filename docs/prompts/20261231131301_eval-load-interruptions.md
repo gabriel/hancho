@@ -71,3 +71,7 @@ Monitor the new head of gabriel/hancho PR #92 on codex/eval-load-interruptions t
 ## User follow-up
 
 pick medium size models that will fit with at least 32k context but try to max out memory
+
+## Monitor the minimum context change
+
+Monitor the updated head of gabriel/hancho PR #92 on codex/eval-load-interruptions, including the minimum context checks. Follow all automatic checks through runner-ci. Diagnose failures and fix any caused by the changes. Test, commit, push any needed fixes and monitor the new head. Retry transient infrastructure failures when appropriate. Do not merge, run model evals, transfer weights, modify reports, start VMs, or launch apps locally. Return the final commit, results, run URL and any blockers. This prompt is already logged.
