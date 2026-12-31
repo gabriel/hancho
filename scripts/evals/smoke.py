@@ -704,7 +704,9 @@ def run(args):
             if "scores" in record:
                 print(f"{record['model_id']} · {context_checks.describe(record['scores'])}")
     counts = Counter(row["status"] for row in data["results"])
-    print("Report totals · " + ", ".join(f"{n} {status}" for status, n in sorted(counts.items())))
+    totals = ", ".join(f"{n} {status}" for status, n in sorted(counts.items())) or "0 recorded"
+    remaining = len(invalid) + len(failed) + len(interrupted)
+    print(f"Report totals · {totals}" + (f" · {remaining} pending" if remaining else ""), flush=True)
     retries = []
     if invalid:
         retries.append("missing or invalid weights: " + ", ".join(invalid))

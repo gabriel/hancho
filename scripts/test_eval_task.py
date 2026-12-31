@@ -292,6 +292,14 @@ class EvalTaskTests(unittest.TestCase):
         self.measure.assert_called_once()
         self.assertFalse(list(Path("dist/evals").glob("*.json")))
 
+    def test_interrupted_only_run_reports_zero_recorded_and_a_pending_retry(self):
+        self.install(self.fast)
+        self.measure.side_effect = smoke.TrialInterrupted("Loaded 28,416 tokens, need at least 32,768")
+        with self.assertRaisesRegex(SystemExit, "retry interrupted trials: fast"):
+            self.invoke("--min-context", 32768)
+        self.assertIn("Report totals · 0 recorded · 1 pending", self.log.getvalue())
+        self.assertFalse(list(Path("dist/evals").glob("*.json")))
+
     def test_skip_model_avoids_transfer_and_leaves_the_pin_pending(self):
         self.install(self.fast)
         with patch.object(weights.Remote, "request", return_value="best.gguf\n") as request:
