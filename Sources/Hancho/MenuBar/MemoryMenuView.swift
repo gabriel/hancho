@@ -33,14 +33,8 @@ struct MemoryMenuView: View {
             && (menu.tab == .details || menu.board.layout.pins.contains(.ram) || menu.board.priority.contains { $0.id == .ram })
         ZStack(alignment: .top) {
             if menu.pickingModel, let workspace = menu.workspace {
-                LocalModelPicker(workspace: workspace, selection: workspace.status?.id ?? workspace.history.chat.model,
-                                 menu: menu, select: { model in
-                    if workspace.status?.id != model.id, workspace.modelChange == nil {
-                        workspace.toggle(model.id)
-                    }
-                    if workspace.modelChange != nil { menu.openHancho() }
-                    else { menu.back() }
-                }, configure: menu.openModels)
+                LocalModelPicker(workspace: workspace, selection: menu.modelSelection,
+                                 menu: menu, select: menu.pickModel, configure: menu.openModels)
             } else {
                 dashboard
                     .opacity(inSettings ? 0 : 1)
@@ -240,13 +234,16 @@ private struct MemoryModelActions: View {
     let selectModel: ((LocalModelStatus) -> Void)?
 
     var body: some View {
-        let model = workspace.status
-        let name = menu.board.options.privacy ? "Local Model" : model?.name
+        let selection = menu.modelSelection
+        let model = workspace.status.flatMap { $0.id == selection ? $0 : nil }
+        let name = selection.map { id in
+            menu.board.options.privacy ? "Local Model" : model?.name ?? workspace.modelName(id)
+        }
         HStack(spacing: 8) {
             Button { menu.pickingModel = true } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "cpu")
-                    Text(model == nil ? "Choose Model…" : name ?? "Local Model")
+                    Text(name ?? "Choose Model…")
                         .lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                     if let model { ModelLoadingProgress(model: model) }
@@ -254,7 +251,7 @@ private struct MemoryModelActions: View {
                 }
                 .contentShape(Rectangle())
             }
-            .help("Choose a model to load or unload")
+            .help("Choose an installed model")
             if let model, let selectModel {
                 Button("Model Status", systemImage: "info.circle") { selectModel(model) }
                     .labelStyle(.iconOnly).buttonStyle(.plain).help("Open Model Status")
@@ -264,6 +261,9 @@ private struct MemoryModelActions: View {
             } else if let ticket = workspace.api.activeTicket {
                 Button("Stop API") { workspace.stopAPIRequest(ticket) }
                     .help("Stop the current Local API request")
+            } else if let selection, let name {
+                ModelLoadButton(workspace: workspace, id: selection, name: name, menu: menu)
+                    .fixedSize()
             }
         }
     }

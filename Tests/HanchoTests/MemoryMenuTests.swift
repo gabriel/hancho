@@ -391,6 +391,43 @@ import XCTest
 }
 
 extension ChatWindowTests {
+    func testMenuPickerPinsSelectionBeforeRecentAndUnusedModels() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let workspace = try Workspace(database: root.appending(path: "recents.sqlite"),
+                                      modelStorage: .init(override: root), runtime: NativeRuntime(),
+                                      readPressure: { .normal })
+        removeFixture(root, afterClosing: workspace)
+        let models = Array(workspace.models.prefix(5))
+        XCTAssertEqual(models.count, 5)
+        workspace.installed = Set(models.map(\.id))
+        for id in [models[2].id, models[1].id, models[3].id, "no-longer-installed"] {
+            try workspace.recordModelSelection(id)
+        }
+        workspace.status = LocalModelStatus(id: models[2].id, name: models[2].name, phase: .loaded)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: root.lastPathComponent))
+        defer { defaults.removePersistentDomain(forName: root.lastPathComponent) }
+        let preferences = MemoryPreferences(defaults: defaults)
+        preferences.options.privacy = true
+        let menu = MemoryMenuController(workspace: workspace, updater: AppUpdater(),
+                                        preferences: preferences, readSystem: { Fixture.system })
+        menu.refresh()
+        func picker() -> LocalModelPicker {
+            LocalModelPicker(workspace: workspace, selection: menu.modelSelection, menu: menu,
+                             select: menu.pickModel, configure: menu.openModels)
+        }
+        let choices = picker().choices
+        XCTAssertEqual(choices.map(\.id), [2, 3, 1, 0, 4].map { models[$0].id })
+        XCTAssertEqual(choices.map(\.displayName), ["Model 3", "Model 4", "Model 2", "Model 1", "Model 5"])
+        menu.pickModel(models[4])
+        menu.refresh()
+        XCTAssertEqual(picker().choices.first?.displayName, "Model 5")
+        XCTAssertEqual(workspace.status?.id, models[2].id)
+        XCTAssertNil(workspace.history.chat.model)
+        workspace.status = nil
+        await workspace.shutdown()
+    }
+
     func testMenuFollowsARealGGUFReplyAndUnloadsTheResidentModel() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -434,11 +471,14 @@ extension ChatWindowTests {
         menu.show()
         let panel = try XCTUnwrap(menu.panel)
         try await capture(panel, name: "menu-gguf")
-        try click(NSPoint(x: 170, y: 112), in: panel)
+        let dropdown = NSPoint(x: 170, y: 112)
+        let modelAction = NSPoint(x: panel.frame.width - 40, y: 112)
+        try click(dropdown, in: panel)
         try await settle { menu.pickingModel }
         try await capture(panel, name: "menu-picker-active")
-        // The installed picker stays open across load and unload.
-        let modelAction = NSPoint(x: panel.frame.width - 44, y: panel.frame.height - 66)
+        try click(NSPoint(x: 18, y: panel.frame.height - 24), in: panel)
+        try await settle { !menu.pickingModel }
+        try await capture(panel, name: "menu-unload")
         try click(modelAction, in: panel)
         try await settle { workspace.status == nil && menu.board.sample.model == nil }
         XCTAssertFalse(menu.board.rows.contains { $0.id == .buffers || $0.id == .usage })
@@ -448,16 +488,25 @@ extension ChatWindowTests {
         workspace.openFile(other, for: nil)
         try await settle { workspace.installed.contains(other.path) }
         XCTAssertEqual(workspace.files.first?.id, other.path)
+        XCTAssertEqual(menu.modelSelection, model.path)
+        try click(dropdown, in: panel)
+        try await settle { menu.pickingModel }
         try await capture(panel, name: "menu-picker")
+        // The selected model stays first even though the new file came first on disk.
+        try click(NSPoint(x: 170, y: panel.frame.height - 104), in: panel)
+        try await settle { !menu.pickingModel }
+        XCTAssertEqual(menu.modelSelection, other.path)
+        XCTAssertEqual(workspace.recentIDs, [other.path, model.path])
+        XCTAssertEqual(workspace.history.chat.model, model.path)
         XCTAssertNil(workspace.status)
+        try await capture(panel, name: "menu-load")
         try click(modelAction, in: panel)
         try await settle { menu.board.sample.model?.id == other.path }
         XCTAssertEqual(workspace.history.chat.model, model.path)
         try await capture(panel, name: "menu-loaded")
         try click(modelAction, in: panel)
         try await settle { workspace.status == nil }
-        try click(NSPoint(x: 18, y: panel.frame.height - 24), in: panel)
-        try await settle { !menu.pickingModel }
+        XCTAssertEqual(menu.modelSelection, other.path)
         menu.stop()
         await workspace.shutdown()
     }

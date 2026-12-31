@@ -8,10 +8,13 @@ monitoring. Hide or restore the item in **Hancho → Settings → Menu Bar**.
 ## Load and unload a model
 
 Click **Choose Model…** or the current model name below the readings.
-Search installed models and click **Load** on a row. Watch its progress
-or click **Cancel**. Use **Unload** on the resident model to release it.
-Loading here leaves the chat’s selection unchanged. The back arrow returns
-to the readings.
+The selected model appears first, followed by recently chosen models and
+then the remaining installed models. Search or click a model to select it
+and return to the readings. The back arrow keeps the previous selection.
+
+Click **Load** beside the model name to start loading. Watch its progress
+or click **Cancel**. Click **Unload** to release the loaded model.
+Choosing or loading a model here leaves the chat’s selection unchanged.
 
 Right-click a model to copy its name, copy the file path, show it in Finder
 or open it in the model catalog. Privacy Mode replaces names with numbers

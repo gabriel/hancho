@@ -43,6 +43,7 @@ final class MemoryMenuController: NSObject {
     var settings: MemorySettingsPage?
     var customizing = false
     var pickingModel = false
+    private var pickedModelID: String?
     var expanded = Set<MemorySource>()
     var recording = false
     var shortcutError: String?
@@ -90,6 +91,21 @@ final class MemoryMenuController: NSObject {
     var updateVersion: String? {
         guard case .available(let version, _) = updater.startupState else { return nil }
         return version
+    }
+
+    var modelSelection: String? {
+        guard let workspace else { return nil }
+        if let pickedModelID, workspace.installed.contains(pickedModelID) { return pickedModelID }
+        if let resident = workspace.status { return resident.id }
+        return workspace.history.chat.model.flatMap { workspace.installed.contains($0) ? $0 : nil }
+    }
+
+    func pickModel(_ model: LocalModel) {
+        guard let workspace else { return }
+        pickedModelID = model.id
+        do { try workspace.recordModelSelection(model.id) }
+        catch { workspace.storageError = error.localizedDescription }
+        back()
     }
 
     func start() {
@@ -185,6 +201,9 @@ final class MemoryMenuController: NSObject {
             options.privacy = true
         }
         let previous = board
+        // Follow a new resident model, but keep an explicit choice while the
+        // current model is still loaded and the user hasn't pressed Load.
+        if let id = sample.model?.id, id != previous.sample.model?.id { pickedModelID = id }
         board = MemoryBoard(sample: sample, options: options, layout: preferences.layout)
         schedule()
         guard started, item != nil else { return }
