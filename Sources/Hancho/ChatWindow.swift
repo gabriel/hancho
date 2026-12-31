@@ -12,8 +12,10 @@ struct ChatWindow: View {
         let chat = workspace.history.chat
         ConversationView(workspace: workspace, chat: chat, theme: preferences.theme)
             .id(chat.id)
-            .clipped()
             .frame(minWidth: ChatLayout.minimumWindowWidth, maxWidth: .infinity, minHeight: 440, maxHeight: .infinity)
+            // Keep scrolling text below the title while the background fills the window.
+            .clipped()
+            .background(FritzWindowStyle.workspaceBackground, ignoresSafeAreaEdges: .top)
             .overlay {
                 if chat.model == nil && workspace.history.turns.isEmpty && workspace.history.draft.isEmpty {
                     ContentUnavailableView {
@@ -28,8 +30,6 @@ struct ChatWindow: View {
             }
             .navigationTitle("Hancho")
             .toolbar { toolbar }
-            // Match Settings' toolbar background while keeping the native chat title.
-            .toolbarBackground(FritzWindowStyle.workspaceBackground, for: .windowToolbar)
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .tint(preferences.theme.accent)
             .containerBackground(FritzWindowStyle.workspaceBackground, for: .window)

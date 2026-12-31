@@ -31,3 +31,7 @@ What should fade away when the pointer leaves the top of the chat window?
 ## Delegated native toolbar verification
 
 > Monitor the updated head of gabriel/hancho PR #88 after removal of the custom tracking area. Follow all automatic checks including runner-ci with gh. Coordinate before edits, fix change-related failures, commit and push necessary fixes, and recheck each updated head. Report the tested SHA, results, run and screenshot links. Do not merge or launch apps or GUI tests locally. Reap monitoring processes. This prompt is logged.
+
+## Delegated background recheck
+
+> Recheck PR #88 after extending the workspace background behind the toolbar. Monitor all automatic checks on the new head including runner-ci with gh. Coordinate before edits, fix and push any related failures and recheck updated heads. Report SHA, results, run and screenshot links. No merge, app launches or local GUI tests. Reap monitoring processes. This is logged.
