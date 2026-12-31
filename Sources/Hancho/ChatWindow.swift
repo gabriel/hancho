@@ -16,6 +16,7 @@ struct ChatWindow: View {
             // Keep scrolling text below the title while the background fills the window.
             .clipped()
             .background(FritzWindowStyle.workspaceBackground, ignoresSafeAreaEdges: .top)
+            .background { ChatWindowChrome() }
             .overlay {
                 if chat.model == nil && workspace.history.turns.isEmpty && workspace.history.draft.isEmpty {
                     ContentUnavailableView {
@@ -78,6 +79,19 @@ struct ChatWindow: View {
 
     private func openLocalModels() {
         openWindow(id: "local-models")
+    }
+}
+
+// Match Settings' separator style without hiding the native window title.
+private struct ChatWindowChrome: NSViewRepresentable {
+    func makeNSView(context: Context) -> WindowView { WindowView() }
+    func updateNSView(_ view: WindowView, context: Context) {}
+
+    final class WindowView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.titlebarSeparatorStyle = .none
+        }
     }
 }
 

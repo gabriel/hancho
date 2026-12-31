@@ -35,3 +35,7 @@ What should fade away when the pointer leaves the top of the chat window?
 ## Delegated background recheck
 
 > Recheck PR #88 after extending the workspace background behind the toolbar. Monitor all automatic checks on the new head including runner-ci with gh. Coordinate before edits, fix and push any related failures and recheck updated heads. Report SHA, results, run and screenshot links. No merge, app launches or local GUI tests. Reap monitoring processes. This is logged.
+
+## Delegated separator verification
+
+> Recheck PR #88 on the new head with the Settings separator style. Monitor the Mac mini and website checks with gh. Coordinate before edits, fix and push any related failures and recheck each updated head. No merge, app launches or local GUI tests. Reap monitoring processes and report SHA, results and links. This is logged.
