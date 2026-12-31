@@ -83,35 +83,32 @@ private struct ChatScrollEdge: ViewModifier {
     @State private var scrolled = false
 
     func body(content: Content) -> some View {
-        transcript(content)
-            .background(FritzWindowStyle.workspaceBackground, ignoresSafeAreaEdges: .top)
-            .onScrollGeometryChange(for: Bool.self) {
-                $0.contentOffset.y + $0.contentInsets.top > 0
-            } action: { _, value in scrolled = value }
-            .overlay {
-                if scrolled {
-                    GeometryReader { geometry in
-                        let top = geometry.safeAreaInsets.top
-                        if top > 0 {
+        GeometryReader { geometry in
+            let top = geometry.safeAreaInsets.top
+            content
+                .onScrollGeometryChange(for: Bool.self) {
+                    $0.contentOffset.y + $0.contentInsets.top > 0
+                } action: { _, value in scrolled = value }
+                .safeAreaPadding(.top, top)
+                .background(FritzWindowStyle.workspaceBackground)
+                .overlay(alignment: .top) {
+                    if top > 0 {
+                        if scrolled {
                             Rectangle()
                                 .fill(.ultraThinMaterial)
                                 .mask(LinearGradient(colors: [.black, .black, .clear],
                                                      startPoint: .top, endPoint: .bottom))
                                 .frame(height: top + 12)
-                                .offset(y: -top)
+                                .allowsHitTesting(false)
+                        } else {
+                            // Match the empty toolbar to the workspace before any text scrolls under it.
+                            FritzWindowStyle.workspaceBackground
+                                .frame(height: top + 1)
+                                .allowsHitTesting(false)
                         }
                     }
-                    .allowsHitTesting(false)
                 }
-            }
-    }
-
-    // Avoid stacking the window's hard scroll edge on top of the gradual blur.
-    @ViewBuilder private func transcript(_ content: Content) -> some View {
-        if #available(macOS 26, *) {
-            content.scrollEdgeEffectHidden(true, for: .top)
-        } else {
-            content
+                .ignoresSafeArea(.container, edges: .top)
         }
     }
 }
