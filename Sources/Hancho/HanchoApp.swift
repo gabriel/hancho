@@ -79,7 +79,7 @@ struct HanchoApp: App {
                 }
                 CommandMenu("Models") {
                     Button("Local Models…") { openWindow(id: "local-models") }
-                    Button("Open GGUF…") {
+                    Button("Open Model…") {
                         openWindow(id: "local-models")
                         workspace.chooseFile()
                     }

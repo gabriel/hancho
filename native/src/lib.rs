@@ -1,7 +1,9 @@
 //! One app-owned model. The host never executes client tools.
 //! An optional, key-protected loopback service shares the resident model.
 mod api;
+mod checkpoints;
 mod codex;
+pub mod mlx;
 
 pub use api::LocalServer;
 
@@ -101,9 +103,34 @@ pub struct Reply {
     pub usage: Usage,
 }
 
+enum Backend {
+    Gguf(Arc<Model>),
+    Mlx(Box<mlx::Model>),
+}
+
+impl Backend {
+    fn memory(&self) -> ModelMemory {
+        match self {
+            Self::Gguf(model) => model.memory,
+            Self::Mlx(model) => model.memory,
+        }
+    }
+
+    async fn timed_chat(
+        &self,
+        request: Value,
+        emit: &(impl Fn(Value) + Sync),
+    ) -> Result<(Value, ChatTiming)> {
+        match self {
+            Self::Gguf(model) => model.timed_chat(request, emit).await,
+            Self::Mlx(model) => model.timed_chat(request, emit).await,
+        }
+    }
+}
+
 struct Loaded {
     path: PathBuf,
-    model: Arc<Model>,
+    model: Backend,
     model_limit: usize,
     info: api::ModelInfo,
     settings: api::Thinking,
@@ -136,7 +163,7 @@ fn idle_window(current: usize, used: usize, limit: usize, grow: bool) -> Option<
 
 impl Loaded {
     fn emit_loaded(&self, emit: &impl Fn(Value)) {
-        emit(json!({"type":"loaded","modelMemory":self.model.memory,
+        emit(json!({"type":"loaded","modelMemory":self.model.memory(),
                     "modelID":self.info.id,"generation":self.info.generation,
                     "toolCalling":self.info.tools}));
     }
@@ -181,24 +208,28 @@ const CONTEXT_ERROR: &str =
 pub struct Session {
     loaded: Option<Loaded>,
     catalog: ChatCatalog,
+    checkpoints: checkpoints::Inventory,
     hub: Arc<api::Hub>,
     namespace: [u8; 16],
     generation: u64,
 }
 
-fn validate_file(path: &Path) -> Result<()> {
+fn validate_file(path: &Path) -> Result<Option<mlx::Bundle>> {
+    if path.is_dir() || path.extension().is_some_and(|e| e == "safetensors") {
+        return mlx::inspect(path).map(Some);
+    }
     ensure!(
         path.is_absolute()
             && path
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf")),
-        "Choose a local GGUF chat model."
+        "Choose a local GGUF file or Safetensors model folder."
     );
     ensure!(
         path.is_file(),
         "This model is missing. Choose another file or download it in Local Models."
     );
-    Ok(())
+    Ok(None)
 }
 
 impl Session {
@@ -216,6 +247,8 @@ impl Session {
         let selected = Path::new(id);
         let (path, pin) = if selected.is_absolute() {
             (selected.to_owned(), None)
+        } else if let Some(checkpoint) = self.checkpoints.find(id) {
+            (checkpoint.installed_path(directory)?, None)
         } else {
             let pin = self.catalog.find(id)?;
             ensure!(
@@ -224,7 +257,8 @@ impl Session {
             );
             (directory.join(&pin.file), Some(pin))
         };
-        validate_file(&path)?;
+        let bundle = validate_file(&path)?;
+        let path = bundle.as_ref().map_or(path, |b| b.path.clone());
         if expansion.is_some()
             || self
                 .loaded
@@ -236,40 +270,53 @@ impl Session {
             // A matching live prefix may fit inside a larger context with the same
             // weights. Otherwise release the old model before a fresh fit.
             let previous = match (expansion, self.loaded.take()) {
-                (Some(_), Some(previous)) if previous.path == path => Some(previous.model),
+                (Some(_), Some(previous)) if previous.path == path => match previous.model {
+                    Backend::Gguf(m) => Some(m),
+                    _ => None,
+                },
                 _ => None,
             };
             let settings = api::Thinking::new(pin)?;
-            let (architecture, model_limit) = if let Some(pin) = pin {
-                (pin.architecture.clone(), pin.context)
+            let (architecture, model_limit, model) = if let Some(bundle) = bundle {
+                let model = mlx::Model::load(&bundle).await?;
+                (
+                    bundle.architecture,
+                    bundle.context as usize,
+                    Backend::Mlx(Box::new(model)),
+                )
             } else {
-                let (architecture, context) = gguf_metadata(&path).await?;
-                (architecture, context as usize)
-            };
-            let window = expansion.unwrap_or_else(|| ChatWindow::initial(model_limit));
-            ensure!(window.target <= model_limit, CONTEXT_ERROR);
-            let progress = |fraction: f32| emit(json!({"type":"loading","fraction":fraction}));
-            let model = match window
-                .load(&path, &architecture, false, previous, progress)
-                .await
-            {
-                // Admit the minimum with bounded paging, then let the runtime
-                // fit more context against the remaining RAM and Metal after
-                // loading weights. Keep the original ceiling for both checks.
-                Err(error) if error.is::<LocalMemoryWarning>() => {
-                    Model::load_with_context_fit(
-                        &path,
-                        window.target,
-                        window.minimum,
-                        ContextFit::Pageable,
-                        Some(&architecture),
-                        false,
-                        false,
-                        progress,
-                    )
-                    .await?
-                }
-                result => result?,
+                let (architecture, model_limit) = if let Some(pin) = pin {
+                    (pin.architecture.clone(), pin.context)
+                } else {
+                    let (architecture, context) = gguf_metadata(&path).await?;
+                    (architecture, context as usize)
+                };
+                let window = expansion.unwrap_or_else(|| ChatWindow::initial(model_limit));
+                ensure!(window.target <= model_limit, CONTEXT_ERROR);
+                let progress = |fraction: f32| emit(json!({"type":"loading","fraction":fraction}));
+                let model = match window
+                    .load(&path, &architecture, false, previous, progress)
+                    .await
+                {
+                    // Admit the minimum with bounded paging, then let the runtime
+                    // fit more context against the remaining RAM and Metal after
+                    // loading weights. Keep the original ceiling for both checks.
+                    Err(error) if error.is::<LocalMemoryWarning>() => {
+                        Model::load_with_context_fit(
+                            &path,
+                            window.target,
+                            window.minimum,
+                            ContextFit::Pageable,
+                            Some(&architecture),
+                            false,
+                            false,
+                            progress,
+                        )
+                        .await?
+                    }
+                    result => result?,
+                };
+                (architecture, model_limit, Backend::Gguf(model))
             };
             self.generation += 1;
             let info = api::ModelInfo::new(self, id, &path, architecture, model_limit, &model);
@@ -292,21 +339,24 @@ impl Session {
         let Some(loaded) = self.loaded.as_ref() else {
             return;
         };
-        let previous = loaded.model.context_size;
+        let Backend::Gguf(model) = &loaded.model else {
+            return;
+        };
+        let previous = model.context_size;
         let Some(window) = idle_window(previous, loaded.used_tokens, loaded.model_limit, grow)
         else {
             return;
         };
         let mut loaded = self.loaded.take().unwrap();
-        match loaded
-            .model
-            .resize_idle_chat(window.minimum, window.target)
-            .await
-        {
+        let Backend::Gguf(model) = loaded.model else {
+            unreachable!()
+        };
+        match model.resize_idle_chat(window.minimum, window.target).await {
             Ok(Some(model)) => {
-                loaded.model = model;
-                if loaded.model.context_size != previous {
-                    self.hub.resize(&mut loaded.info, loaded.model.context_size);
+                let context = model.context_size;
+                loaded.model = Backend::Gguf(model);
+                if context != previous {
+                    self.hub.resize(&mut loaded.info, context);
                     loaded.emit_loaded(emit);
                 }
                 self.loaded = Some(loaded);
@@ -335,7 +385,11 @@ impl Session {
         model: &str,
         emit: &impl Fn(Value),
     ) -> Result<ModelMemory> {
-        Ok(self.load(directory, model, None, emit).await?.model.memory)
+        Ok(self
+            .load(directory, model, None, emit)
+            .await?
+            .model
+            .memory())
     }
 
     pub fn unload(&mut self) {
@@ -372,15 +426,16 @@ impl Session {
             options.max_tokens.is_none_or(|n| (1..=32768).contains(&n)),
             "Choose an output limit from 1 to 32768 tokens."
         );
-        let mut settings = if Path::new(model).is_absolute() {
-            ensure!(
-                options.effort.is_none(),
-                "This GGUF has no configured thinking levels."
-            );
-            json!({"disable_thinking":true})
-        } else {
-            self.catalog.find(model)?.thinking(options.effort)?
-        };
+        let mut settings =
+            if Path::new(model).is_absolute() || self.checkpoints.find(model).is_some() {
+                ensure!(
+                    options.effort.is_none(),
+                    "This local model has no configured thinking levels."
+                );
+                json!({"disable_thinking":true})
+            } else {
+                self.catalog.find(model)?.thinking(options.effort)?
+            };
         let mut dialogue = Vec::with_capacity(messages.len() + 1);
         if let Some(system) = options.system {
             ensure!(!system.trim().is_empty(), "Empty system message.");
@@ -404,6 +459,7 @@ impl Session {
         let Some(overflow) = error.downcast_ref::<ContextOverflow>() else {
             return Err(error);
         };
+        ensure!(matches!(loaded.model, Backend::Gguf(_)), CONTEXT_ERROR);
         let window = ChatWindow::expanded(overflow.required_tokens, loaded.model_limit)
             .context(CONTEXT_ERROR)?;
         self.load(directory, model, Some(window), emit)
@@ -419,6 +475,9 @@ impl Session {
                     directory.is_absolute(),
                     "Choose an absolute model directory."
                 );
+                if let Some(pin) = self.checkpoints.find(&model) {
+                    return pin.download(&directory, emit).await;
+                }
                 self.catalog
                     .find(&model)?
                     .download(&directory, emit)
@@ -446,7 +505,17 @@ impl Session {
                 }}));
             }
             Request::Inspect { model } => {
-                validate_file(&model)?;
+                if let Some(bundle) = validate_file(&model)? {
+                    let name = bundle
+                        .path
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .context("Invalid model folder name.")?;
+                    emit(json!({"type":"imported","file":{
+                        "path":bundle.path,"name":name,"size":bundle.size,"context":bundle.context
+                    }}));
+                    return Ok(());
+                }
                 let (_, context) = gguf_metadata(&model).await?;
                 let name = model
                     .file_stem()
@@ -513,7 +582,14 @@ pub unsafe extern "C" fn hancho_apply_catalog(
     }
     let bytes = unsafe { slice::from_raw_parts(input, len) };
     let session = unsafe { &mut *session };
-    session.catalog.apply(bytes).unwrap_or(0)
+    let Ok((version, checkpoints)) = session
+        .catalog
+        .apply_with(bytes, checkpoints::Inventory::decode)
+    else {
+        return 0;
+    };
+    session.checkpoints = checkpoints;
+    version
 }
 
 #[unsafe(no_mangle)]
@@ -694,6 +770,13 @@ mod tests {
             );
         }
         assert!(session.catalog.find(id).is_ok());
+        assert!(session.checkpoints.find("mlx-qwen3-0.6b-4bit").is_some());
+        assert!(
+            session
+                .checkpoints
+                .find("safetensors-qwen3-1.7b-bf16")
+                .is_some()
+        );
         assert!(session.loaded.is_none());
     }
 

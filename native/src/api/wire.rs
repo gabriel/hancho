@@ -54,7 +54,7 @@ impl ModelInfo {
     }
 
     fn details(&self) -> Value {
-        json!({"format":"gguf","family":self.architecture,"families":[self.architecture]})
+        json!({"format":self.format,"family":self.architecture,"families":[self.architecture]})
     }
 
     pub fn ollama(&self, running: bool) -> Value {

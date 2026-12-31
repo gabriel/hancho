@@ -1,10 +1,12 @@
 # Hancho
 
 Find AI models that fit your Mac and compare estimated speed and memory use.
-Run models locally with Hancho’s standalone Rust CLI or native macOS app.
+Run GGUF, MLX and Safetensors models locally with Hancho’s standalone Rust CLI
+or native macOS app.
 
-Both use llama.cpp and Metal on Apple silicon and can serve a model over
-a local API.
+Both use Metal on Apple silicon, with llama.cpp for GGUF and Nuvec for
+compatible [Safetensors and MLX models](docs/getting-started.md#safetensors-and-mlx).
+Chat and the optional local API share one model in memory.
 
 [Download the beta](https://hancho.app/download/beta) ·
 [Release notes](https://github.com/gabriel/hancho/releases) ·
@@ -13,10 +15,13 @@ a local API.
 
 ## Use the macOS app
 
-On macOS 15 or later, open **Models → Local Models…**, choose a model from
-the list and click **Use Model** once it’s ready. Type a message and press Return.
+On macOS 15 or later, open **Models → Local Models…**. The format menu
+starts on **GGUF**. Choose **MLX** or **Safetensors** to browse those downloads
+separately. Select a model, click **Download**, then **Use Model**.
+Type a message and press Return.
+
 [Installation and first chat](docs/getting-started.md) ·
-[Open an existing GGUF](docs/getting-started.md#start-a-chat) ·
+[Open an existing model](docs/getting-started.md#start-a-chat) ·
 [Privacy and storage](docs/getting-started.md#privacy-and-storage)
 
 ## Use the Rust CLI
@@ -40,7 +45,7 @@ hancho pull qwen3.5-2b-q4_k_m
 hancho run qwen3.5-2b-q4_k_m "Explain why the sky is blue."
 ~~~
 
-Already have weights? Run `hancho run ./model.gguf` for an interactive chat.
+Already have weights? Run `hancho run ./model.gguf` or `hancho run ./mlx-model` for an interactive chat.
 See [installation, scripting and benchmarks](docs/cli.md) for more examples.
 
 ## Which model fits this Mac?

@@ -32,10 +32,28 @@ import XCTest
         XCTAssertEqual(runtime.initialCatalog.version, bundled.initialCatalog.version)
         XCTAssertEqual(runtime.initialCatalog.models.map(\.id), bundled.initialCatalog.models.map(\.id))
         XCTAssertFalse(runtime.initialCatalog.models.isEmpty)
+        XCTAssertEqual(runtime.initialCatalog.checkpoints.map(\.id), bundled.initialCatalog.checkpoints.map(\.id))
         XCTAssertNil(runtime.initialCatalog.release)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["catalog.signed"])
         await runtime.shutdown()
         await bundled.shutdown()
+    }
+
+    func testCatalogCanReplaceDirectoryDownloadsAndRejectConflictingIDs() throws {
+        let baseline = try NativeRuntime().initialCatalog
+        func decode(_ id: String, format: String) throws -> [LocalModel] {
+            let row: [String: Any] = ["id": id, "name": "New", "file": id, "family": "test",
+                                      "size": 20, "memory_gb": 4, "context": 4096, "format": format]
+            let data = try JSONSerialization.data(withJSONObject: ["checkpoints": [row]])
+            return try NativeRuntime.Catalog.checkpoints(from: data, alongside: baseline.models)
+        }
+        for format in [ModelFormat.mlx, .safetensors] {
+            let pins = try decode("new-download", format: format.rawValue)
+            XCTAssertEqual(pins.map(\.id), ["new-download"])
+            XCTAssertEqual(pins.first?.format, format)
+        }
+        XCTAssertThrowsError(try decode(baseline.models[0].id, format: "MLX"))
+        XCTAssertThrowsError(try decode("invalid", format: "GGUF"))
     }
 
     func testNewCatalogRowsSortBySizeAndCannotReplaceOpenedFiles() throws {
@@ -94,7 +112,11 @@ import XCTest
             XCTAssertEqual(model.size, size)
             XCTAssertEqual(model.residentWeightBytes, size - 11_520_258_048)
             XCTAssertNil(model.localEvaluation)
-            XCTAssertNil(model.hardwareVerifications)
+            if quant == "UD-Q4_K_XL" {
+                XCTAssertNil(model.hardwareVerifications)
+            } else {
+                XCTAssertTrue(try XCTUnwrap(model.hardwareVerifications).contains { $0.chip == "Apple M2 Pro" })
+            }
             XCTAssertEqual(model.comparison.score?.configuration, "Qwen4 35B A3B (Xhigh)")
             XCTAssertEqual(model.comparison.score?.points, 24)
         }
@@ -457,6 +479,54 @@ import XCTest
             }
         }
         return fit
+    }
+
+    func testCheckpointCatalogKeepsDownloadsOutOfChatUntilInstalled() throws {
+        let root = try directory()
+        let workspace = try open(root)
+        let ids = workspace.models.map(\.id)
+        XCTAssertEqual(Set(ids).count, ids.count)
+        XCTAssertTrue(workspace.pickerModels.allSatisfy { $0.format == .gguf })
+        for format in [ModelFormat.mlx, .safetensors] {
+            let models = workspace.catalogModels(for: format)
+            let model = try XCTUnwrap(models.first)
+            XCTAssertTrue(models.allSatisfy { $0.format == format && !$0.isFile && $0.repository != nil })
+            XCTAssertEqual(workspace.installState(model), .available)
+            let folder = model.url(in: root)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data().write(to: folder.appending(path: "model.safetensors"))
+            workspace.refreshModels()
+            XCTAssertFalse(workspace.installed.contains(model.id))
+            workspace.installed.insert(model.id)
+            XCTAssertTrue(workspace.pickerModels.contains { $0.id == model.id })
+            workspace.use(model, for: workspace.modelTarget)
+            XCTAssertEqual(workspace.selectedModel?.id, model.id)
+        }
+    }
+
+    func testOpenSafetensorsRegistersOneFolderAndPersistsSelection() async throws {
+        let root = try directory()
+        let folder = root.appending(path: "Tiny MLX", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"model_type":"llama","max_position_embeddings":4096}"#.utf8)
+            .write(to: folder.appending(path: "config.json"))
+        try Data("{}".utf8).write(to: folder.appending(path: "tokenizer.json"))
+        let weights = folder.appending(path: "model.safetensors")
+        try Data(count: 32).write(to: weights)
+        let workspace = try open(root)
+        for url in [weights, folder] {
+            workspace.openFile(url, for: workspace.modelTarget)
+            try await waitForOperation(workspace)
+            XCTAssertNil(workspace.modelError)
+            XCTAssertEqual(workspace.files.count, 1)
+            XCTAssertEqual(workspace.history.chat.model, folder.path)
+            XCTAssertEqual(workspace.selectedModel?.name, "Tiny MLX")
+        }
+        await workspace.shutdown()
+        let reopened = try open(root)
+        XCTAssertEqual(reopened.selectedModel?.id, folder.path)
+        XCTAssertTrue(reopened.installed.contains(folder.path))
+        await reopened.shutdown()
     }
 
     func testLoadModelRespectsOriginalChatAndReusesResidentModel() async throws {

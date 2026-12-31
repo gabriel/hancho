@@ -153,6 +153,11 @@ impl Hub {
         if model.id != input.model {
             return Err(Error::missing());
         }
+        if model.format == "safetensors" && input.output_schema.is_some() {
+            return Err(Error::bad(
+                "Hancho does not support structured output for MLX models.",
+            ));
+        }
         if !model.tools && input.needs_tools() {
             return Err(Error::bad(
                 "The loaded model has no supported tool template. Load a tool-capable model in Hancho.",
