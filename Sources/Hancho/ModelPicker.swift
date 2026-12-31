@@ -232,7 +232,7 @@ private struct ModelPickerRow: View {
 
 struct ModelLoadButton: View {
     let workspace: Workspace
-    let id: String
+    let id: String?
     let name: String
     var menu: MemoryMenuController?
     @Environment(\.dismiss) private var dismiss
@@ -247,7 +247,8 @@ struct ModelLoadButton: View {
         }
     }
     private var canToggle: Bool {
-        workspace.canToggle(id) && workspace.modelChange == nil && status?.phase != .running
+        guard let id else { return false }
+        return workspace.canToggle(id) && workspace.modelChange == nil && status?.phase != .running
     }
 
     var body: some View {
@@ -257,7 +258,7 @@ struct ModelLoadButton: View {
     }
 
     private func toggle() {
-        guard canToggle else { return }
+        guard let id, canToggle else { return }
         if menu == nil, status == nil {
             guard let model = workspace.models.first(where: { $0.id == id }) else { return }
             workspace.use(model, for: workspace.modelTarget, loadImmediately: true)

@@ -38,3 +38,11 @@ Monitor PR #93 again for the new shared menu and window overlay head through all
 ## Verify the shared appearance
 
 Monitor PR #93 again after the toolbar appearance adjustment through all automatic checks including runner-ci. Diagnose failures, fix any caused by this change, test, commit and push needed fixes and monitor the new head until green. Retry transient failures when appropriate. Do not merge or launch apps or GUI tests locally. Report results and the run URL. This prompt is already logged.
+
+## User follow-up
+
+the model dropdown menu should have "Load" next to it (outside dropdown).. if loaded it can be "Unload"
+
+## Verify the Load button
+
+Monitor PR #93 again for the always-visible idle Load button through all automatic checks including runner-ci. Diagnose failures, fix any caused by this change, test, commit and push needed fixes and monitor any new head until it passes. Retry transient failures when appropriate. Do not merge or launch apps or GUI tests locally. Report the final checks and run URL. This prompt is already logged.

@@ -56,6 +56,61 @@ import XCTest
         await workspace.shutdown()
     }
 
+    func testMemoryPopoverKeepsLoadBesideThePickerBeforeAndAfterSelection() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: root.lastPathComponent))
+        defer { defaults.removePersistentDomain(forName: root.lastPathComponent) }
+        let workspace = try Workspace(database: root.appending(path: "model.sqlite"),
+                                      modelStorage: .init(override: root), runtime: NativeRuntime(),
+                                      readPressure: { .normal })
+        removeFixture(root, afterClosing: workspace)
+        let file = root.appending(path: "Example.gguf")
+        try TinyModel.write(to: file)
+        workspace.openFile(file, for: nil)
+        await workspace.task?.value
+        XCTAssertTrue(workspace.installed.contains(file.path))
+
+        let menu = MemoryMenuController(workspace: workspace, updater: AppUpdater(),
+                                        preferences: MemoryPreferences(defaults: defaults),
+                                        readSystem: { MemoryFixture.system })
+        let window = chatWindow(workspace, menu: menu)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.makeKeyAndOrderFront(nil)
+        defer { close(window) }
+        try await capture(window, name: "memory-before-selection")
+        let popover = try await openMemoryPopover(window)
+        try await capture(popover, name: "memory-load-disabled", afterDisclosure: true)
+        let inset = (popover.frame.width - MemoryPanel.width) / 2
+        let action = NSPoint(x: inset + MemoryPanel.width - 40, y: inset + 90)
+        XCTAssertNil(menu.modelSelection)
+        // The dropdown used to fill the empty selection's entire row.
+        try click(action, in: popover)
+        try await capture(popover, name: "memory-load-inactive", afterDisclosure: true)
+        XCTAssertFalse(menu.pickingModel)
+        XCTAssertNil(workspace.status)
+
+        try click(NSPoint(x: inset + 170, y: action.y), in: popover)
+        try await capture(popover, name: "memory-model-picker", afterDisclosure: true)
+        XCTAssertTrue(menu.pickingModel)
+        try click(NSPoint(x: inset + 170, y: popover.frame.height - inset - 66), in: popover)
+        try await capture(popover, name: "memory-load", afterDisclosure: true)
+        XCTAssertEqual(menu.modelSelection, file.path)
+        XCTAssertNil(workspace.status)
+        try click(action, in: popover)
+        try await waitUntil { workspace.busy || workspace.status != nil }
+        await workspace.task?.value
+        try await capture(popover, name: "memory-unload", afterDisclosure: true)
+        XCTAssertEqual(workspace.status?.id, file.path)
+        XCTAssertEqual(workspace.status?.phase, .loaded)
+        try click(action, in: popover)
+        try await waitUntil { workspace.status == nil }
+        XCTAssertNil(workspace.status)
+        XCTAssertEqual(menu.modelSelection, file.path)
+        XCTAssertNil(workspace.history.chat.model)
+        await workspace.shutdown()
+    }
+
     func testMemoryPopoverRetainsARejectedFitThenShowsTheNextAllocation() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

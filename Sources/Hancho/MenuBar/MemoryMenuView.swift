@@ -301,8 +301,8 @@ private struct MemoryModelActions: View {
             } else if let ticket = workspace.api.activeTicket {
                 Button("Stop API") { workspace.stopAPIRequest(ticket) }
                     .help("Stop the current Local API request")
-            } else if let selection, let name {
-                ModelLoadButton(workspace: workspace, id: selection, name: name, menu: menu)
+            } else {
+                ModelLoadButton(workspace: workspace, id: selection, name: name ?? "model", menu: menu)
                     .fixedSize()
             }
         }

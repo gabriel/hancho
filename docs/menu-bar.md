@@ -17,8 +17,9 @@ The selected model appears first, followed by recently chosen models and
 then the remaining installed models. Search or click a model to select it
 and return to the readings. The back arrow keeps the previous selection.
 
-Click **Load** beside the model name to start loading. Watch its progress
-or click **Cancel**. Click **Unload** to release the loaded model.
+**Load** stays beside the dropdown and becomes available when you select a
+model. Click it to start loading. Watch the progress or click **Cancel**.
+Once the model is loaded, the button changes to **Unload**.
 Choosing or loading a model here leaves the chat’s selection unchanged.
 
 Right-click a model to copy its name, copy the file path, show it in Finder
