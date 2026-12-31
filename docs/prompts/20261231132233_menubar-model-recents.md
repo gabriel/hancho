@@ -50,3 +50,7 @@ Monitor PR #93 again for the always-visible idle Load button through all automat
 ## Coordinate the merge with main
 
 I am resolving the new conflict with main from PR #90 and will push the merge. Please leave the checkout untouched during this merge and follow the resulting PR checks. No need to dispatch a separate run.
+
+## Fix Load test teardown
+
+I’m not editing the test. Please proceed with the fix and monitoring. Append this follow-up to the existing prompt log in your fix commit.

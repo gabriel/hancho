@@ -104,10 +104,14 @@ import XCTest
         XCTAssertEqual(workspace.status?.id, file.path)
         XCTAssertEqual(workspace.status?.phase, .loaded)
         try click(action, in: popover)
-        try await waitUntil { workspace.status == nil }
+        try await waitUntil { workspace.status == nil && !workspace.busy }
         XCTAssertNil(workspace.status)
         XCTAssertEqual(menu.modelSelection, file.path)
         XCTAssertNil(workspace.history.chat.model)
+        // Let SwiftUI release the resizing popover before removing its toolbar host.
+        menu.dismiss()
+        try await waitUntil { !popover.isVisible }
+        XCTAssertFalse(popover.isVisible)
         await workspace.shutdown()
     }
 
