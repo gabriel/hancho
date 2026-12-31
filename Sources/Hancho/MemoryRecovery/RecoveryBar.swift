@@ -29,6 +29,7 @@ struct RecoveryBar: View {
     var compact = true
     var peak: Double?
     var currentTint: Color = .primary
+    var attributionAvailable = RecoveryProcesses.responsiblePID != nil
 
     private struct Segment: Identifiable {
         let id: String
@@ -99,6 +100,16 @@ struct RecoveryBar: View {
                 }
             }
             .font(.system(size: compact ? 11 : 12))
+            if !attributionAvailable {
+                Label {
+                    Text("App memory estimates may be inaccurate because the macOS process attribution API is unavailable.")
+                        .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+                .font(.caption)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .monospacedDigit()
         .lineLimit(1)

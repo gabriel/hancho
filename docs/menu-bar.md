@@ -73,12 +73,29 @@ could slow down your Mac. It does not change Hancho’s model budgets.
 If the menu bar panel shows **Used**, click the RAM reading to return to
 **Left** and see the breakdown.
 
-The window lists your apps and eligible commands by estimated savings.
-Expand an app to see its helpers and child processes. Hancho associates
-processes by app bundle and parent process. Independent jobs with the
-same executable name, such as ten Ruby processes, share one row. Expand
-the row to select individual jobs by process ID. Hancho excludes itself,
-Finder, other users’ processes and system services.
+Expand an app to see its helpers and child processes. Hancho checks the
+app bundle and parent process, then asks macOS which app is responsible
+for detached services. For example, **Tart** can include its virtual machines
+and GPU helpers, and **Safari** can include its WebKit processes.
+Independent terminal jobs with the same executable name share a row.
+Expand the row to select individual jobs by process ID.
+
+**Background Services** lists processes Hancho can’t match to an app or
+eligible command. Search by app or process name and expand a matching
+row to see individual footprints. Read-only rows have no checkbox.
+Hancho excludes itself, Finder, other users’ processes and system services
+from close requests.
+
+The macOS process attribution API is undocumented. If it’s unavailable,
+Hancho warns that app memory estimates may be inaccurate and continues
+grouping by bundle and parent. VMs without a known owner appear under
+the service name macOS supplies, such as **Virtual Machine Service for Tart**.
+
+A dash under **Could free** means the process is excluded from estimated
+savings. This includes read-only rows and helpers linked only by macOS
+attribution, which may keep running after the app quits. Shut down VMs
+through their host app or command-line tool, then refresh. Hancho never
+sends a stop request to a VM service.
 
 **Memory** shows the group’s memory footprint. **Could free** estimates
 how much physical RAM closing the group would release. For each process,
@@ -90,7 +107,7 @@ the Mac, a process with 80 MiB of that data gets a 20 MiB estimate for it.
 
 If compression readings are unavailable, Hancho uses the smaller of resident
 size and footprint. **Other** is the pageable RAM left after counting the
-listed processes’ resident memory. Only their share of compressor RAM adds
+closable processes’ resident memory. Only their share of compressor RAM adds
 to **After recovery**. Shared pages, swap and helpers that stay open can
 change the actual gain.
 
