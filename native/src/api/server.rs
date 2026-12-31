@@ -191,7 +191,7 @@ impl Server {
                                     .header_read_timeout(READ_LIMIT)
                                     .serve_connection(TokioIo::new(socket), service);
                                 // A final cap also covers a stalled socket after inference finished.
-                                let _ = timeout(Duration::from_secs(660), connection).await;
+                                let _ = timeout(super::GENERATION_LIMIT + Duration::from_secs(60), connection).await;
                             });
                         }
                     }

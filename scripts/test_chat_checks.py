@@ -180,6 +180,33 @@ class ChatCheckTests(unittest.TestCase):
                 smoke.measure(root, "tiny", test=smoke.context_test(64), min_context=32768)
             self.assertTrue((root / "finished").exists())
 
+    def test_explicit_large_windows_use_only_the_eval_host_and_keep_short_case_limits(self):
+        for size, rows in ((32768, 2246), (65536, 4430), (131072, 8799), (262144, 32768)):
+            test = smoke.context_test(rows)
+            event = dict(type="loaded", modelID="tiny", modelMemory={"contextTokens": size})
+            host = SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO("1\n" + json.dumps(event) + "\n"))
+            requests = []
+
+            @contextmanager
+            def http(port, route, key):
+                self.assertEqual(route, "/api/ps")
+                yield io.StringIO(json.dumps({"models": [{"name": "tiny", "context_length": size}]})), 0
+
+            def chat(host, port, key, model, messages, expected, timeout):
+                requests.append((messages, timeout))
+                return dict(status="pass", reply=expected)
+
+            with (self.subTest(size=size), patch.object(compare, "http", http),
+                  patch.object(smoke, "chat", chat), patch("sys.stderr")):
+                smoke.probe(host, Path("/models"), "tiny", {}, test=test, min_context=size)
+                command = json.loads(host.stdin.getvalue().splitlines()[1])
+                self.assertEqual(command["operation"], "eval_load" if size > 32768 else "load")
+                self.assertEqual(command.get("context"), size if size > 32768 else None)
+                self.assertEqual([m for m, _ in requests], [c["messages"] for c in test["cases"]])
+                retrieval = 3600 if size > 32768 else 600
+                self.assertEqual([t for _, t in requests], [300] * 3 + [retrieval] * 3 + [300] * 3)
+                self.assertLess(len(json.dumps(requests[3][0])), 1_048_576 - 1024)
+
     def test_imports_use_the_temporary_api_id_and_keep_the_public_pin(self):
         opaque = "gguf-" + "1" * 24
         events = [dict(type="loaded", modelID=opaque, modelMemory={"contextTokens": 128}),

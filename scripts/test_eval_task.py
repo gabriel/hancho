@@ -119,7 +119,7 @@ class EvalTaskTests(unittest.TestCase):
         tests = [json.loads(p.read_text())["test"] for p in path.parent.glob("context/*.json")]
         self.assertEqual(sorted(t["rows"] for t in tests), [512, 1024])
         self.assertEqual(path.read_bytes(), original)
-        for count in (0, 63, 4097):
+        for count in (0, 63, 32769):
             with self.assertRaises(SystemExit):
                 self.invoke("--context-rows", count)
 
@@ -141,9 +141,22 @@ class EvalTaskTests(unittest.TestCase):
             self.invoke("--model", "fast")
             self.assertEqual(self.measure.call_count, 2)
             self.assertEqual(len(list(Path("dist/evals").glob("*.json"))), 2)
-            for value in (0, -1, 32769):
+            for value in (0, -1, 262145):
                 with self.subTest(value=value), self.assertRaises(SystemExit):
                     self.invoke("--min-context", value)
+
+    def test_large_context_selection_skips_short_pins_and_separates_reports(self):
+        self.install(self.fast)
+        catalog = dict(version=7, models=[dict(self.fast, context=262144), dict(self.best, context=32768)])
+        with (patch.object(compare, "output", return_value=json.dumps(catalog)),
+              patch.object(weights.Remote, "request") as request):
+            for size in (65536, 131072, 262144):
+                args = ("--min-context", size, "--context-rows", 8799, "--remote", "mac:/Models")
+                self.invoke(*args)
+                self.invoke(*args)
+            self.assertEqual([c.args[-1] for c in self.measure.call_args_list], [65536, 131072, 262144])
+            self.assertEqual(len(list(Path("dist/evals/context").glob("*.json"))), 3)
+            request.assert_not_called()
 
     def test_download_plan_and_trials_use_complete_models_before_higher_scores(self):
         self.install(self.fast)

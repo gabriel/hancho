@@ -52,7 +52,7 @@ change the prompts or expected answers in another case.
 | Context retrieval | Look up a parcel by its explicit number near the beginning, middle and end of a directory. |
 | Multi-step reasoning | Combine an earlier parcel assignment with a short code list. Changing the assignment changes which code is correct. |
 
-Only retrieval uses the 64–4096 record setting. The other two checks stay
+Only retrieval uses the 64–32768 record setting. The other two checks stay
 short and identical across sizes. Token counts depend on the tokenizer.
 Compare each case’s `input_tokens` with the model’s `context_tokens`.
 If a wrong code exactly matches another entry, the runner names that parcel
@@ -73,13 +73,13 @@ The local `context-skills-v1` reports under `dist/evals/context/` include
 the exact histories and expected answers in `test.cases`, per-model
 `scores`, and replies, token counts and timings in each model’s `cases`.
 Match cases by ID. Each request allows 128 output tokens. Loading and each
-request have independent timeouts. Retrieval allows the Local API’s full
-ten minutes to process a long prompt. Other checks and loading each allow
+request have independent timeouts. Each lookup allows ten minutes at up
+to 32K context and one hour above 32K. Other checks and loading each allow
 five minutes. A stalled memory monitor stops the trial. Repeat the command to
 resume or specify a fresh `--run-id` to retest. These reports are separate
 from earlier conversation reports and the single-turn catalog importer.
 
-### Require a 32K window
+### Require a specific context window
 
 Hancho adjusts the context and KV cache to fit the memory available at
 load time. Two runs of the same file can get different windows. To compare
@@ -90,11 +90,25 @@ about 32,470 input tokens with Qwen 3 8B.
 mise eval ~/Models --remote ok:/Volumes/Builds/Models --model qwen3-8b-q4_k_m --min-context 32768 --context-rows 2235
 ~~~
 
-The minimum applies to either test. It accepts 1–32768 tokens, up to
-Hancho’s initial target. The runner skips known smaller catalog windows
-before copying weights and checks the window actually loaded before
-generating. A smaller load stays pending. Retry when more memory is free.
-Use `--keep` to retain a verified remote copy across attempts.
+The minimum applies to either test. At up to 32,768 tokens, Hancho uses
+its normal initial fit. For larger values up to 262,144, the headless eval
+host requests that window explicitly. Hancho still checks the model limit,
+RAM and Metal budgets and can adjust the KV cache and batch size. These
+options leave the app and regular Local API defaults unchanged.
+
+For example, try Qwen 3.5 9B at 64K and 128K. The row counts below leave
+space for the 128-token reply allowance with this model's tokenizer.
+
+~~~sh
+mise eval ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-9b-q4_k_m --min-context 65536 --context-rows 4430
+mise eval ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-9b-q4_k_m --min-context 131072 --context-rows 8799
+~~~
+
+The runner skips known smaller catalog windows before copying weights
+and checks the window actually loaded before generating. A smaller load
+stays pending. A native memory refusal records a `memory` outcome with no
+accuracy scores. Use a new run ID to recheck a recorded refusal when more
+memory is free. Add `--keep` to retain a verified remote copy across attempts.
 
 The default report path includes the minimum in its fingerprint. If a
 named report already contains smaller windows, choose a new `--run-id`

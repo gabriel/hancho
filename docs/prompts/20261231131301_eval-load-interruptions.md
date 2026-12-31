@@ -83,3 +83,11 @@ Monitor the newest commit on gabriel/hancho PR #92 for the retry summary correct
 ## Monitor the stream validation change
 
 Monitor the latest commit for duplicate field validation and exact-match diagnostics on gabriel/hancho PR #92 through all automatic checks including runner-ci. Fix any failures caused by this change, test, commit and push required fixes, and monitor any updated head. Retry transient infrastructure failures when appropriate. Do not merge, run model evals, transfer weights, modify reports, start VMs or launch apps locally. Report the final commit, checks, run URL and blockers. This prompt is already logged.
+
+## User follow-up
+
+Can we push Qwen 3.5 9B to 64k and 128k context and see how far we can get before we max out memory or it starts missing the retrievals?
+
+## Monitor the larger context windows
+
+Monitor the new large-context eval changes on gabriel/hancho PR #92 through all automatic checks including runner-ci. Fix any failures caused by the new changes, run relevant tests, commit and push any needed fixes, and monitor each updated head. Retry transient infrastructure failures when appropriate. Do not merge, run real models, transfer weights, alter reports, start VMs, or launch apps locally. Report the final commit, results, run URL and any blockers. This prompt is already logged.

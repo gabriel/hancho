@@ -34,9 +34,12 @@ HOST = "dist/eval-host"
 SAMPLER = "dist/eval-memory"
 INTERVAL_MS = 100
 WATCHDOG_SECONDS = 300
-# A full window on a medium model can take several minutes just to
-# process the input. Allow retrieval the Local API's full generation budget.
+INITIAL_CONTEXT = 32_768
+MAX_CONTEXT = 262_144  # fritz_gguf::chat::ChatWindow::MAXIMUM
+MAX_ROWS = 32_768  # Keep the rendered directory below the Local API's 1 MiB body limit.
+# The headless eval build allows extra time for prompts above the initial window.
 RETRIEVAL_SECONDS = 600
+EXTENDED_RETRIEVAL_SECONDS = 3600
 SAMPLE_TIMEOUT = 5
 PRESSURE = ("normal", "warning", "critical", "unknown")
 
@@ -121,6 +124,9 @@ def probe(host, directory, model_id, row, imported_file=None, test=TEST, begin=N
     if not 1 <= port <= 65535:
         raise ValueError("Invalid host port")
     command = dict(operation="load", directory=str(directory), model=str(imported_file or model_id))
+    if min_context > INITIAL_CONTEXT:
+        command.update(operation="eval_load", context=min_context)
+        weights.progress(f"Requesting a {min_context:,}-token window with memory checks enabled")
     weights.progress("Loading verified weights into a fresh Hancho host")
     milestone = 0
     start = clock()
@@ -196,8 +202,9 @@ def probe(host, directory, model_id, row, imported_file=None, test=TEST, begin=N
         return
 
     row["cases"] = []
+    retrieval_budget = EXTENDED_RETRIEVAL_SECONDS if window > INITIAL_CONTEXT else RETRIEVAL_SECONDS
     for i, check in enumerate(test["cases"], 1):
-        budget = RETRIEVAL_SECONDS if check["skill"] == "context_retrieval" else WATCHDOG_SECONDS
+        budget = retrieval_budget if check["skill"] == "context_retrieval" else WATCHDOG_SECONDS
         if begin:
             begin(check["id"], budget)
         messages = check["messages"]
@@ -731,16 +738,16 @@ def main():
     parser.add_argument("--import-catalog", type=Path, help="Use a trusted catalog-v2.sqlite for standalone files")
     parser.add_argument("--model", action="append", help="Catalog ID (repeatable). Default: all installed pins")
     parser.add_argument("--skip-model", action="append", help="Leave this catalog ID out of the queue (repeatable)")
-    parser.add_argument("--context-rows", type=int, help="Score recall, retrieval and reasoning separately. Use 64–4096 parcel records for retrieval.")
-    parser.add_argument("--min-context", type=int, help="Require a loaded window of at least this many tokens (1–32768)")
+    parser.add_argument("--context-rows", type=int, help=f"Score recall, retrieval and reasoning separately. Use 64–{MAX_ROWS} parcel records for retrieval.")
+    parser.add_argument("--min-context", type=int, help=f"Require at least this many tokens (1–{MAX_CONTEXT}). Above 32768, request that window at load time.")
     parser.add_argument("--plan", action="store_true", help="Preview the queue and transfer size")
     parser.add_argument("--download", action="store_true", help="Stage missing weights one model at a time")
     parser.add_argument("--keep", action="store_true", help="Keep verified downloads")
     args = parser.parse_args()
-    if args.context_rows is not None and not 64 <= args.context_rows <= 4096:
-        parser.error("--context-rows must be between 64 and 4096")
-    if args.min_context is not None and not 1 <= args.min_context <= 32768:
-        parser.error("--min-context must be between 1 and 32768")
+    if args.context_rows is not None and not 64 <= args.context_rows <= MAX_ROWS:
+        parser.error(f"--context-rows must be between 64 and {MAX_ROWS}")
+    if args.min_context is not None and not 1 <= args.min_context <= MAX_CONTEXT:
+        parser.error(f"--min-context must be between 1 and {MAX_CONTEXT}")
     args.min_context = args.min_context or 0
     if args.keep and not (args.download or args.remote):
         parser.error("--keep requires --download or --remote")
