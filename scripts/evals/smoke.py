@@ -17,13 +17,16 @@ import threading
 import time
 import tomllib
 from datetime import datetime, timezone
+from http.client import HTTPException
 from pathlib import Path
 from time import perf_counter_ns as clock
 
 if __package__:
     from . import compare, context_checks, weights
+    from .report_checks import CRASH_SIGNALS, unique_fields, validate_trial
 else:
     import compare, context_checks, weights
+    from report_checks import CRASH_SIGNALS, unique_fields, validate_trial
 
 TEST = dict(id="addition-v1", prompt="What is 17 + 25? Reply with only the number.",
             expected="42", max_tokens=128, think=False)
@@ -31,9 +34,11 @@ HOST = "dist/eval-host"
 SAMPLER = "dist/eval-memory"
 INTERVAL_MS = 100
 WATCHDOG_SECONDS = 300
+# A full window on a medium model can take several minutes just to
+# process the input. Allow retrieval the Local API's full generation budget.
+RETRIEVAL_SECONDS = 600
 SAMPLE_TIMEOUT = 5
 PRESSURE = ("normal", "warning", "critical", "unknown")
-CRASH_SIGNALS = (signal.SIGABRT, signal.SIGBUS, signal.SIGFPE, signal.SIGILL, signal.SIGSEGV, signal.SIGTRAP)
 
 
 class GenerationError(ValueError):
@@ -49,19 +54,45 @@ def context_test(rows):
                 think=TEST["think"], cases=context_checks.cases(rows))
 
 
+def event_object(line):
+    event = json.loads(line)
+    if not isinstance(event, dict):
+        raise ValueError("Expected a JSON object from the host")
+    return event
+
+
+def host_exited(code, phase, start=None):
+    reason = signal.Signals(-code).name if code < 0 else f"exit code {code}"
+    elapsed = f", {(clock() - start) / 1e9:.1f}s" if start is not None else ""
+    message = f"Host quit during {phase} ({reason}{elapsed})"
+    if -code in (*CRASH_SIGNALS, signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        raise ValueError(message)
+    raise TrialInterrupted(message)
+
+
+def host_line(host, phase):
+    line = host.stdout.readline()
+    if not line:
+        host_exited(host.wait(timeout=5), phase)
+    return line
+
+
 def answer(lines, model_id, start, expected=TEST["expected"]):
     """Check both stream identity and natural completion, even after seeing the expected answer."""
     text = []
     first = done = None
     for line in lines:
         now = clock()
-        event = json.loads(line)
+        event = event_object(line)
         if not done and "error" in event:
+            if not isinstance(event["error"], str):
+                raise ValueError("Invalid chat error")
             raise GenerationError(event["error"])
         if done or event.get("model") != model_id or not isinstance(event.get("done"), bool):
             raise ValueError("Invalid chat stream")
-        message = event["message"]
-        if message["role"] != "assistant" or message.get("tool_calls") or message.get("thinking"):
+        message = event.get("message")
+        if (not isinstance(message, dict) or message.get("role") != "assistant"
+                or not isinstance(message.get("content"), str) or message.get("tool_calls") or message.get("thinking")):
             raise ValueError("Unexpected non-text response")
         chunk = message["content"]
         if first is None and chunk.strip():
@@ -70,7 +101,7 @@ def answer(lines, model_id, start, expected=TEST["expected"]):
         if event["done"]:
             done = event
             end = now
-    if not done or done["done_reason"] not in ("length", "stop"):
+    if not done or done.get("done_reason") not in ("length", "stop"):
         raise ValueError("Incomplete chat stream")
     if (any(type(done.get(key)) is not int for key in ("eval_count", "prompt_eval_count"))
             or not (0 <= done["eval_count"] <= TEST["max_tokens"] and done["prompt_eval_count"] > 0)):
@@ -86,29 +117,35 @@ def answer(lines, model_id, start, expected=TEST["expected"]):
 def probe(host, directory, model_id, row, imported_file=None, test=TEST, begin=None):
     key = secrets.token_hex(32)
     print(key, file=host.stdin, flush=True)
-    port = int(host.stdout.readline())
+    port = int(host_line(host, "startup"))
+    if not 1 <= port <= 65535:
+        raise ValueError("Invalid host port")
     command = dict(operation="load", directory=str(directory), model=str(imported_file or model_id))
     weights.progress("Loading verified weights into a fresh Hancho host")
     milestone = 0
     start = clock()
     print(json.dumps(command), file=host.stdin, flush=True)
     for line in host.stdout:
-        event = json.loads(line)
-        if event["type"] == "loading":
-            percent = int(100 * event.get("fraction", 0))
+        event = event_object(line)
+        if event.get("type") == "loading":
+            fraction = event.get("fraction", 0)
+            if type(fraction) not in (int, float) or not 0 <= fraction <= 1:
+                raise ValueError("Invalid load progress")
+            percent = int(100 * fraction)
             if percent >= milestone + 25:
                 weights.progress(f"Loading {percent}%")
                 milestone = percent
             continue
         row["loadNs"] = clock() - start
-        if event["type"] == "error":
+        if event.get("type") == "error" and isinstance(event.get("message"), str):
             print(event["message"], file=sys.stderr)
             if event.get("memoryFailure"):
                 row.update(status="memory", failure=event["memoryFailure"])
             else:
                 row.update(status="load_error")
             return
-        if event["type"] != "loaded":
+        if (event.get("type") != "loaded" or not isinstance(event.get("modelID"), str)
+                or not isinstance(event.get("modelMemory"), dict)):
             raise ValueError("Unexpected load event")
         if imported_file:
             # Open GGUF exposes an opaque per-installation API ID. The
@@ -127,16 +164,17 @@ def probe(host, directory, model_id, row, imported_file=None, test=TEST, begin=N
         if -code in CRASH_SIGNALS:
             row.update(status="load_crash", crashSignal=signal.Signals(-code).name)
             return
-        reason = signal.Signals(-code).name if code < 0 else f"exit code {code}"
-        message = f"Host quit during load ({reason}, {(clock() - start) / 1e9:.1f}s)"
-        if -code in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            raise ValueError(message)
-        raise TrialInterrupted(message)
+        host_exited(code, "load", start)
     with compare.http(port, "/api/ps", key) as (response, _):
-        [loaded] = json.load(response)["models"]
-        if loaded["name"] != model_id or loaded["context_length"] != row["buffers"]["contextTokens"]:
+        models = event_object(response.read()).get("models")
+        if not isinstance(models, list) or len(models) != 1 or not isinstance(models[0], dict):
+            raise ValueError("Expected exactly one active model")
+        loaded = models[0]
+        window = loaded.get("context_length")
+        if (loaded.get("name") != model_id or type(window) is not int or window < 1
+                or window != row["buffers"].get("contextTokens")):
             raise ValueError("Wrong active model or context")
-        if imported_file and loaded["size"] != imported_file.stat().st_size:
+        if imported_file and loaded.get("size") != imported_file.stat().st_size:
             raise ValueError("Wrong imported model size")
     buffers = row["buffers"]
     weights.progress(f"Loaded in {row['loadNs'] / 1e9:.1f}s · {loaded['context_length']:,} token context")
@@ -155,45 +193,62 @@ def probe(host, directory, model_id, row, imported_file=None, test=TEST, begin=N
 
     row["cases"] = []
     for i, check in enumerate(test["cases"], 1):
+        budget = RETRIEVAL_SECONDS if check["skill"] == "context_retrieval" else WATCHDOG_SECONDS
         if begin:
-            begin(check["id"])
+            begin(check["id"], budget)
         messages = check["messages"]
         weights.progress(f"Check {i}/{len(test['cases'])} · {check['skill'].replace('_', ' ')} ({check['id']}) · "
                          f"{messages[-1]['content']}")
-        reply = chat(host, port, key, model_id, messages, check["expected"])
+        reply = chat(host, port, key, model_id, messages, check["expected"], budget)
+        if parcel := context_checks.matched_parcel(check, reply):
+            weights.progress(f"That code belongs to {parcel} in the supplied directory")
         row["cases"].append(dict(id=check["id"], skill=check["skill"], **reply))
     row["scores"] = context_checks.scores(row["cases"])
     row["status"] = context_checks.completion(row["scores"])
 
 
-def chat(host, port, key, model_id, messages, expected):
+def chat(host, port, key, model_id, messages, expected, timeout=WATCHDOG_SECONDS):
     body = dict(model=model_id, stream=True, think=TEST["think"], options=dict(num_predict=TEST["max_tokens"]),
                 messages=messages)
     print("serve", file=host.stdin, flush=True)
     try:
-        with compare.http(port, "/api/chat", key, body, timeout=WATCHDOG_SECONDS) as (response, started):
+        with compare.http(port, "/api/chat", key, body, timeout=timeout) as (response, started):
             result = answer(response, model_id, started, expected)
     except TimeoutError as error:
         raise TrialInterrupted("Timed out waiting for the chat stream") from error
     except (GenerationError, RuntimeError) as error:
         # An HTTP error by itself could be a broken harness. Require the
         # matching native failure before recording a generation failure.
-        event = json.loads(host.stdout.readline())
-        if event["type"] != "error" or event["message"] != "Local API generation failed.":
+        event = event_object(host_line(host, "generation"))
+        if event.get("type") != "error" or event.get("message") != "Local API generation failed.":
             raise
-        print(error, file=sys.stderr)
         # Ollama's wire format includes only the error message.
         overflow = re.search(r"The prompt and output require (\d+) tokens\. The loaded context has (\d+)\.", str(error))
         if overflow and len(messages) > 1:
+            weights.progress(f"Unscored · need {int(overflow[1]):,} tokens for prompt and output · "
+                             f"{int(overflow[2]):,} available")
             return dict(status="context_limit", requiredTokens=int(overflow[1]))
+        print(error, file=sys.stderr)
         return dict(status="generation_error")
-    event = json.loads(host.stdout.readline())
-    if event["type"] != "complete" or any(event["usage"][k] != result[k] for k in ("inputTokens", "outputTokens")):
+    event = event_object(host_line(host, "generation"))
+    usage = event.get("usage")
+    if (event.get("type") != "complete" or not isinstance(usage, dict)
+            or any(type(usage.get(k)) is not int or usage[k] != result[k] for k in ("inputTokens", "outputTokens"))):
         raise ValueError("Incomplete host response")
     weights.progress(f"{result['status']} · reply {ascii(result['reply'][:80])} · expected {expected} · "
                      f"{result['inputTokens']:,} input / {result['outputTokens']:,} output tokens · "
                      f"{result['replyNs'] / 1e9:.1f}s")
     return result
+
+
+def memory_sample(line):
+    sample = json.loads(line)
+    if not isinstance(sample, dict) or sample.get("pressure") not in PRESSURE[:3]:
+        raise RuntimeError("Unknown memory pressure")
+    if sample["pressure"] != "critical" and any(
+            type(sample.get(k)) is not int or sample[k] < 0 for k in ("available", "freeAndCached")):
+        raise RuntimeError("Missing or invalid memory counters")
+    return sample
 
 
 def measure(directory, model_id, imported_file=None, test=TEST):
@@ -207,11 +262,11 @@ def measure(directory, model_id, imported_file=None, test=TEST):
         ready = threading.Event()
         stops = []
         last_sample = time.monotonic()
-        phase = ("load", last_sample)
+        phase = ("load", last_sample, WATCHDOG_SECONDS)
 
-        def begin(name):
+        def begin(name, budget=WATCHDOG_SECONDS):
             nonlocal phase
-            phase = (name, time.monotonic())
+            phase = (name, time.monotonic(), budget)
 
         def stop(error):
             if not finished.is_set() and (not samples or host.poll() is None):
@@ -223,12 +278,12 @@ def measure(directory, model_id, imported_file=None, test=TEST):
         def watch():
             while not finished.wait(INTERVAL_MS / 1000):
                 now = time.monotonic()
-                name, started = phase
+                name, started, budget = phase
                 if now - last_sample > SAMPLE_TIMEOUT:
                     stop(RuntimeError("Memory sampler stopped responding"))
                     return
-                if now - started > WATCHDOG_SECONDS:
-                    stop(TrialInterrupted(f"Host exceeded the {WATCHDOG_SECONDS}s watchdog during {name}"))
+                if now - started > budget:
+                    stop(TrialInterrupted(f"Host exceeded the {budget}s watchdog during {name}"))
                     return
 
         def monitor():
@@ -236,17 +291,17 @@ def measure(directory, model_id, imported_file=None, test=TEST):
             started = last = time.monotonic()
             try:
                 for line in sampler.stdout:
-                    sample = json.loads(line)
+                    sample = memory_sample(line)
                     if sample["pressure"] == "critical":
                         stop(TrialInterrupted("Memory monitor stopped the host at critical pressure"))
                         return
-                    if sample["pressure"] not in PRESSURE[:2]:
-                        raise RuntimeError("Unknown memory pressure")
                     samples.append(sample)
                     last_sample = now = time.monotonic()
                     ready.set()
                     if now - last >= 15:
-                        weights.progress(f"Host running for {now - started:.0f}s · {sample['pressure']} pressure · "
+                        name, since, _ = phase
+                        weights.progress(f"Host running for {now - started:.0f}s · {name} {now - since:.0f}s · "
+                                         f"{sample['pressure']} pressure · "
                                          f"{sample['freeAndCached'] / 2**30:.2f} GiB free and cached")
                         last = now
                 raise RuntimeError("Memory sampler quit unexpectedly")
@@ -268,13 +323,21 @@ def measure(directory, model_id, imported_file=None, test=TEST):
                 return row
             # Include a sample with the model still loaded even for a fast one-token reply.
             begin("shutdown")
-            samples.append(json.loads(compare.output(SAMPLER, "--json", timeout=SAMPLE_TIMEOUT)))
+            samples.append(memory_sample(compare.output(SAMPLER, "--json", timeout=SAMPLE_TIMEOUT)))
             host.stdin.close()
             if host.wait(timeout=15):
                 raise RuntimeError("Unclean host shutdown")
         except Exception as error:
             if stops and error is not stops[0]:
                 raise stops[0] from error
+            if isinstance(error, (ConnectionError, HTTPException)):
+                # Retry only confirmed host exits. A live host with a broken
+                # protocol indicates a harness error and should stop the sweep.
+                try:
+                    code = host.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    raise ValueError(f"Lost host connection during {phase[0]}: {error}") from error
+                host_exited(code, phase[0])
             raise
         finally:
             finished.set()
@@ -295,8 +358,6 @@ def measure(directory, model_id, imported_file=None, test=TEST):
     peak = max((s["pressure"] for s in samples), key=PRESSURE.index)
     if peak == "critical":
         raise TrialInterrupted("Critical memory pressure during the trial")
-    if peak not in PRESSURE[:2]:
-        raise RuntimeError("Unknown memory pressure")
     row["memory"] = dict(startAvailable=samples[0]["available"], minAvailable=min(s["available"] for s in samples),
                          startFreeAndCached=samples[0]["freeAndCached"],
                          minFreeAndCached=min(s["freeAndCached"] for s in samples),
@@ -449,29 +510,10 @@ def local_id(hardware, plan):
     return public_id(path.read_text().strip())
 
 
-def validate_trial(test, row):
-    status = row.get("status")
-    if status in ("memory", "load_error", "load_crash"):
-        if any(field in row for field in ("cases", "scores", "answer", "context_tokens")):
-            raise ValueError("Unexpected measurements after a failed load")
-        if status == "load_crash" and row.get("crash_signal") not in tuple(s.name for s in CRASH_SIGNALS):
-            raise ValueError("Invalid crash signal")
-        return
-    window = row.get("context_tokens")
-    if type(window) is not int or window < 1:
-        raise ValueError("Missing loaded context")
-    if "cases" in test:
-        context_checks.validate(test, row)
-    else:
-        if status == "context_limit" or "scores" in row or "cases" in row:
-            raise ValueError("Unexpected context result for the single-turn check")
-        context_checks.validate_reply(row, test["expected"], test["max_tokens"], window)
-
-
 def resume(path, data, models):
     done = set()
     if path.exists():
-        previous = json.loads(path.read_text())
+        previous = json.loads(path.read_text(), object_pairs_hook=unique_fields)
         if (not isinstance(previous, dict) or not isinstance(previous.get("run"), dict)
                 or not isinstance(previous.get("results"), list) or not previous["results"]):
             raise ValueError(f"Expected an existing chat report at {path}")
@@ -574,11 +616,12 @@ def run(args):
     print(f"Models in {directory}")
     print(f"{len(pending)} queued, {len(done)} recorded, {len(data.get('not_run', []))} above RAM and absent")
     if remote or args.download:
-        sizes = [copy + download for _, copy, download in pending]
+        transfers = [(copy, download) for _, copy, download in pending if args.download or not download]
+        sizes = [copy + download for copy, download in transfers]
         space = sum(sizes) if args.keep else max(sizes, default=0)
         if remote:
-            print(f"Remote copies {sum(copy for _, copy, _ in pending) / 2**30:.2f} GiB")
-        downloads = sum(download for _, _, download in pending) if args.download else 0
+            print(f"Remote copies {sum(copy for copy, _ in transfers) / 2**30:.2f} GiB")
+        downloads = sum(download for _, download in transfers)
         print(f"Downloads total {downloads / 2**30:.2f} GiB · up to {space / 2**30:.2f} GiB of new weights")
     if args.plan:
         for model, copy, download in pending:
@@ -592,6 +635,7 @@ def run(args):
     output.parent.mkdir(parents=True, exist_ok=True)
     print(f"Report {output}", flush=True)
     failed = []
+    invalid = []
     interrupted = []
     for index, (model, copy, download) in enumerate(pending, 1):
         key = model["id"]
@@ -604,6 +648,10 @@ def run(args):
             with weights.prepared(directory, model, source if args.download else None, args.keep, remote) as folder:
                 imported_file = folder / model["file"] if model.get("imported") else None
                 trial = result(model, measure(folder, key, imported_file, data["test"]))
+        except weights.WeightError as error:
+            print(f"{key} skipped. {error}", file=sys.stderr)
+            invalid.append(key)
+            continue
         except weights.DownloadError as error:
             print(f"{key} unavailable for this run. {error}", file=sys.stderr)
             failed.append(key)
@@ -634,6 +682,8 @@ def run(args):
     counts = Counter(row["status"] for row in data["results"])
     print("Report totals · " + ", ".join(f"{n} {status}" for status, n in sorted(counts.items())))
     retries = []
+    if invalid:
+        retries.append("missing or invalid weights: " + ", ".join(invalid))
     if failed:
         retries.append("missing downloads: " + ", ".join(failed))
     if interrupted:
@@ -673,4 +723,8 @@ def main():
 
 
 if __name__ == "__main__":
+    # Unwind the host, sampler and staged weights even when the parent
+    # shell terminates this process without sending Ctrl-C.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    signal.signal(signal.SIGHUP, signal.default_int_handler)
     main()

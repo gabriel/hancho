@@ -10,6 +10,7 @@ import tempfile
 import time
 import unittest
 from contextlib import contextmanager
+from http.client import IncompleteRead
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -22,6 +23,13 @@ def chunk(text="", **fields):
 
 def stop(reason="stop", **fields):
     return chunk(**(dict(done=True, done_reason=reason, prompt_eval_count=6, eval_count=2) | fields))
+
+
+def measurements():
+    return dict(tested_at="2026-12-30T12:00:00Z", load_ns=500, memory_samples=5, peak_pressure="normal",
+                start_available_bytes=1000, min_available_bytes=500, start_free_cached_bytes=500,
+                min_free_cached_bytes=200, context_tokens=4096, microbatch_tokens=512, kv_cache="q8_0",
+                weight_bytes=150, context_bytes=250, compute_bytes=100, mapped_bytes=0, pageable=False)
 
 
 class ChatCheckTests(unittest.TestCase):
@@ -55,10 +63,11 @@ class ChatCheckTests(unittest.TestCase):
                 ("print('{\"pressure\":\"critical\"}', flush=True)", smoke.TrialInterrupted, "critical"),
                 ("raise SystemExit()", RuntimeError, "sampler quit"),
                 ("print('bad', flush=True)", RuntimeError, "monitoring failed"),
+                ("print('{\"pressure\":\"normal\"}', flush=True)", RuntimeError, "memory counters"),
                 ("pass", smoke.TrialInterrupted, "watchdog"),
             ]:
                 sampler.write_text("#!/usr/bin/env python3\nimport time\n"
-                                   "print('{\"pressure\":\"normal\",\"freeAndCached\":123}', flush=True)\n"
+                                   "print('{\"pressure\":\"normal\",\"freeAndCached\":123,\"available\":456}', flush=True)\n"
                                    f"{action}\ntime.sleep(10)\n")
                 sampler.chmod(0o755)
                 with (self.subTest(action=action), patch.object(smoke, "HOST", host),
@@ -66,13 +75,55 @@ class ChatCheckTests(unittest.TestCase):
                       self.assertRaisesRegex(error, reason)):
                     smoke.measure(Path(tmp), "tiny")
 
+    def test_exit_before_port_or_after_chat_has_a_reason_and_is_never_a_score(self):
+        for code in (-signal.SIGKILL, -signal.SIGINT, -signal.SIGABRT, 3):
+            reason = signal.Signals(-code).name if code < 0 else "exit code 3"
+            expected = ValueError if code in (-signal.SIGINT, -signal.SIGABRT) else smoke.TrialInterrupted
+            host = SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO(), wait=lambda timeout: code)
+            row = {}
+            with self.subTest(code=code), self.assertRaisesRegex(expected, f"startup .*{reason}") as caught:
+                smoke.probe(host, Path("/models"), "tiny", row)
+            self.assertIs(type(caught.exception), expected)
+            self.assertEqual(row, {})
+
+            @contextmanager
+            def http(*args, **kwargs):
+                yield [chunk("42"), stop()], smoke.clock()
+
+            with (self.subTest(code=code), patch.object(compare, "http", http),
+                  self.assertRaisesRegex(expected, f"generation .*{reason}") as caught):
+                smoke.chat(host, 1, "key", "tiny", [], "42")
+            self.assertIs(type(caught.exception), expected)
+
+    def test_dropped_connection_requires_confirmed_host_exit_to_retry(self):
+        def disconnect(host, directory, model_id, row, imported, test, begin):
+            begin("lookup-late")
+            if exited:
+                host.kill()
+            raise IncompleteRead(b"")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            host = Path(tmp) / "host"
+            sampler = Path(tmp) / "sampler"
+            host.write_text("#!/usr/bin/env python3\ninput()\n")
+            host.chmod(0o755)
+            sampler.write_text("#!/usr/bin/env python3\nimport time\n"
+                               "print('{\"pressure\":\"normal\",\"freeAndCached\":123,\"available\":456}', flush=True)\ntime.sleep(10)\n")
+            sampler.chmod(0o755)
+            for exited, kind in ((False, ValueError), (True, smoke.TrialInterrupted)):
+                with (self.subTest(exited=exited), patch.object(smoke, "HOST", host),
+                      patch.object(smoke, "SAMPLER", sampler), patch.object(smoke, "probe", disconnect),
+                      self.assertRaisesRegex(kind, "lookup-late") as caught):
+                    smoke.measure(Path(tmp), "tiny")
+                self.assertIs(type(caught.exception), kind)
+
     def test_stalled_memory_monitor_is_fatal_before_or_after_first_sample(self):
         with tempfile.TemporaryDirectory() as tmp:
             host = Path(tmp) / "host"
             sampler = Path(tmp) / "sampler"
             host.write_text("#!/usr/bin/env python3\ninput()\nprint(1234, flush=True)\ninput()\ninput()\n")
             host.chmod(0o755)
-            for sample in ("", "print('{\"pressure\":\"normal\",\"freeAndCached\":123}', flush=True)"):
+            for sample in ("", "print('{\"pressure\":\"normal\",\"freeAndCached\":123,\"available\":456}', flush=True)"):
                 sampler.write_text(f"#!/usr/bin/env python3\nimport time\n{sample}\ntime.sleep(10)\n")
                 sampler.chmod(0o755)
                 with (self.subTest(sample=sample), patch.object(smoke, "HOST", host),
@@ -96,7 +147,7 @@ class ChatCheckTests(unittest.TestCase):
             host.write_text("#!/usr/bin/env python3\ninput()\n")
             host.chmod(0o755)
             sampler.write_text("#!/usr/bin/env python3\nimport time\nwhile True:\n"
-                               " print('{\"pressure\":\"normal\",\"freeAndCached\":123}', flush=True)\n time.sleep(0.05)\n")
+                               " print('{\"pressure\":\"normal\",\"freeAndCached\":123,\"available\":456}', flush=True)\n time.sleep(0.05)\n")
             sampler.chmod(0o755)
             with (patch.object(smoke, "HOST", host), patch.object(smoke, "SAMPLER", sampler),
                   patch.object(smoke, "probe", slow_cases), patch.object(smoke, "WATCHDOG_SECONDS", 0.6),
@@ -164,6 +215,7 @@ class ChatCheckTests(unittest.TestCase):
                           dict(type="complete", usage=dict(inputTokens=100, outputTokens=2)))
         host = SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO("1\n" + "\n".join(map(json.dumps, events))))
         requests = []
+        timeouts = []
 
         @contextmanager
         def http(port, route, key, payload=None, *, timeout=None):
@@ -172,6 +224,7 @@ class ChatCheckTests(unittest.TestCase):
             else:
                 reply = replies[len(requests)]
                 requests.append(copy.deepcopy(payload["messages"]))
+                timeouts.append(timeout)
                 if reply is None:
                     raise RuntimeError("The prompt and output require 9000 tokens. The loaded context has 8192.")
                 yield [chunk(reply), stop(prompt_eval_count=100)], smoke.clock()
@@ -182,6 +235,8 @@ class ChatCheckTests(unittest.TestCase):
         self.assertIn("Check 9/9", log.getvalue())
         self.assertNotIn("Parcel 42 |", log.getvalue())
         self.assertEqual(requests, [c["messages"] for c in checks])
+        self.assertEqual(timeouts, [smoke.WATCHDOG_SECONDS] * 3 + [smoke.RETRIEVAL_SECONDS] * 3
+                         + [smoke.WATCHDOG_SECONDS] * 3)
         self.assertEqual(row["status"], "partial")
         self.assertEqual(row["scores"], {
             "conversation_recall": dict(correct=1, scored=3, total=3, accuracy=1/3),
@@ -189,6 +244,17 @@ class ChatCheckTests(unittest.TestCase):
             "multi_step_reasoning": dict(correct=3, scored=3, total=3, accuracy=1)})
         self.assertEqual(row["cases"][4]["requiredTokens"], 9000)
         self.assertIn("2/2 (1 unscored)", context_checks.describe(row["scores"]))
+        self.assertIn("Unscored · need 9,000 tokens", log.getvalue())
+
+    def test_long_directory_mismatch_reports_only_the_exact_code_in_the_prompt(self):
+        check = smoke.context_test(2235)["cases"][3]
+        self.assertIn("parcel 223?", check["messages"][-1]["content"])
+        self.assertEqual(check["expected"], "865154")
+        reply = dict(status="mismatch", reply="438780")
+        self.assertEqual(context_checks.matched_parcel(check, reply), "Parcel 2233")
+        self.assertIsNone(context_checks.matched_parcel(check, dict(reply, reply="438780.")))
+        self.assertIsNone(context_checks.matched_parcel(check, dict(reply, status="truncated")))
+        self.assertIsNone(context_checks.matched_parcel(smoke.context_test(64)["cases"][3], reply))
 
     def test_no_score_when_a_check_cannot_run(self):
         rows = [dict(skill="context_retrieval", status=s)
@@ -255,6 +321,8 @@ class ChatCheckTests(unittest.TestCase):
 
     def test_transport_and_identity_errors_cannot_be_reported_as_answers(self):
         for lines in [[chunk("42")], [chunk("42"), stop(), stop()], [chunk("42"), stop("cancelled")],
+                      ["null"], ["[]"], [chunk(message=None)], [chunk(message={"role": "assistant", "content": 42})],
+                      [chunk(message={})], [chunk(error={})], [chunk(done=True)],
                       [chunk("42", model="other"), stop()], [chunk("42"), stop(eval_count=129)],
                       [chunk("42"), stop(eval_count=0)], [chunk("42"), stop(done="true")],
                       [chunk("42"), stop(eval_count=True)], [chunk("42"), stop(prompt_eval_count=2.5)],
@@ -286,10 +354,14 @@ class ChatCheckTests(unittest.TestCase):
         test = smoke.context_test(64)
         cases = [dict(id=c["id"], skill=c["skill"], status="pass", answer=c["expected"],
                       input_tokens=100, output_tokens=6, reply_ns=100, ttft_ns=70) for c in test["cases"]]
-        record = dict(status="complete", cases=cases, scores=context_checks.scores(cases), context_tokens=4096)
+        record = dict(status="complete", cases=cases, scores=context_checks.scores(cases), **measurements())
         smoke.validate_trial(test, record)
         for change in [
             lambda r: r.update(status="partial"),
+            lambda r: r.update(memory_samples=1),
+            lambda r: r.update(min_free_cached_bytes=501),
+            lambda r: r.update(weight_bytes=False),
+            lambda r: r.pop("tested_at"),
             lambda r: r["cases"].pop(),
             lambda r: r["cases"].__setitem__(0, r["cases"][1]),
             lambda r: r["cases"][2].update(skill="context_retrieval"),
@@ -300,6 +372,7 @@ class ChatCheckTests(unittest.TestCase):
             lambda r: r["cases"][7].update(ttft_ns=101),
             lambda r: r["cases"][8].update(input_tokens=4097),
             lambda r: r["scores"]["context_retrieval"].update(correct=1234),
+            lambda r: r["scores"]["conversation_recall"].update(accuracy=True),
             lambda r: r["scores"]["conversation_recall"].update(scored=1),
         ]:
             corrupted = copy.deepcopy(record)
@@ -324,6 +397,12 @@ class ChatCheckTests(unittest.TestCase):
                    memory=dict(samples=4, startAvailable=100, minAvailable=50, startFreeAndCached=70,
                                minFreeAndCached=40, peakPressure="normal"))
         result = smoke.result(pin, row)
+        smoke.validate_trial(smoke.TEST, result)
+        for key in ("resource", "load_ns", "attempted_context_tokens", "min_available_bytes"):
+            truncated = result.copy()
+            del truncated[key]
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                smoke.validate_trial(smoke.TEST, truncated)
         self.assertEqual((result["resource"], result["required_metal_bytes"], result["metal_limit_bytes"]),
                          ("metal", 200, 150))
         self.assertEqual((result["required_system_bytes"], result["system_limit_bytes"]), (220, 250))
@@ -339,7 +418,7 @@ class ChatCheckTests(unittest.TestCase):
             pin = dict(id="tiny", display_name="Tiny", repository="example/tiny", quantization="Q8_0",
                        file="tiny.gguf", size=1, sha256="a" * 64)
             trial = smoke.identity(pin) | dict(status="pass", answer="42", input_tokens=10, output_tokens=2,
-                                                context_tokens=4096, reply_ns=200, ttft_ns=50)
+                                                reply_ns=200, ttft_ns=50, **measurements())
             prior = dict(test=smoke.TEST, machine=dict(id="mac-01", chip="Test", memory_bytes=2**30),
                          run=dict(id="test", hancho_revision="a" * 40), results=[trial])
             smoke.save(report, prior)

@@ -170,6 +170,41 @@ class EvalTaskTests(unittest.TestCase):
             self.assertEqual([call.args for call in request.call_args_list], [("list",)] * 2)
             self.measure.assert_not_called()
 
+    def test_explicit_local_and_already_recorded_pins_do_not_need_a_live_peer(self):
+        self.install(self.fast)
+        args = ("--remote", "mac:/Models", "--model", "fast")
+        with patch.object(weights.Remote, "request", side_effect=weights.DownloadError("offline")) as request:
+            self.invoke(*args)
+            (self.models / self.fast["file"]).unlink()
+            self.invoke(*args)
+            self.invoke(*args, "--plan")
+            self.measure.assert_called_once()
+            request.assert_not_called()
+
+    def test_explicit_missing_model_remains_pending_until_installed(self):
+        self.install(self.fast)
+        args = ("--model", "fast", "--model", "best")
+        with self.assertRaisesRegex(SystemExit, "missing or invalid weights: best"):
+            self.invoke(*args)
+        [path] = Path("dist/evals").glob("*.json")
+        self.assertEqual([r["model_id"] for r in json.loads(path.read_text())["results"]], ["fast"])
+        self.install(self.best)
+        self.invoke(*args)
+        self.assertEqual([c.args[1] for c in self.measure.call_args_list], ["fast", "best"])
+
+    def test_bad_checksum_does_not_load_or_overwrite_that_model_or_block_other_trials(self):
+        self.install(self.fast)
+        bad = self.models / self.best["file"]
+        bad.write_bytes(b"x" * self.best["size"])
+        with self.assertRaisesRegex(SystemExit, "missing or invalid weights: best"):
+            self.invoke()
+        self.assertIn("Wrong size or SHA-256", self.errors.getvalue())
+        self.assertEqual(bad.read_bytes(), b"x" * self.best["size"])
+        self.assertEqual([c.args[1] for c in self.measure.call_args_list], ["fast"])
+        self.install(self.best)
+        self.invoke()
+        self.assertEqual([c.args[1] for c in self.measure.call_args_list], ["fast", "best"])
+
     def test_explicit_options_allow_a_recheck_and_reject_changed_identity(self):
         self.install(self.fast)
         path = self.root / "new reports" / "result.json"
@@ -243,7 +278,7 @@ class EvalTaskTests(unittest.TestCase):
             self.assertIn("1 queued", self.log.getvalue())
             self.assertNotIn("best", self.log.getvalue())
             self.invoke(*args)
-            self.assertEqual([call.args for call in request.call_args_list], [("list",)] * 2)
+            request.assert_not_called()
         self.install(self.best)
         self.invoke()
         self.assertEqual([c.args[1] for c in self.measure.call_args_list], ["fast", "best"])
@@ -360,6 +395,7 @@ class StagingTests(unittest.TestCase):
     def test_remote_disconnect_discards_partial_file(self):
         with patch.object(subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout="two.gguf\n")):
             remote = weights.Remote("mac:/models")
+            self.assertEqual(remote.files, {"two.gguf"})
 
         def disconnect(command, cwd, **kwargs):
             (cwd / "two.gguf").write_bytes(b"partial")

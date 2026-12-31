@@ -55,6 +55,8 @@ change the prompts or expected answers in another case.
 Only retrieval uses the 64–4096 record setting. The other two checks stay
 short and identical across sizes. Token counts depend on the tokenizer.
 Compare each case’s `input_tokens` with the model’s `context_tokens`.
+If a wrong code exactly matches another entry, the runner names that parcel
+so you can see which part of the directory supplied the answer.
 
 Each score is correct replies divided by scored cases. Replies must match
 exactly after trimming whitespace. Empty and truncated replies count as
@@ -68,8 +70,9 @@ The local `context-skills-v1` reports under `dist/evals/context/` include
 the exact histories and expected answers in `test.cases`, per-model
 `scores`, and replies, token counts and timings in each model’s `cases`.
 Match cases by ID. Each request allows 128 output tokens. Loading and each
-request get separate five-minute timeouts so multiple long prompts can
-finish. A stalled memory monitor stops the trial. Repeat the same command to
+request have independent timeouts. Retrieval allows the Local API’s full
+ten minutes to process a long prompt. Other checks and loading each allow
+five minutes. A stalled memory monitor stops the trial. Repeat the command to
 resume or specify a fresh `--run-id` to retest. These reports are separate
 from earlier conversation reports and the single-turn catalog importer.
 
@@ -103,7 +106,8 @@ Existing `user@host:/folder` arguments still work. The username is ignored.
 The helper uses Tailscale device names or IPv4 addresses. No SSH login or
 mounted volume is needed.
 
-The preview requests only filenames. During a run, Hancho stages the
+The preview requests only filenames. When every selected model is already
+installed or recorded, the peer can be offline. During a run, Hancho stages the
 required remote files in the local folder, verifies their sizes and SHA-256
 checksums, and removes the copies after each trial. Use `--keep` to retain
 verified copies locally. If the connection fails, restore access and repeat
@@ -161,7 +165,9 @@ mise eval /Volumes/Builds/Models --download
   still receive a load attempt. The task tries each missing file up to three
   times, resuming partial transfers when possible. It reports any remaining
   transfer failures separately, continues to other variants and exits with a
-  nonzero status if downloads remain outstanding.
+  nonzero status if downloads remain outstanding. A missing file or checksum
+  mismatch leaves that variant pending. Check the named file before retrying.
+  Existing files are never overwritten.
 
 ### Find and resume a report
 
@@ -235,14 +241,14 @@ measurement, give `mise eval` a new `--run-id`.
   saves the result before continuing.
   A fatal signal during loading saves a `load_crash` result with just the
   pin, timestamp and signal. It stops the runner for investigation.
-- An unexpected host exit during load, a five-minute watchdog timeout or a
-  critical pressure interruption leaves the trial unfinished. The runner
+- An unexpected host exit during startup, load or generation, a watchdog
+  timeout or a critical pressure interruption leaves the trial unfinished. The runner
   prints the cause, removes temporary files and checks memory before moving
   on. It waits up to 30 seconds for critical pressure to drop to warning or
   normal. If any trials were interrupted, the command lists their IDs and
   exits with a nonzero status after the sweep.
-- Persistent critical pressure, a broken memory sampler, explicit termination
-  and malformed streams still stop the run. Keep process logs local.
+- Persistent critical pressure, a broken memory sampler, explicit termination,
+  fatal signals and malformed streams stop the run. Keep process logs local.
 - `addition-v1` asks “What is 17 + 25? Reply with only the number.” with
   `think=false` and a 128-token cap. A normal stop with exactly `42` after
   trimming whitespace passes. A correct equation with extra text is a

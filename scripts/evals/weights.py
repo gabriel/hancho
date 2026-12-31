@@ -1,6 +1,7 @@
 """Resolve the locked catalog and stage one verified model at a time."""
 
 from contextlib import closing, contextmanager
+from functools import cached_property
 import json
 import os
 from pathlib import Path
@@ -27,6 +28,10 @@ class DownloadError(RuntimeError):
     """A pin could not be staged. Other variants can still be checked."""
 
 
+class WeightError(ValueError):
+    """Missing or corrupt files for a single pin. Do not load or overwrite them."""
+
+
 class Remote:
     """Read one folder shared by a Tailscale peer running mise eval-serve."""
 
@@ -37,8 +42,12 @@ class Remote:
             raise ValueError("Expected --remote host:/absolute/model/folder")
         # Accept existing user@host commands. Access is granted to the device.
         self.host = host.split("@")[-1]
+
+    @cached_property
+    def files(self):
+        # A fully local or already completed selection can run with the peer offline.
         progress(f"Listing GGUFs on {self.host} in {self.path} over Tailscale")
-        self.files = set(self.request("list").splitlines())
+        return set(self.request("list").splitlines())
 
     def request(self, action, *args, cwd=None):
         helper = Path("dist/eval-remote").resolve()
@@ -115,7 +124,7 @@ def verify(directory, model):
         path = directory / part["filename"]
         progress(f"Checking size and SHA-256 of {path.name}")
         if path.stat().st_size != part["size_bytes"] or compare.digest(path) != part["sha256"]:
-            raise ValueError(f"Wrong size or SHA-256 for {path.name}")
+            raise WeightError(f"Wrong size or SHA-256 for {path.name}")
 
 
 def download_files(path, model):
@@ -161,7 +170,7 @@ def prepared(directory, model, download_from=None, keep=False, remote=None):
         yield directory
         return
     if download and not download_from:
-        raise FileNotFoundError(f"Missing files for {model['id']} in {directory}. Use --download to fetch them.")
+        raise WeightError(f"Missing files for {model['id']} in {directory}. Use --download to fetch them.")
     parts = download_files(download_from, model) if download else artifacts(model)
     directory.mkdir(exist_ok=True)
     if shutil.disk_usage(directory).free < needed + 2**30:

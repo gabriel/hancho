@@ -16,18 +16,16 @@ import subprocess
 import sys
 import tempfile
 
+if __package__:
+    from .report_checks import unique_fields
+else:
+    from report_checks import unique_fields
+
 ROOT = Path(__file__).resolve().parents[2]
 EVALS = ROOT / "website/public/evals"
 DATABASE = Path("Sources/ModelCatalog/catalog-v2.sqlite")
 DATA = Path("catalog/data")
 INDEX = "chat-runs.json"
-
-
-def unique_fields(pairs):
-    obj = dict(pairs)
-    if len(obj) != len(pairs):
-        raise ValueError("Duplicate JSON field")
-    return obj
 
 
 def encode(value):
