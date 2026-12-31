@@ -28,11 +28,19 @@ struct ChatWindow: View {
             .navigationTitle("Hancho")
             .toolbar { toolbar }
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-            .overlay(alignment: .top) {
-                // Extend the workspace through the title bar and over the transcript's top edge.
-                Color.clear.frame(height: 1)
-                    .background(FritzWindowStyle.workspaceBackground, ignoresSafeAreaEdges: .top)
-                    .allowsHitTesting(false)
+            .overlay {
+                GeometryReader { geometry in
+                    let top = geometry.safeAreaInsets.top
+                    if top > 0 {
+                        Rectangle()
+                            .fill(.ultraThinMaterial)
+                            .mask(LinearGradient(colors: [.black, .black, .clear],
+                                                 startPoint: .top, endPoint: .bottom))
+                            .frame(height: top + 12)
+                            .offset(y: -top)
+                    }
+                }
+                .allowsHitTesting(false)
             }
             .tint(preferences.theme.accent)
             .containerBackground(FritzWindowStyle.workspaceBackground, for: .window)
