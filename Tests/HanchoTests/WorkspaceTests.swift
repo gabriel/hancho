@@ -112,7 +112,11 @@ import XCTest
             XCTAssertEqual(model.size, size)
             XCTAssertEqual(model.residentWeightBytes, size - 11_520_258_048)
             XCTAssertNil(model.localEvaluation)
-            XCTAssertFalse(try XCTUnwrap(model.hardwareVerifications).isEmpty)
+            if quant == "UD-Q4_K_XL" {
+                XCTAssertNil(model.hardwareVerifications)
+            } else {
+                XCTAssertTrue(try XCTUnwrap(model.hardwareVerifications).contains { $0.chip == "Apple M2 Pro" })
+            }
             XCTAssertEqual(model.comparison.score?.configuration, "Qwen4 35B A3B (Xhigh)")
             XCTAssertEqual(model.comparison.score?.points, 24)
         }

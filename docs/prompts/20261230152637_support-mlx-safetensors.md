@@ -31,3 +31,7 @@ move the MLX and Safetensors models into the shared model catalog too so they ca
 ## Delegated prompt for GPT-6 Luna
 
 Monitor gabriel/hancho PR #84 after the shared checkpoint catalog update through completion. Follow AGENTS.md, use runner-ci for app launches and GUI tests, fix failures, commit and push necessary changes, and monitor the updated checks. Report results and blockers. Do not merge.
+
+## Follow-up for GPT-6 Luna
+
+I checked catalog 59 and corrected the Qwen4 assertion for the unmeasured Q4 variant, and removed a duplicate entry from an unrelated prompt log. Monitor the latest Hancho push through completion. Do not edit unrelated prompt logs. Report any failures to me before changing files.
