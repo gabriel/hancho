@@ -122,6 +122,7 @@ struct MemoryMenuView: View {
             if menu.board.options.amount == .left, ram.fraction != nil {
                 RecoveryBar(usage: .init(system: menu.board.sample.system, appEstimate: menu.recoveryPreview.bytes),
                             peak: ram.peak, currentTint: ram.level == .regular ? .primary : ram.tint)
+                    .contentShape(Rectangle())
             } else {
                 VStack(spacing: 8) {
                     HStack {
@@ -131,6 +132,7 @@ struct MemoryMenuView: View {
                     }
                     MemoryUsageBar(fraction: ram.fraction ?? 0, tint: ram.tint, peak: ram.peak)
                 }
+                .contentShape(Rectangle())
             }
         }
         .help(ram.help)
