@@ -78,7 +78,14 @@ Expand an app to see its helpers and child processes. Hancho associates
 processes by app bundle and parent process. Independent jobs with the
 same executable name, such as ten Ruby processes, share one row. Expand
 the row to select individual jobs by process ID. Hancho excludes itself,
-Finder, other users’ processes and system services.
+Finder, other users’ processes and system services from close requests.
+
+macOS tracks VM memory separately from the app that started the VM.
+Search for **Tart** to see **Virtual Machine Service for Tart** when
+macOS supplies that name. Expand the row for each VM’s footprint and
+process ID. These rows are sorted by footprint and show **—** under
+**Could free**. Shut down the VM through its host app or command-line tool,
+then refresh. Hancho never sends a stop request to a VM service.
 
 **Memory** shows the group’s memory footprint. **Could free** estimates
 how much physical RAM closing the group would release. For each process,
@@ -90,7 +97,7 @@ the Mac, a process with 80 MiB of that data gets a 20 MiB estimate for it.
 
 If compression readings are unavailable, Hancho uses the smaller of resident
 size and footprint. **Other** is the pageable RAM left after counting the
-listed processes’ resident memory. Only their share of compressor RAM adds
+closable processes’ resident memory. Only their share of compressor RAM adds
 to **After recovery**. Shared pages, swap and helpers that stay open can
 change the actual gain.
 

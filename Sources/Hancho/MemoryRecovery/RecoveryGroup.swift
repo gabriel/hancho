@@ -27,6 +27,12 @@ struct RecoveryProcess: Identifiable, Sendable {
 
     var name: String { (id.executable as NSString).lastPathComponent }
 
+    var isVirtualMachineService: Bool {
+        let service = "com.apple.Virtualization.VirtualMachine"
+        return id.executable.hasPrefix("/System/Library/Frameworks/Virtualization.framework/") &&
+            id.executable.hasSuffix("/XPCServices/\(service).xpc/Contents/MacOS/\(service)")
+    }
+
     var estimate: RecoveryEstimate {
         estimateWithCompression ?? RecoveryEstimate(resident: min(footprint, resident))
     }
@@ -86,6 +92,12 @@ struct RecoveryGroup: Identifiable, Sendable {
     enum ID: Hashable, Sendable {
         case app(String)
         case command(String)
+        case virtualMachines(String)
+
+        var isReadOnly: Bool {
+            if case .virtualMachines = self { return true }
+            return false
+        }
     }
 
     let id: ID
@@ -96,10 +108,17 @@ struct RecoveryGroup: Identifiable, Sendable {
     let targets: [RecoveryProcess.ID]
 
     var footprint: UInt64 { processes.reduce(0) { $0 + $1.footprint } }
-    var estimate: RecoveryEstimate { processes.reduce(RecoveryEstimate()) { $0 + $1.estimate } }
+    var estimate: RecoveryEstimate {
+        guard !id.isReadOnly else { return RecoveryEstimate() }
+        return processes.reduce(RecoveryEstimate()) { $0 + $1.estimate }
+    }
+
+    private var sortBytes: UInt64 { id.isReadOnly ? footprint : estimate.total }
 
     func selected(in selection: Set<RecoveryProcess.ID>) -> Self? {
         switch id {
+        case .virtualMachines:
+            return nil
         case .app:
             return selection.isSuperset(of: targets) ? self : nil
         case .command:
@@ -109,7 +128,8 @@ struct RecoveryGroup: Identifiable, Sendable {
         }
     }
 
-    static func groups(processes: [RecoveryProcess], apps: [RecoveryApp], ownPID: pid_t) -> [Self] {
+    static func groups(processes: [RecoveryProcess], apps: [RecoveryApp], ownPID: pid_t,
+                       vmServiceName: (pid_t) -> String? = { _ in nil }) -> [Self] {
         let byPID = Dictionary(processes.map { ($0.id.pid, $0) }, uniquingKeysWith: { _, last in last })
         let ownBundle = byPID[ownPID]?.bundle
         let running = apps.filter { app in
@@ -119,7 +139,12 @@ struct RecoveryGroup: Identifiable, Sendable {
         let byAppPID = Dictionary(running.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
 
         func groupID(for process: RecoveryProcess) -> ID? {
-            guard process.id.pid > 1 else { return nil }
+            guard process.id.pid > 1, process.id.pid != ownPID else { return nil }
+            // launchd hosts these XPC services independently of the VM launcher.
+            // The system's display name identifies the host, but isn't a quit target.
+            if process.isVirtualMachineService {
+                return .virtualMachines(vmServiceName(process.id.pid) ?? "Virtual Machine Service")
+            }
             var node = process
             var visited = Set<pid_t>()
             while visited.insert(node.id.pid).inserted {
@@ -144,10 +169,15 @@ struct RecoveryGroup: Identifiable, Sendable {
             if let id = groupID(for: process) { members[id, default: []].append(process) }
         }
         return members.compactMap { id, entries -> Self? in
+            func sortBytes(_ process: RecoveryProcess) -> UInt64 {
+                id.isReadOnly ? process.footprint : process.estimate.total
+            }
             let sorted = entries.sorted {
-                $0.estimate.total == $1.estimate.total ? $0.id.pid < $1.id.pid : $0.estimate.total > $1.estimate.total
+                sortBytes($0) == sortBytes($1) ? $0.id.pid < $1.id.pid : sortBytes($0) > sortBytes($1)
             }
             switch id {
+            case .virtualMachines(let name):
+                return Self(id: id, name: name, processes: sorted, targets: [])
             case .app(let bundle):
                 guard let roots = byBundle[bundle], let app = roots.first else { return nil }
                 let targets = roots.compactMap { byPID[$0.pid]?.id }
@@ -156,7 +186,7 @@ struct RecoveryGroup: Identifiable, Sendable {
                 return Self(id: id, name: name, processes: sorted, targets: sorted.map(\.id))
             }
         }.sorted {
-            if $0.estimate.total != $1.estimate.total { return $0.estimate.total > $1.estimate.total }
+            if $0.sortBytes != $1.sortBytes { return $0.sortBytes > $1.sortBytes }
             return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
     }

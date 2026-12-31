@@ -47,7 +47,9 @@ enum RecoveryProcesses {
             }
         }
         let apps = NSWorkspace.shared.runningApplications.compactMap(RecoveryApp.init)
-        return RecoveryGroup.groups(processes: processes, apps: apps, ownPID: getpid())
+        return RecoveryGroup.groups(processes: processes, apps: apps, ownPID: getpid()) { pid in
+            NSRunningApplication(processIdentifier: pid)?.localizedName
+        }
     }
 
     static func compressedBytes(_ pid: pid_t) -> UInt64? {
@@ -97,6 +99,8 @@ enum RecoveryProcesses {
     static func requestClose(_ id: RecoveryProcess.ID, in group: RecoveryGroup.ID) -> Bool {
         guard id.pid > 1, id.pid != getpid() else { return false }
         switch group {
+        case .virtualMachines:
+            return false
         case .app(let bundle):
             guard let app = NSRunningApplication(processIdentifier: id.pid),
                   RecoveryApp(app)?.bundle == bundle, read(id.pid)?.id == id else { return false }

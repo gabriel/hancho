@@ -10,6 +10,9 @@ import XCTest
     static let browser = "/Applications/Safari.app"
     static let editor = "/System/Applications/TextEdit.app"
     static let ruby = "/opt/homebrew/bin/ruby"
+    static let vmService = "/System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/" +
+        "com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine"
+    static let tartService = "Virtual Machine Service for Tart"
     static let apps = [
         RecoveryApp(pid: 20, name: "Safari", bundle: browser),
         RecoveryApp(pid: 30, name: "TextEdit", bundle: editor)
@@ -159,6 +162,47 @@ import XCTest
         XCTAssertEqual(Set(sent.map(\.pid)), [20, 100, 101])
     }
 
+    func testVirtualMachinesShowFullFootprintWithoutBecomingCloseTargets() throws {
+        let bundle = "/Users/test/Applications/tart.app"
+        let launcher = Fixture.process(40, "\(bundle)/Contents/MacOS/tart", size: 14)
+        let processes = [
+            launcher,
+            Fixture.process(41, Fixture.vmService, size: 3_072),
+            Fixture.process(42, Fixture.vmService, size: 8_192, resident: 100),
+            Fixture.process(43, Fixture.vmService, size: 512)
+        ]
+        let groups = RecoveryGroup.groups(processes: processes, apps: [
+            RecoveryApp(pid: 40, name: "Tart", bundle: bundle)
+        ], ownPID: 88) { pid in
+            pid == 43 ? "Virtual Machine Service for Another App" : Fixture.tartService
+        }
+        XCTAssertEqual(groups.count, 3)
+        let vms = try XCTUnwrap(groups.first)
+        XCTAssertEqual(vms.name, Fixture.tartService)
+        XCTAssertEqual(vms.footprint, 11 << 30)
+        XCTAssertEqual(vms.processes.map(\.id.pid), [42, 41])
+        XCTAssertTrue(vms.targets.isEmpty)
+        XCTAssertEqual(vms.estimate.total, 0)
+        let estimate = groups.reduce(RecoveryEstimate()) { $0 + $1.estimate }
+        XCTAssertEqual(estimate.total, launcher.estimate.total)
+        let usage = RecoveryBreakdown(system: Fixture.system, appEstimate: estimate)
+        let plan = RecoveryPlan(groups: groups, selection: Set(processes.map(\.id)), usage: usage)
+        XCTAssertEqual(plan.groups.map(\.id), [.app(bundle)])
+        XCTAssertEqual(plan.estimate, launcher.estimate.total)
+        XCTAssertEqual(plan.send(validating: groups) { _, _ in true }, [launcher.id])
+    }
+
+    func testAnonymousVMIsVisibleWithoutALauncherAndUnrelatedServicesStayHidden() {
+        let groups = RecoveryGroup.groups(processes: [
+            Fixture.process(50, Fixture.vmService),
+            Fixture.process(51, "/opt/tools" + Fixture.vmService),
+            Fixture.process(52, Fixture.vmService + "Helper")
+        ], apps: [], ownPID: 88)
+        XCTAssertEqual(groups.map(\.name), ["Virtual Machine Service"])
+        XCTAssertEqual(groups.flatMap(\.processes).map(\.id.pid), [50])
+        XCTAssertTrue(groups.flatMap(\.targets).isEmpty)
+    }
+
     func testTerminalProcessesStayIndependentAndSystemServicesAndHanchoAreExcluded() {
         let shell = "/System/Applications/Utilities/Terminal.app"
         let processes = [
@@ -296,7 +340,11 @@ import XCTest
 
 extension ChatWindowTests {
     func testMemoryRecoveryWindowAndConfirmationUseOnlyFixtureProcesses() async throws {
-        let model = MemoryRecovery(scan: { RecoveryFixture.groups }, readSystem: { RecoveryFixture.system },
+        let groups = RecoveryGroup.groups(
+            processes: RecoveryFixture.processes + [RecoveryFixture.process(41, RecoveryFixture.vmService, size: 768)],
+            apps: RecoveryFixture.apps, ownPID: 88
+        ) { _ in RecoveryFixture.tartService }
+        let model = MemoryRecovery(scan: { groups }, readSystem: { RecoveryFixture.system },
                                    request: { _, _ in XCTFail("Review must not close anything"); return false })
         let host = NSHostingController(rootView: MemoryRecoveryView(recovery: model))
         let window = NSWindow(contentViewController: host)

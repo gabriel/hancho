@@ -85,11 +85,19 @@ struct MemoryRecoveryView: View {
 
     private func row(_ group: RecoveryGroup, usage: RecoveryBreakdown) -> some View {
         let count = group.processes.count
+        let detail = group.id.isReadOnly
+            ? (count == 1 ? "1 VM · Shut down manually" : "\(count) VMs · Shut down manually")
+            : (count == 1 ? "1 process" : "\(count) processes")
         let open = expanded.contains(group.id)
         return HStack(spacing: 10) {
-            Toggle(group.name, sources: group.targets.map { binding($0) }, isOn: \.self)
-                .toggleStyle(.checkbox)
-                .labelsHidden()
+            if group.id.isReadOnly {
+                Image(systemName: "info.circle").foregroundStyle(.secondary)
+                    .help("Shut down virtual machines in their host app or command-line tool to free memory.")
+            } else {
+                Toggle(group.name, sources: group.targets.map { binding($0) }, isOn: \.self)
+                    .toggleStyle(.checkbox)
+                    .labelsHidden()
+            }
             Button {
                 if open { expanded.remove(group.id) } else { expanded.insert(group.id) }
             } label: {
@@ -101,11 +109,11 @@ struct MemoryRecoveryView: View {
                     icon(group).frame(width: 30, height: 30).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(group.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                        Text(count == 1 ? "1 process" : "\(count) processes")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Text(detail).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 2)
-                    columns(MemoryReading.bytes(group.footprint), MemoryReading.bytes(usage.cappedEstimate(group.estimate)))
+                    columns(MemoryReading.bytes(group.footprint),
+                            group.id.isReadOnly ? "—" : MemoryReading.bytes(usage.cappedEstimate(group.estimate)))
                 }
                 .contentShape(Rectangle())
             }
@@ -122,6 +130,8 @@ struct MemoryRecoveryView: View {
             Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable()
         case .command:
             Image(systemName: "terminal.fill").font(.system(size: 24)).foregroundStyle(.secondary)
+        case .virtualMachines:
+            Image(systemName: "desktopcomputer").font(.system(size: 24)).foregroundStyle(.secondary)
         }
     }
 
@@ -131,11 +141,12 @@ struct MemoryRecoveryView: View {
                 Toggle("Select \(group.name) PID \(process.id.pid)", isOn: binding(process.id))
                     .toggleStyle(.checkbox).labelsHidden()
             }
-            Text(process.name).lineLimit(1).truncationMode(.middle)
+            Text(group.id.isReadOnly ? "Virtual machine" : process.name).lineLimit(1).truncationMode(.middle)
                 .help(process.id.executable)
             Text("PID \(String(process.id.pid))").foregroundStyle(.secondary).fixedSize()
             Spacer(minLength: 2)
-            columns(MemoryReading.bytes(process.footprint), MemoryReading.bytes(usage.cappedEstimate(process.estimate)))
+            columns(MemoryReading.bytes(process.footprint),
+                    group.id.isReadOnly ? "—" : MemoryReading.bytes(usage.cappedEstimate(process.estimate)))
         }
         .font(.callout)
         .padding(.leading, 46)
@@ -222,6 +233,8 @@ private struct RecoveryConfirmation: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(plan.groups) { group in
                 switch group.id {
+                case .virtualMachines:
+                    EmptyView()
                 case .app:
                     Text(group.targets.count == 1 ? "Quit \(group.name)" : "Quit \(group.name) (\(group.targets.count))")
                         .fontWeight(.medium)
