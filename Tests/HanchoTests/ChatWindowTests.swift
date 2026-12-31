@@ -799,6 +799,24 @@ import XCTest
         await workspace.shutdown()
     }
 
+    func testCatalogStartsWithGGUFAndRevealsOnlyTheRequestedFormat() async throws {
+        let (workspace, window, _) = try modelsWindow()
+        defer { close(window) }
+        try await capture(window, name: "format-default")
+        let gguf = try listings(in: modelList(in: window)).flatMap { $0 }
+        XCTAssertEqual(Set(gguf), Set(workspace.catalogModels(for: .gguf).filter { !$0.isArchived }.map(\.name)))
+        for format in [ModelFormat.mlx, .safetensors] {
+            let models = workspace.catalogModels(for: format)
+            let model = try XCTUnwrap(models.first)
+            workspace.catalogRequest = SetupRequest(model: model, target: workspace.modelTarget)
+            try await capture(window, name: "format-" + format.rawValue, afterDisclosure: true)
+            let list = try modelList(in: window)
+            XCTAssertEqual(try modelName(at: XCTUnwrap(list.selectedRowIndexes.first), in: list), model.name)
+            XCTAssertEqual(Set(try listings(in: list).flatMap { $0 }), Set(models.map(\.name)))
+        }
+        await workspace.shutdown()
+    }
+
     func testPickerOpensExactCatalogVariantAndKeepsSavedFilters() async throws {
         let (workspace, window, defaults) = try modelsWindow()
         defer { close(window) }
@@ -961,7 +979,7 @@ import XCTest
         defaults.set("Families", forKey: "localModels.layout")
         try await capture(window, name: "families-by-score")
         let list = try modelList(in: window)
-        let qwen = workspace.models.filter { $0.family == "Qwen" && !$0.isArchived }
+        let qwen = workspace.catalogModels(for: .gguf).filter { $0.family == "Qwen" && !$0.isArchived }
         let names = Set(qwen.map(\.name))
         let qwen4 = qwen.filter { $0.comparison.version?.split(separator: ".").first == "4" }
         let four = try XCTUnwrap(qwen4.first { $0.id == "qwen4-35b-a3b-iq3_xxs" })
@@ -1095,7 +1113,7 @@ import XCTest
         try await capture(window, name: "sort-score")
         XCTAssertEqual(try sortButton().title, "Score")
         let list = try modelList(in: window)
-        let current = workspace.models.filter { !$0.isArchived }
+        let current = workspace.catalogModels(for: .gguf).filter { !$0.isArchived }
         let byName = Dictionary(uniqueKeysWithValues: current.map { ($0.name, $0.comparison) })
         func visibleModels() throws -> [LocalModelComparison] {
             try listings(in: list).flatMap { $0 }.map { try XCTUnwrap(byName[$0]) }

@@ -1,0 +1,388 @@
+[
+  {
+    "id": "mlx-qwen2.5-0.5b-instruct-4bit",
+    "name": "Qwen 2.5 0.5B Instruct (MLX 4-bit)",
+    "family": "Qwen",
+    "format": "MLX",
+    "quantization": "4-bit",
+    "context": 32768,
+    "memory_gb": 8,
+    "repository": "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
+    "revision": "a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3",
+    "model_specs": {
+      "version": "2.5",
+      "parameters_b": 0.494,
+      "active_parameters_b": 0.494
+    },
+    "kv_cache_estimate": {
+      "tokens": 32768,
+      "standard_bytes": 402653184
+    },
+    "files": [
+      {
+        "file": "model.safetensors",
+        "size": 278064920,
+        "sha256": "ddffab9cbc7bf6dde941c6724841eeca8981fcfa81ca20ff8efff1396326d153"
+      },
+      {
+        "file": "config.json",
+        "size": 783,
+        "sha256": "b045e57ea90b8f1b35f89f954b176a5c1faa02bd0af2c89bcec191239d66cef4"
+      },
+      {
+        "file": "model.safetensors.index.json",
+        "size": 44209,
+        "sha256": "54001cb4c11197119c206dde28e7be08e5872aab6c6d271aed339ec77e84f870"
+      },
+      {
+        "file": "tokenizer.json",
+        "size": 7031673,
+        "sha256": "a8506e7111b80c6d8635951a02eab0f4e1a8e4e5772da83846579e97b16f61bf"
+      },
+      {
+        "file": "tokenizer_config.json",
+        "size": 7308,
+        "sha256": "f7c61e32b7a17d19bf8e7037dcb74079a833e53ea9801f24008cac68458f03b7"
+      }
+    ]
+  },
+  {
+    "id": "safetensors-qwen2.5-0.5b-instruct-bf16",
+    "name": "Qwen 2.5 0.5B Instruct (BF16 Safetensors)",
+    "family": "Qwen",
+    "format": "Safetensors",
+    "quantization": "BF16",
+    "context": 32768,
+    "memory_gb": 8,
+    "repository": "Qwen/Qwen2.5-0.5B-Instruct",
+    "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "model_specs": {
+      "version": "2.5",
+      "parameters_b": 0.494,
+      "active_parameters_b": 0.494
+    },
+    "kv_cache_estimate": {
+      "tokens": 32768,
+      "standard_bytes": 402653184
+    },
+    "files": [
+      {
+        "file": "model.safetensors",
+        "size": 988097824,
+        "sha256": "fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe"
+      },
+      {
+        "file": "config.json",
+        "size": 659,
+        "sha256": "18e18afcaccafade98daf13a54092927904649e1dd4eba8299ab717d5d94ff45"
+      },
+      {
+        "file": "generation_config.json",
+        "size": 242,
+        "sha256": "e558847a8b4402616f1273797b015104dc266fe4b520056fca88823ba8f8ebe6"
+      },
+      {
+        "file": "tokenizer.json",
+        "size": 7031645,
+        "sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539"
+      },
+      {
+        "file": "tokenizer_config.json",
+        "size": 7305,
+        "sha256": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583"
+      }
+    ]
+  },
+  {
+    "id": "mlx-qwen2.5-1.5b-instruct-4bit",
+    "name": "Qwen 2.5 1.5B Instruct (MLX 4-bit)",
+    "family": "Qwen",
+    "format": "MLX",
+    "quantization": "4-bit",
+    "context": 32768,
+    "memory_gb": 8,
+    "repository": "mlx-community/Qwen2.5-1.5B-Instruct-4bit",
+    "revision": "8b403126fc14f14cfc99bb4cfa72ecbc129ea677",
+    "model_specs": {
+      "version": "2.5",
+      "parameters_b": 1.544,
+      "active_parameters_b": 1.544
+    },
+    "kv_cache_estimate": {
+      "tokens": 32768,
+      "standard_bytes": 939524096
+    },
+    "files": [
+      {
+        "file": "model.safetensors",
+        "size": 868628559,
+        "sha256": "0979f33d1bc58afcf696d13f57977644e7b11a6f0eec3e631d8e9463d18c0717"
+      },
+      {
+        "file": "config.json",
+        "size": 784,
+        "sha256": "636d3e2a15e8914b8cf82b05cc2288a811f9bd93c3bf1afc00cab701a70b47c0"
+      },
+      {
+        "file": "model.safetensors.index.json",
+        "size": 51569,
+        "sha256": "6b98634d5044f0e2ad45228a374f8445904e571f1082392d08a6ce54f5d517ca"
+      },
+      {
+        "file": "tokenizer.json",
+        "size": 7031673,
+        "sha256": "a8506e7111b80c6d8635951a02eab0f4e1a8e4e5772da83846579e97b16f61bf"
+      },
+      {
+        "file": "tokenizer_config.json",
+        "size": 7308,
+        "sha256": "f7c61e32b7a17d19bf8e7037dcb74079a833e53ea9801f24008cac68458f03b7"
+      }
+    ]
+  },
+  {
+    "id": "safetensors-qwen2.5-1.5b-instruct-bf16",
+    "name": "Qwen 2.5 1.5B Instruct (BF16 Safetensors)",
+    "family": "Qwen",
+    "format": "Safetensors",
+    "quantization": "BF16",
+    "context": 32768,
+    "memory_gb": 8,
+    "repository": "Qwen/Qwen2.5-1.5B-Instruct",
+    "revision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+    "model_specs": {
+      "version": "2.5",
+      "parameters_b": 1.544,
+      "active_parameters_b": 1.544
+    },
+    "kv_cache_estimate": {
+      "tokens": 32768,
+      "standard_bytes": 939524096
+    },
+    "files": [
+      {
+        "file": "model.safetensors",
+        "size": 3087467144,
+        "sha256": "dd924a11b4c220f385b51ffa522daea7c9f3d850e31b162bb5661df483c6d3ee"
+      },
+      {
+        "file": "config.json",
+        "size": 660,
+        "sha256": "98d2ff8cc47488d08a2b0b3acf4eb99ef210779b42bd48605f6b8e36acdbf670"
+      },
+      {
+        "file": "generation_config.json",
+        "size": 242,
+        "sha256": "e558847a8b4402616f1273797b015104dc266fe4b520056fca88823ba8f8ebe6"
+      },
+      {
+        "file": "tokenizer.json",
+        "size": 7031645,
+        "sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539"
+      },
+      {
+        "file": "tokenizer_config.json",
+        "size": 7305,
+        "sha256": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583"
+      }
+    ]
+  },
+  {
+    "id": "mlx-qwen3-0.6b-4bit",
+    "name": "Qwen 3 0.6B (MLX 4-bit)",
+    "family": "Qwen",
+    "format": "MLX",
+    "quantization": "4-bit",
+    "context": 40960,
+    "memory_gb": 8,
+    "repository": "mlx-community/Qwen3-0.6B-4bit",
+    "revision": "73e3e38d981303bc594367cd910ea6eb48349da8",
+    "model_specs": {
+      "version": "3",
+      "parameters_b": 0.596,
+      "active_parameters_b": 0.596
+    },
+    "kv_cache_estimate": {
+      "tokens": 32768,
+      "standard_bytes": 3758096384
+    },
+    "files": [
+      {
+        "file": "model.safetensors",
+        "size": 335450584,
+        "sha256": "392e8d466d56100ada00eb82031fb854297fc9e389b7d303eba3af114e87bce2"
+      },
+      {
+        "file": "config.json",
+        "size": 937,
+        "sha256": "15d3ac26c043ae477273ed5802ee0f0b33bb14f18c9d3dd70910c02d906e3f1f"
+      },
+      {
+        "file": "model.safetensors.index.json",
+        "size": 49731,
+        "sha256": "7b294141456f6904936db03c00bca50fb5f6198f652fe8483f9cd2a1018accfb"
+      },
+      {
+        "file": "tokenizer.json",
+        "size": 11422654,
+        "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+      },
+      {
+        "file": "tokenizer_config.json",
+        "size": 9706,
+        "sha256": "253153d0738ceb4c668d2eff957714dd2bea0b56de772a9fdccd96cbf517e6a0"
+      }
+    ]
+  },
+  {
+    "id": "safetensors-qwen3-0.6b-bf16",
+    "name": "Qwen 3 0.6B (BF16 Safetensors)",
+    "family": "Qwen",
+    "format": "Safetensors",
+    "quantization": "BF16",
+    "context": 40960,
+    "memory_gb": 8,
+    "repository": "Qwen/Qwen3-0.6B",
+    "revision": "c1899de289a04d12100db370d81485cdf75e47ca",
+    "model_specs": {
+      "version": "3",
+      "parameters_b": 0.596,
+      "active_parameters_b": 0.596
+    },
+    "kv_cache_estimate": {
+      "tokens": 32768,
+      "standard_bytes": 3758096384
+    },
+    "files": [
+      {
+        "file": "model.safetensors",
+        "size": 1503300328,
+        "sha256": "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b"
+      },
+      {
+        "file": "config.json",
+        "size": 726,
+        "sha256": "660db3b73d788119c04535e48cf9be5f55bc3100841a718637ae695b442f27dd"
+      },
+      {
+        "file": "generation_config.json",
+        "size": 239,
+        "sha256": "2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2"
+      },
+      {
+        "file": "tokenizer.json",
+        "size": 11422654,
+        "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+      },
+      {
+        "file": "tokenizer_config.json",
+        "size": 9732,
+        "sha256": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101"
+      }
+    ]
+  },
+  {
+    "id": "mlx-qwen3-1.7b-4bit",
+    "name": "Qwen 3 1.7B (MLX 4-bit)",
+    "family": "Qwen",
+    "format": "MLX",
+    "quantization": "4-bit",
+    "context": 40960,
+    "memory_gb": 8,
+    "repository": "mlx-community/Qwen3-1.7B-4bit",
+    "revision": "3b1b1768f8f8cf8351c712464f906e86c2b8269e",
+    "model_specs": {
+      "version": "3",
+      "parameters_b": 1.721,
+      "active_parameters_b": 1.721
+    },
+    "kv_cache_estimate": {
+      "tokens": 32768,
+      "standard_bytes": 3758096384
+    },
+    "files": [
+      {
+        "file": "model.safetensors",
+        "size": 968080210,
+        "sha256": "0e86d9677e519323849eac1bc272caae88567a481ff188c431f70be543d9995f"
+      },
+      {
+        "file": "config.json",
+        "size": 937,
+        "sha256": "507a6701220524eb8b283425bf0856a9ae4f21f4052e563896ddd668994b1dc7"
+      },
+      {
+        "file": "model.safetensors.index.json",
+        "size": 49731,
+        "sha256": "1e3058d4ba4b04e4de35b74467725cbef90ff022198404218e48f21adc9cfa15"
+      },
+      {
+        "file": "tokenizer.json",
+        "size": 11422654,
+        "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+      },
+      {
+        "file": "tokenizer_config.json",
+        "size": 9706,
+        "sha256": "253153d0738ceb4c668d2eff957714dd2bea0b56de772a9fdccd96cbf517e6a0"
+      }
+    ]
+  },
+  {
+    "id": "safetensors-qwen3-1.7b-bf16",
+    "name": "Qwen 3 1.7B (BF16 Safetensors)",
+    "family": "Qwen",
+    "format": "Safetensors",
+    "quantization": "BF16",
+    "context": 40960,
+    "memory_gb": 8,
+    "repository": "Qwen/Qwen3-1.7B",
+    "revision": "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
+    "model_specs": {
+      "version": "3",
+      "parameters_b": 1.721,
+      "active_parameters_b": 1.721
+    },
+    "kv_cache_estimate": {
+      "tokens": 32768,
+      "standard_bytes": 3758096384
+    },
+    "files": [
+      {
+        "file": "model-00001-of-00002.safetensors",
+        "size": 3441185608,
+        "sha256": "169ad53ec313c3a34b06c0809216e4fc072cce444a5d4ff2b59690d064130ed5"
+      },
+      {
+        "file": "model-00002-of-00002.safetensors",
+        "size": 622329984,
+        "sha256": "912becff8d60672aa8628ef08c05898d9adf17c2ad4ae3caf99b065622fdeff9"
+      },
+      {
+        "file": "config.json",
+        "size": 726,
+        "sha256": "1ddb5b89ebc90dcb417a45c213d818577e65976454d29385c8f6140771d95197"
+      },
+      {
+        "file": "generation_config.json",
+        "size": 239,
+        "sha256": "2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2"
+      },
+      {
+        "file": "model.safetensors.index.json",
+        "size": 25605,
+        "sha256": "0d660e94b165eb912669a5249dff44b83188c4777a07ddb9611fb78d91b0578d"
+      },
+      {
+        "file": "tokenizer.json",
+        "size": 11422654,
+        "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+      },
+      {
+        "file": "tokenizer_config.json",
+        "size": 9732,
+        "sha256": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101"
+      }
+    ]
+  }
+]

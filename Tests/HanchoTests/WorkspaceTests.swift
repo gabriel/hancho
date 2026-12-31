@@ -459,6 +459,29 @@ import XCTest
         return fit
     }
 
+    func testCheckpointCatalogKeepsDownloadsOutOfChatUntilInstalled() throws {
+        let root = try directory()
+        let workspace = try open(root)
+        let ids = workspace.models.map(\.id)
+        XCTAssertEqual(Set(ids).count, ids.count)
+        XCTAssertTrue(workspace.pickerModels.allSatisfy { $0.format == .gguf })
+        for format in [ModelFormat.mlx, .safetensors] {
+            let models = workspace.catalogModels(for: format)
+            let model = try XCTUnwrap(models.first)
+            XCTAssertTrue(models.allSatisfy { $0.format == format && !$0.isFile && $0.repository != nil })
+            XCTAssertEqual(workspace.installState(model), .available)
+            let folder = model.url(in: root)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data().write(to: folder.appending(path: "model.safetensors"))
+            workspace.refreshModels()
+            XCTAssertFalse(workspace.installed.contains(model.id))
+            workspace.installed.insert(model.id)
+            XCTAssertTrue(workspace.pickerModels.contains { $0.id == model.id })
+            workspace.use(model, for: workspace.modelTarget)
+            XCTAssertEqual(workspace.selectedModel?.id, model.id)
+        }
+    }
+
     func testOpenSafetensorsRegistersOneFolderAndPersistsSelection() async throws {
         let root = try directory()
         let folder = root.appending(path: "Tiny MLX", directoryHint: .isDirectory)

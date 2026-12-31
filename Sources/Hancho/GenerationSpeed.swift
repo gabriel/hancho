@@ -20,7 +20,7 @@ struct GenerationSpeed {
     let tokensPerSecond: ClosedRange<Int>
 
     init?(_ model: LocalModel, on mac: LocalModelHardware = hardware) {
-        guard mac.appleSilicon, mac.canRun(memoryGB: model.memoryGB, requiresMetal: model.requiresMetal),
+        guard model.format == .gguf, mac.appleSilicon, mac.canRun(memoryGB: model.memoryGB, requiresMetal: model.requiresMetal),
               let chip = mac.chip, let reference = Self.reference[chip],
               let total = model.modelSpecs?.parametersB, total.isFinite, total > 0,
               let active = model.modelSpecs?.activeParametersB, active > 0, active <= total,

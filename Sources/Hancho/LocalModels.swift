@@ -1,6 +1,25 @@
 import Foundation
 import FritzChatCore
 
+enum ModelFormat: String, CaseIterable, Decodable, Sendable {
+    case gguf = "GGUF"
+    case mlx = "MLX"
+    case safetensors = "Safetensors"
+
+    /// Opened folders have no catalog ID. MLX affine checkpoints carry
+    /// quantization metadata in the same config used by the native loader.
+    static func opened(_ path: String) -> Self {
+        let url = URL(filePath: path)
+        guard url.pathExtension.lowercased() != "gguf" else { return .gguf }
+        let config = url.appending(path: "config.json")
+        guard let size = try? config.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 16 << 20,
+              let data = try? Data(contentsOf: config),
+              let metadata = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return .safetensors }
+        return metadata["quantization"] is [String: Any] || metadata["quantization_config"] is [String: Any]
+            ? .mlx : .safetensors
+    }
+}
+
 /// Files explicitly opened or imported by the user. Chat references use the
 /// absolute path so a missing file cannot silently select a different model.
 struct LocalFile: Decodable, Sendable {
@@ -25,6 +44,8 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
         let file: String
         let size: UInt64
     }
+    private var checkpointFormat: ModelFormat?
+    var format: ModelFormat { checkpointFormat ?? .gguf }
     private var shards: [Shard]?
     private var catalogDisplayName: String?
     private var description: String?
@@ -45,6 +66,7 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, file, size, shards, family, repository, description, capabilities, abliterated, archived
+        case checkpointFormat = "format"
         case catalogDisplayName = "display_name"
         case memoryGB = "memory_gb"
         case contextTokens = "context"
@@ -63,6 +85,7 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
 
     init(file: LocalFile) {
         id = file.path
+        checkpointFormat = .opened(file.path)
         name = file.name
         self.file = URL(filePath: file.path).lastPathComponent
         family = LocalModelComparison.importedFamily(name: file.name, file: self.file, repository: file.repository)
@@ -115,6 +138,10 @@ struct LocalModel: LocalModelMetadata, Identifiable, Decodable {
     func isInstalled(in directory: URL) -> Bool {
         let manager = FileManager.default
         guard let shards else { return manager.isReadableFile(atPath: url(in: directory).path) }
+        if format != .gguf {
+            guard let info = try? manager.attributesOfItem(atPath: url(in: directory).path),
+                  info[.type] as? FileAttributeType == .typeDirectory else { return false }
+        }
         return !shards.isEmpty && shards.allSatisfy { part in
             let path = directory.appending(path: part.file).path
             guard let info = try? manager.attributesOfItem(atPath: path),

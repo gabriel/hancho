@@ -101,10 +101,19 @@ extension Workspace {
         }
     }
 
-    var models: [LocalModel] { files + catalog.models }
+    var models: [LocalModel] { files + catalog.models + runtime.checkpoints }
+
+    func catalogModels(for format: ModelFormat) -> [LocalModel] {
+        models.filter { $0.format == format }
+    }
+
     var pickerModels: [LocalModel] {
         let installed = self.installed
-        let current = models.filter { !$0.belongsInArchive(installed: installed.contains($0.id)) }
+        let current = models.filter { model in
+            let available = installed.contains(model.id)
+            return (model.format == .gguf || available || model.id == status?.id)
+                && !model.belongsInArchive(installed: available)
+        }
         let hardware = LocalModelHardware.current(replacing: status?.memory)
         let ranked = hardware.recommendations(from: current, quantized: {
             $0.id == status?.id && status?.memory?.quantized == true

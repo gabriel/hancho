@@ -24,6 +24,7 @@ void hancho_codex_config(const uint8_t * _Nonnull input, size_t len,
                          void (* _Nonnull emit)(void * _Nonnull, const uint8_t * _Nonnull, size_t));
 
 const char * _Nonnull hancho_catalog(void);
+const char * _Nonnull hancho_checkpoints(void);
 uint64_t hancho_bundled_catalog_version(void);
 uint64_t hancho_apply_catalog(HanchoSession * _Nonnull session, const uint8_t * _Nullable input, size_t len);
 HanchoSession * _Nonnull hancho_create(HanchoAPI * _Nonnull api);

@@ -54,15 +54,25 @@ and MLX-quantized text models on Apple silicon. You can use local models
 offline as soon as you open the app. No Python installation or extra setup
 is needed.
 
-Choose **Models → Open Model…** (⌘O) and select the folder or its
+In **Models → Local Models…**, open the format menu at the left of the
+filter bar. **GGUF** is the default. Choose **MLX** for 4-bit models or
+**Safetensors** for the original BF16 weights. Each list offers Qwen 2.5
+Instruct (0.5B and 1.5B) and Qwen 3 (0.6B and 1.7B).
+
+Select a row and click **Download**. Hancho verifies each file and keeps
+the weights, tokenizer and configuration in one folder. Choose **Load Model**
+to start immediately or **Use Model** to load on your next message. Installed
+models stay in the chat picker when you switch formats.
+
+Already have a model? Choose **Models → Open Model…** (⌘O) and select the folder or its
 `model.safetensors` file. For a split model, select any numbered shard.
 Keep the full snapshot together, including `config.json`, tokenizer files,
 a chat template and, for split weights, `model.safetensors.index.json`.
 Hancho reads weights in place. Supported families include Llama, Mistral
 and Qwen3 with a compatible BPE tokenizer (`tokenizer.json` or
 `tiktoken.model`). Standalone adapters, custom model code and image input
-are unsupported. The catalog and Hugging Face import dialog still download
-GGUF files only.
+are unsupported. The separate **Import from Hugging Face…** dialog accepts
+single-file GGUF imports.
 
 In Terminal, try `hancho show ./mlx-model` then
 `hancho run ./mlx-model "What is a lunar eclipse?"`.

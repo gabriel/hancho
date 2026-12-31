@@ -15,3 +15,11 @@ I want to stick with rust
 ## Delegated prompt for GPT-6 Luna
 
 Monitor PR #84 after the Rust-only MLX backend update through completion. Fix failures, commit and push any needed changes, and monitor the new checks. Follow AGENTS.md, keep MLX Python-free, and use runner-ci for app launches and GUI tests. Report results and any blockers.
+
+## Follow-up request
+
+add MLX and Safetensors models to the catalog too so users can download and run them directly in Hancho, but have them hidden by default.. have a dropdown with model format so they can be viewed independently
+
+## Delegated prompt for GPT-6 Luna
+
+Monitor PR #84 after the format dropdown and catalog downloads update through completion. Follow AGENTS.md, use runner-ci for all app launches and GUI tests, fix any failures, commit and push necessary changes, and monitor the updated checks. Report results and blockers.

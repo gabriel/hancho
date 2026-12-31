@@ -10,8 +10,10 @@ Safetensors and MLX weights. Both use Metal and run inside the app.
 [Model catalog](https://hancho.app/catalog) ·
 [Model checks and benchmarks](https://hancho.app/evals)
 
-On macOS 15 or later, open **Models → Local Models…**, choose a model from
-the list and click **Use Model** once it’s ready. Type a message and press Return.
+On macOS 15 or later, open **Models → Local Models…**. The format menu
+starts on **GGUF**. Choose **MLX** or **Safetensors** to browse those downloads
+separately. Select a model, click **Download**, then **Use Model**.
+Type a message and press Return.
 [Installation and first chat](docs/getting-started.md) ·
 [Open an existing model](docs/getting-started.md#start-a-chat) ·
 [Privacy and storage](docs/getting-started.md#privacy-and-storage)

@@ -189,6 +189,18 @@ packages 5.3.1 and 5.3.2 respectively. Their SIL Open Font Licenses are in
 
 ## Catalog updates
 
+The app also ships [MLX and Safetensors pins](../native/src/checkpoints.json)
+separately from the signed GGUF feed. Each entry specifies a Hugging Face
+commit and the size and SHA-256 of every required file. Keep the first
+weight first in the list. The downloader publishes it last. Swift receives
+the inventory from Rust and checks all expected file sizes before offering
+**Use Model**. An app release updates these pins.
+
+To exercise a real download, checksum verification and chat, run
+`HANCHO_TEST_PIN=mlx-qwen3-0.6b-4bit mise exec -- scripts/with-build.sh cargo test --locked --lib checkpoints::tests::download_and_chat -- --ignored --nocapture`.
+The filter matches part of an ID. Omitting it downloads all eight snapshots
+in turn (about 12 GB total). Each temporary folder is removed after its test.
+
 The [model catalog](https://hancho.app/catalog), [JSON list](https://hancho.app/models.json)
 and catalog assets publish automatically from [gabriel/model-catalog](https://github.com/gabriel/model-catalog).
 One tested release serves both Hancho and Fritz. Hancho's page uses the same

@@ -1,6 +1,7 @@
 //! One app-owned model. The host never executes client tools.
 //! An optional, key-protected loopback service shares the resident model.
 mod api;
+mod checkpoints;
 mod codex;
 pub mod mlx;
 
@@ -245,6 +246,8 @@ impl Session {
         let selected = Path::new(id);
         let (path, pin) = if selected.is_absolute() {
             (selected.to_owned(), None)
+        } else if let Some(checkpoint) = checkpoints::find(id) {
+            (checkpoint.installed_path(directory)?, None)
         } else {
             let pin = self.catalog.find(id)?;
             ensure!(
@@ -422,7 +425,7 @@ impl Session {
             options.max_tokens.is_none_or(|n| (1..=32768).contains(&n)),
             "Choose an output limit from 1 to 32768 tokens."
         );
-        let mut settings = if Path::new(model).is_absolute() {
+        let mut settings = if Path::new(model).is_absolute() || checkpoints::find(model).is_some() {
             ensure!(
                 options.effort.is_none(),
                 "This local model has no configured thinking levels."
@@ -470,6 +473,9 @@ impl Session {
                     directory.is_absolute(),
                     "Choose an absolute model directory."
                 );
+                if let Some(pin) = checkpoints::find(&model) {
+                    return pin.download(&directory, emit).await;
+                }
                 self.catalog
                     .find(&model)?
                     .download(&directory, emit)

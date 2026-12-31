@@ -315,12 +315,13 @@ struct LocalModelsView: View {
     @State private var selection: (id: String, target: Workspace.ModelTarget?)?
     @State private var importing = false
     @State private var catalogSession = UUID()
+    @State private var format: ModelFormat = .gguf
     @State private var pendingReveal: SetupRequest?
     @State private var filteredModel: SetupRequest?
     @Environment(\.scenePhase) private var phase
 
     private var rows: [LocalModelRow] {
-        workspace.models.map { model in
+        workspace.catalogModels(for: format).map { model in
             let state = workspace.installState(model)
             let status = workspace.status.flatMap { $0.id == model.id ? $0 : nil }
             let fits = workspace.contextFits[model.id]
@@ -353,6 +354,16 @@ struct LocalModelsView: View {
             importStatus: workspace.importState.downloadStatus, importModel: { importing = true },
             isRefreshingCatalog: workspace.checkingCatalog,
             refreshCatalog: { await workspace.refreshCatalog(manual: true) },
+            sources: {
+                Picker("Model Format", selection: $format) {
+                    ForEach(ModelFormat.allCases, id: \.self) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+                .pickerStyle(.menu).labelsHidden().fixedSize()
+                .accessibilityLabel("Model Format")
+                .help("Show GGUF, MLX or unquantized Safetensors models")
+            },
             actions: { id in
                 if workspace.transferID == id, !workspace.files.contains(where: { $0.id == id }) {
                     Button("Stop Download") { workspace.stopDownload(id) }
@@ -373,6 +384,7 @@ struct LocalModelsView: View {
         .onChange(of: workspace.catalogRequest?.id, initial: true) {
             guard let request = workspace.catalogRequest else { return }
             workspace.catalogRequest = nil
+            format = request.model.format
             pendingReveal = request
             selection = (request.id, request.target)
             // Reopen the exact variant even if this window had a search in progress.

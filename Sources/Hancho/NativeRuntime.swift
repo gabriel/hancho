@@ -22,8 +22,12 @@ final class NativeRuntime: @unchecked Sendable {
             return models.sorted { $0.size < $1.size }
         }
 
-        fileprivate static func install(_ release: NativeCatalogRelease, session: OpaquePointer) throws -> Catalog {
+        fileprivate static func install(_ release: NativeCatalogRelease, session: OpaquePointer,
+                                        checkpoints: [LocalModel]) throws -> Catalog {
             let models = try models(from: release.data)
+            guard Set(models.map(\.id)).isDisjoint(with: checkpoints.map(\.id)) else {
+                throw URLError(.cannotParseResponse)
+            }
             let accepted = release.signedData.withUnsafeBytes { buffer in
                 hancho_apply_catalog(session, buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count)
             }
@@ -33,6 +37,8 @@ final class NativeRuntime: @unchecked Sendable {
     }
 
     static let catalogLog = Logger(subsystem: "dev.fritz.Hancho", category: "Catalog")
+    // These snapshots are pinned by the app. The signed feed updates only GGUF.
+    let checkpoints: [LocalModel]
     let initialCatalog: Catalog
     let updates: NativeCatalogUpdates?
     let api: LocalAPI
@@ -41,6 +47,7 @@ final class NativeRuntime: @unchecked Sendable {
 
     @MainActor
     init(catalogURL: URL? = nil, api: LocalAPI = LocalAPI()) throws {
+        checkpoints = try JSONDecoder().decode([LocalModel].self, from: Data(String(cString: hancho_checkpoints()).utf8))
         let data = Data(String(cString: hancho_catalog()).utf8)
         let bundled = try JSONDecoder().decode([LocalModel].self, from: data).sorted { $0.size < $1.size }
         self.api = api
@@ -49,7 +56,7 @@ final class NativeRuntime: @unchecked Sendable {
         updates = catalogURL.map { NativeCatalogUpdates(app: .hancho, cacheURL: $0) }
         do {
             if let release = try updates?.cached(after: Int(hancho_bundled_catalog_version())) {
-                initialCatalog = try Catalog.install(release, session: session)
+                initialCatalog = try Catalog.install(release, session: session, checkpoints: checkpoints)
                 return
             }
         } catch {
@@ -65,7 +72,7 @@ final class NativeRuntime: @unchecked Sendable {
             queue.async { [self] in
                 do {
                     guard let session else { throw CancellationError() }
-                    continuation.resume(returning: try Catalog.install(release, session: session))
+                    continuation.resume(returning: try Catalog.install(release, session: session, checkpoints: checkpoints))
                 } catch { continuation.resume(throwing: error) }
             }
         }
