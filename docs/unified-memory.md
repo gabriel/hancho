@@ -40,7 +40,7 @@ tokens count as input. The next reply also needs room in the window.
 For prompt reuse, swap activity, Metal allocations and other diagnostics,
 choose **Show more details** in the chat toolbar or [menu bar](menu-bar.md).
 
-Choose [**Recover**](menu-bar.md#recover-memory) to see which
+Choose [**Memory**](menu-bar.md#recover-memory) to see which
 apps and jobs you could close. Expand an app to see its background processes.
 For additional details, sort Activity Monitor’s Memory tab by memory use.
 An app’s footprint can include [compressed or swapped data](https://developer.apple.com/documentation/xcode/analyzing-the-memory-usage-of-your-metal-app),

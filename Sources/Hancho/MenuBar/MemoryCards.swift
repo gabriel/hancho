@@ -128,8 +128,10 @@ struct MemoryCardView: View {
                     .onTapGesture { if card.id == .attempt { menu?.flipTime() } }
             }
             if !editing, hovered, let menu {
-                Button { menu.copyImage(card: card, theme: scheme) } label: { Image(systemName: "doc.on.doc") }
-                    .accessibilityLabel("Copy \(card.title) as an image").help("Copy as an image")
+                FritzIconButton("Copy \(card.title) as an image", systemImage: "doc.on.doc") {
+                    menu.copyImage(card: card, theme: scheme)
+                }
+                .controlSize(.small).help("Copy as an image")
             }
             Image(systemName: card.id.symbol)
                 .font(.system(size: 14)).foregroundStyle(.secondary)

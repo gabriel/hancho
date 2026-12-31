@@ -148,6 +148,8 @@ final class MemoryMenuController: NSObject {
 
     private func deactivate() {
         dismiss()
+        if let localClick { NSEvent.removeMonitor(localClick) }
+        localClick = nil
         shortcut.clear()
         ticking?.cancel()
         ticking = nil
@@ -192,8 +194,14 @@ final class MemoryMenuController: NSObject {
             status.autosaveName = "HanchoMemory"
             status.button?.target = self
             status.button?.action = #selector(clicked(_:))
-            status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            // Act on the press. At the display edge AppKit can track the
+            // release outside the button, even though the press hit our item.
+            status.button?.sendAction(on: [.leftMouseDown, .rightMouseUp])
             item = status
+            localClick = NSEvent.addLocalMonitorForEvents(matching: Self.mouseDownEvents) { [weak self] event in
+                guard let self else { return event }
+                return self.handleLocalMouseDown(event)
+            }
         }
         if !shortcut.install(preferences.options.shortcut) { shortcutError = "This shortcut is in use. Choose another." }
         refresh()
@@ -347,7 +355,9 @@ final class MemoryMenuController: NSObject {
         if panel == nil {
             let panel = MemoryPanel(menu: self)
             self.panel = panel
-            monitorClicks()
+            outsideClick = NSEvent.addGlobalMonitorForEvents(matching: Self.mouseDownEvents) { [weak self] event in
+                self?.handleMouseDown(event)
+            }
         }
         refresh()
         guard let panel else { return }
@@ -379,15 +389,29 @@ final class MemoryMenuController: NSObject {
         panel.invalidateShadow()
     }
 
-    private func monitorClicks() {
-        let events: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        outsideClick = NSEvent.addGlobalMonitorForEvents(matching: events) { [weak self] event in
-            self?.handleMouseDown(event)
+    private static let mouseDownEvents: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+
+    // CGRect.contains excludes maxY. The system menu bar extends each
+    // item's target through the top pixel, including any inset above it.
+    private func isAboveStatusButton(_ point: NSPoint) -> Bool {
+        let button = statusButtonFrame
+        guard let screen = item?.button?.window?.screen, button.intersects(screen.frame) else { return false }
+        return point.x >= button.minX && point.x < button.maxX &&
+            point.y >= button.maxY && point.y <= screen.frame.maxY
+    }
+
+    private func handleLocalMouseDown(_ event: NSEvent) -> NSEvent? {
+        guard let window = event.window else { return event }
+        if let button = item?.button, window == button.window, event.type == .leftMouseDown,
+           event.modifierFlags.intersection([.command, .control]).isEmpty,
+           isAboveStatusButton(window.convertPoint(toScreen: event.locationInWindow)) {
+            // The press reached our status window but would miss the view
+            // during hit testing. Consume it so it can only toggle once.
+            handleStatusClick(button, event: event)
+            return nil
         }
-        localClick = NSEvent.addLocalMonitorForEvents(matching: events) { [weak self] event in
-            if event.window != nil { self?.handleMouseDown(event) }
-            return event
-        }
+        handleMouseDown(event)
+        return event
     }
 
     func handleMouseDown(_ event: NSEvent) {
@@ -401,8 +425,8 @@ final class MemoryMenuController: NSObject {
         } else {
             screenPoint = point
         }
-        // Let the status button track presses inside its bounds until mouse-up.
-        guard !statusButtonFrame.contains(screenPoint) else { return }
+        // A global copy can arrive before the press in our status window.
+        guard !statusButtonFrame.contains(screenPoint), !isAboveStatusButton(screenPoint) else { return }
         dismiss(pressNumber: event.leftClickNumber)
     }
 
@@ -410,9 +434,7 @@ final class MemoryMenuController: NSObject {
         chatPresented = false
         dismissedEventNumber = pressNumber
         if let outsideClick { NSEvent.removeMonitor(outsideClick) }
-        if let localClick { NSEvent.removeMonitor(localClick) }
         outsideClick = nil
-        localClick = nil
         toast?.cancel()
         message = nil
         recording = false

@@ -513,6 +513,56 @@ extension ChatWindowTests {
         await workspace.shutdown()
     }
 
+    func testMemoryStatusItemTogglesAtScreenEdge() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let menu = MemoryMenuController(workspace: nil, updater: AppUpdater(),
+                                        preferences: MemoryPreferences(defaults: defaults),
+                                        readSystem: { MemoryFixture.system })
+        menu.start()
+        defer { menu.stop() }
+        let button = try XCTUnwrap(menu.item?.button)
+        let window = try XCTUnwrap(button.window)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while window.screen == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        window.layoutIfNeeded()
+        let screen = try XCTUnwrap(window.screen)
+        let frame = window.convertToScreen(button.convert(button.bounds, to: nil))
+        let edge = NSPoint(x: frame.midX, y: screen.frame.maxY)
+        XCTAssertFalse(frame.contains(edge), "The display edge is outside the button's half-open bounds")
+        func mouse(_ type: NSEvent.EventType, at point: NSPoint, number: Int, global: Bool = false) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: global ? point : window.convertPoint(fromScreen: point),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: global ? 0 : window.windowNumber, context: nil,
+                eventNumber: number, clickCount: 1, pressure: 1))
+        }
+
+        // Forward presses through AppKit, including the copy from the global
+        // monitor. The two deliveries need not have the same event number.
+        for number in 1...5 {
+            let before = menu.panel
+            if before != nil {
+                menu.handleMouseDown(try mouse(.leftMouseDown, at: edge, number: 100 + number, global: true))
+                XCTAssertTrue(menu.panel === before)
+            }
+            NSApp.postEvent(try mouse(.leftMouseUp, at: edge, number: number), atStart: true)
+            NSApp.postEvent(try mouse(.leftMouseDown, at: edge, number: number), atStart: true)
+            let limit = ContinuousClock.now + .seconds(2)
+            while menu.panel === before && ContinuousClock.now < limit {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertEqual(menu.panel?.isVisible == true, number % 2 == 1, "Press \(number) at \(edge), item \(frame)")
+            XCTAssertNil(before?.contentViewController)
+        }
+        // The hit area must not spread horizontally to the neighboring item.
+        let neighbor = NSPoint(x: frame.maxX, y: edge.y)
+        menu.handleMouseDown(try mouse(.leftMouseDown, at: neighbor, number: 200, global: true))
+        XCTAssertNil(menu.panel)
+    }
+
     func testMemoryStatusItemTogglesAfterMenuBarMouseDown() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -539,7 +589,7 @@ extension ChatWindowTests {
         }
 
         // Model the system menu bar reporting the press before AppKit
-        // delivers the click to our status button. Only the button toggles.
+        // delivers it to our status button. Only the button toggles.
         let press = try mouseEvent(.leftMouseDown, at: screenPoint, number: 1)
         XCTAssertNil(press.window)
         menu.handleMouseDown(press)

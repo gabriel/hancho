@@ -81,8 +81,8 @@ struct LocalModelPicker: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 if let menu {
-                    Button("Back", systemImage: "chevron.left", action: menu.back)
-                        .labelStyle(.iconOnly).help("Back to memory")
+                    FritzIconButton("Back", systemImage: "chevron.left", action: menu.back)
+                        .help("Back to memory")
                 }
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Search models", text: $search)
@@ -98,9 +98,13 @@ struct LocalModelPicker: View {
                     }
                     .labelStyle(.iconOnly).foregroundStyle(.secondary)
                 }
-                Button("Local Models", systemImage: "cpu", action: configure)
-                    .modifier(FritzPanelIconControl(isEmphasized: true))
-                    .help("Local Models")
+                if menu != nil {
+                    FritzIconButton("Local Models", systemImage: "cpu", action: configure)
+                } else {
+                    Button("Local Models", systemImage: "cpu", action: configure)
+                        .modifier(FritzPanelIconControl(isEmphasized: true))
+                        .help("Local Models")
+                }
             }
             .padding(12)
             ScrollView {
@@ -252,9 +256,18 @@ struct ModelLoadButton: View {
     }
 
     var body: some View {
-        Button(actionTitle, action: toggle)
-            .disabled(!canToggle)
-            .accessibilityLabel("\(actionTitle) \(name)")
+        Group {
+            if menu != nil {
+                FritzButton(isPrimary: true, action: toggle) {
+                    Text(actionTitle).frame(minWidth: 46)
+                }
+                .tint(status == nil ? .blue : .orange)
+            } else {
+                Button(actionTitle, action: toggle)
+            }
+        }
+        .disabled(!canToggle)
+        .accessibilityLabel("\(actionTitle) \(name)")
     }
 
     private func toggle() {

@@ -139,7 +139,7 @@ GPU limits, swap activity and prompt reuse. Hancho remembers the expanded
 or collapsed view in both places. With a model loaded, choose
 [Model Status](unified-memory.md#read-model-status) from the gear menu for
 batch sizes, cache precision, time to first visible text and output tokens
-per second. **Recover** is available with or without a model.
+per second. Choose **Memory** to review what you can free up, even with no model loaded.
 
 If the minimum window exceeds the budget, Hancho reports the limiting resource
 and estimated shortfall. See [how to check memory on a Mac](unified-memory.md)
