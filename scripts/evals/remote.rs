@@ -138,7 +138,15 @@ fn receive(
     stream.set_write_timeout(Some(TIMEOUT))?;
     stream.set_read_timeout(Some(TIMEOUT))?;
     writeln!(stream, "hancho/1 {root}\n{name}")?;
-    let mut response = BufReader::new(stream);
+    read_response(BufReader::new(stream), name, expected, output)
+}
+
+fn read_response(
+    mut response: impl BufRead,
+    name: &str,
+    expected: Option<u64>,
+    output: &mut impl Write,
+) -> io::Result<()> {
     let header = line(&mut response)?;
     let Some(size) = header
         .strip_prefix("OK ")
@@ -221,6 +229,20 @@ mod tests {
         server.join().unwrap()?;
         result?;
         Ok(data)
+    }
+
+    #[test]
+    fn reject_incomplete_and_oversized_transfers() {
+        let mut data = Vec::new();
+        let partial = b"OK 8\ntwo".as_slice();
+        assert!(read_response(partial, "two.gguf", Some(8), &mut data).is_err());
+        assert_eq!(data, b"two");
+        data.clear();
+        let oversized = b"OK 9\ntwo.gguf!".as_slice();
+        assert!(read_response(oversized, "two.gguf", Some(8), &mut data).is_err());
+        let list = format!("OK {}\nignored", MAX_LIST + 1);
+        assert!(read_response(list.as_bytes(), "", None, &mut data).is_err());
+        assert!(data.is_empty());
     }
 
     #[test]
