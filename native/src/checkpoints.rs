@@ -1,9 +1,8 @@
-//! App-bundled snapshot pins. Signed GGUF feed replacements do not alter
-//! these repositories, filenames or checksums.
+//! Session-owned directory downloads from the shared, signed chat catalog.
 use anyhow::{Result, ensure};
 use fritz_gguf::download::{Shard, download_shards, shards_present};
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde::Deserialize;
+use serde_json::Value;
 use std::{
     ffi::{CString, c_char},
     fs,
@@ -11,15 +10,14 @@ use std::{
     sync::LazyLock,
 };
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize)]
 pub(super) struct Checkpoint {
     id: String,
     repository: String,
     revision: String,
-    #[serde(skip_serializing)]
     files: Vec<File>,
-    #[serde(flatten)]
-    details: serde_json::Map<String, Value>,
+    #[cfg(test)]
+    context: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -29,12 +27,28 @@ struct File {
     sha256: String,
 }
 
-static CHECKPOINTS: LazyLock<Vec<Checkpoint>> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("checkpoints.json")).expect("bundled checkpoint inventory")
-});
+#[derive(Deserialize)]
+pub(super) struct Inventory {
+    checkpoints: Vec<Checkpoint>,
+}
 
-pub(super) fn find(id: &str) -> Option<&'static Checkpoint> {
-    CHECKPOINTS.iter().find(|pin| pin.id == id)
+impl Default for Inventory {
+    fn default() -> Self {
+        Self {
+            checkpoints: serde_json::from_str(model_catalog::CHECKPOINTS)
+                .expect("shared checkpoint inventory"),
+        }
+    }
+}
+
+impl Inventory {
+    pub(super) fn decode(data: &Value) -> Result<Self> {
+        Ok(Self::deserialize(data)?)
+    }
+
+    pub(super) fn find(&self, id: &str) -> Option<&Checkpoint> {
+        self.checkpoints.iter().find(|pin| pin.id == id)
+    }
 }
 
 impl Checkpoint {
@@ -48,19 +62,6 @@ impl Checkpoint {
                 sha256: part.sha256.clone(),
             })
             .collect()
-    }
-
-    fn row(&self) -> Value {
-        let mut row = json!(self);
-        row["file"] = json!(self.id);
-        row["size"] = json!(self.files.iter().map(|part| part.size).sum::<u64>());
-        row["shards"] = Value::Array(
-            self.files
-                .iter()
-                .map(|part| json!({"file":format!("{}/{}",self.id,part.file),"size":part.size}))
-                .collect(),
-        );
-        row
     }
 
     pub(super) fn installed_path(&self, directory: &Path) -> Result<PathBuf> {
@@ -99,10 +100,8 @@ impl Checkpoint {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn hancho_checkpoints() -> *const c_char {
-    static ROWS: LazyLock<CString> = LazyLock::new(|| {
-        let rows: Vec<_> = CHECKPOINTS.iter().map(Checkpoint::row).collect();
-        CString::new(json!(rows).to_string()).unwrap()
-    });
+    static ROWS: LazyLock<CString> =
+        LazyLock::new(|| CString::new(model_catalog::CHECKPOINTS).unwrap());
     ROWS.as_ptr()
 }
 
@@ -110,12 +109,13 @@ pub extern "C" fn hancho_checkpoints() -> *const c_char {
 mod tests {
     use super::*;
     use crate::{ChatOptions, Message, Request, Role, Session};
+    use serde_json::json;
 
     #[test]
     fn pins_are_complete_and_disjoint_from_gguf() {
         let mut ids = std::collections::HashSet::new();
         let catalog = fritz_gguf::catalog::ChatCatalog::default();
-        for pin in CHECKPOINTS.iter() {
+        for pin in &Inventory::default().checkpoints {
             assert!(ids.insert(&pin.id) && catalog.find(&pin.id).is_err());
             assert!(
                 pin.id
@@ -145,6 +145,18 @@ mod tests {
         }
     }
 
+    #[test]
+    fn updated_inventory_replaces_the_bundled_downloads() {
+        let mut pins: Vec<Value> = serde_json::from_str(model_catalog::CHECKPOINTS).unwrap();
+        let mut pin = pins.remove(0);
+        let old_id = pin["id"].take();
+        pin["id"] = json!("mlx-added-after-release");
+        let next = Inventory::decode(&json!({"checkpoints":[pin]})).unwrap();
+        assert!(next.find(old_id.as_str().unwrap()).is_none());
+        assert!(next.find("mlx-added-after-release").is_some());
+        assert!(Inventory::decode(&json!({"models":[]})).is_err());
+    }
+
     #[tokio::test]
     async fn checkpoint_requires_every_file_and_rechecks_existing_bytes() {
         use sha2::{Digest, Sha256};
@@ -165,7 +177,6 @@ mod tests {
             fs::write(folder.join(name), b"abc").unwrap();
         }
         assert_eq!(pin.installed_path(root.path()).unwrap(), folder);
-        assert_eq!(pin.row()["size"], 9);
         pin.download(root.path(), &|event| assert_eq!(event["total"], 9))
             .await
             .unwrap();
@@ -188,7 +199,7 @@ mod tests {
     #[ignore = "Downloads pinned Hugging Face snapshots and generates a short reply with each"]
     async fn download_and_chat() -> Result<()> {
         let mut session = Session::default();
-        for pin in CHECKPOINTS.iter() {
+        for pin in &Inventory::default().checkpoints {
             if let Ok(filter) = std::env::var("HANCHO_TEST_PIN")
                 && !pin.id.contains(&filter)
             {
@@ -208,7 +219,7 @@ mod tests {
             let path = pin.installed_path(root.path())?;
             assert_eq!(
                 json!(crate::mlx::inspect(&path)?.context),
-                pin.details["context"]
+                pin.context.unwrap()
             );
             let reply = session
                 .chat(

@@ -208,6 +208,7 @@ const CONTEXT_ERROR: &str =
 pub struct Session {
     loaded: Option<Loaded>,
     catalog: ChatCatalog,
+    checkpoints: checkpoints::Inventory,
     hub: Arc<api::Hub>,
     namespace: [u8; 16],
     generation: u64,
@@ -246,7 +247,7 @@ impl Session {
         let selected = Path::new(id);
         let (path, pin) = if selected.is_absolute() {
             (selected.to_owned(), None)
-        } else if let Some(checkpoint) = checkpoints::find(id) {
+        } else if let Some(checkpoint) = self.checkpoints.find(id) {
             (checkpoint.installed_path(directory)?, None)
         } else {
             let pin = self.catalog.find(id)?;
@@ -425,15 +426,16 @@ impl Session {
             options.max_tokens.is_none_or(|n| (1..=32768).contains(&n)),
             "Choose an output limit from 1 to 32768 tokens."
         );
-        let mut settings = if Path::new(model).is_absolute() || checkpoints::find(model).is_some() {
-            ensure!(
-                options.effort.is_none(),
-                "This local model has no configured thinking levels."
-            );
-            json!({"disable_thinking":true})
-        } else {
-            self.catalog.find(model)?.thinking(options.effort)?
-        };
+        let mut settings =
+            if Path::new(model).is_absolute() || self.checkpoints.find(model).is_some() {
+                ensure!(
+                    options.effort.is_none(),
+                    "This local model has no configured thinking levels."
+                );
+                json!({"disable_thinking":true})
+            } else {
+                self.catalog.find(model)?.thinking(options.effort)?
+            };
         let mut dialogue = Vec::with_capacity(messages.len() + 1);
         if let Some(system) = options.system {
             ensure!(!system.trim().is_empty(), "Empty system message.");
@@ -473,7 +475,7 @@ impl Session {
                     directory.is_absolute(),
                     "Choose an absolute model directory."
                 );
-                if let Some(pin) = checkpoints::find(&model) {
+                if let Some(pin) = self.checkpoints.find(&model) {
                     return pin.download(&directory, emit).await;
                 }
                 self.catalog
@@ -580,7 +582,14 @@ pub unsafe extern "C" fn hancho_apply_catalog(
     }
     let bytes = unsafe { slice::from_raw_parts(input, len) };
     let session = unsafe { &mut *session };
-    session.catalog.apply(bytes).unwrap_or(0)
+    let Ok((version, checkpoints)) = session
+        .catalog
+        .apply_with(bytes, checkpoints::Inventory::decode)
+    else {
+        return 0;
+    };
+    session.checkpoints = checkpoints;
+    version
 }
 
 #[unsafe(no_mangle)]
@@ -755,6 +764,13 @@ mod tests {
             );
         }
         assert!(session.catalog.find(id).is_ok());
+        assert!(session.checkpoints.find("mlx-qwen3-0.6b-4bit").is_some());
+        assert!(
+            session
+                .checkpoints
+                .find("safetensors-qwen3-1.7b-bf16")
+                .is_some()
+        );
         assert!(session.loaded.is_none());
     }
 

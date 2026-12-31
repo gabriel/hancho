@@ -32,10 +32,28 @@ import XCTest
         XCTAssertEqual(runtime.initialCatalog.version, bundled.initialCatalog.version)
         XCTAssertEqual(runtime.initialCatalog.models.map(\.id), bundled.initialCatalog.models.map(\.id))
         XCTAssertFalse(runtime.initialCatalog.models.isEmpty)
+        XCTAssertEqual(runtime.initialCatalog.checkpoints.map(\.id), bundled.initialCatalog.checkpoints.map(\.id))
         XCTAssertNil(runtime.initialCatalog.release)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["catalog.signed"])
         await runtime.shutdown()
         await bundled.shutdown()
+    }
+
+    func testCatalogCanReplaceDirectoryDownloadsAndRejectConflictingIDs() throws {
+        let baseline = try NativeRuntime().initialCatalog
+        func decode(_ id: String, format: String) throws -> [LocalModel] {
+            let row: [String: Any] = ["id": id, "name": "New", "file": id, "family": "test",
+                                      "size": 20, "memory_gb": 4, "context": 4096, "format": format]
+            let data = try JSONSerialization.data(withJSONObject: ["checkpoints": [row]])
+            return try NativeRuntime.Catalog.checkpoints(from: data, alongside: baseline.models)
+        }
+        for format in [ModelFormat.mlx, .safetensors] {
+            let pins = try decode("new-download", format: format.rawValue)
+            XCTAssertEqual(pins.map(\.id), ["new-download"])
+            XCTAssertEqual(pins.first?.format, format)
+        }
+        XCTAssertThrowsError(try decode(baseline.models[0].id, format: "MLX"))
+        XCTAssertThrowsError(try decode("invalid", format: "GGUF"))
     }
 
     func testNewCatalogRowsSortBySizeAndCannotReplaceOpenedFiles() throws {

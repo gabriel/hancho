@@ -189,12 +189,12 @@ packages 5.3.1 and 5.3.2 respectively. Their SIL Open Font Licenses are in
 
 ## Catalog updates
 
-The app also ships [MLX and Safetensors pins](../native/src/checkpoints.json)
-separately from the signed GGUF feed. Each entry specifies a Hugging Face
-commit and the size and SHA-256 of every required file. Keep the first
-weight first in the list. The downloader publishes it last. Swift receives
-the inventory from Rust and checks all expected file sizes before offering
-**Use Model**. An app release updates these pins.
+The shared catalog supplies [MLX and Safetensors downloads](https://github.com/gabriel/model-catalog/blob/main/docs/catalog.md#update-hancho-directory-downloads)
+alongside GGUF. Each directory pins a Hugging Face revision, file sizes and
+SHA-256 checksums. The downloader publishes the first weight last. Swift
+checks every expected file before offering **Use Model**. Adding a compatible
+model or changing its metadata only requires publishing a new signed catalog.
+Use a new ID for changed files to preserve existing installations and chats.
 
 To exercise a real download, checksum verification and chat, run
 `HANCHO_TEST_PIN=mlx-qwen3-0.6b-4bit mise exec -- scripts/with-build.sh cargo test --locked --lib checkpoints::tests::download_and_chat -- --ignored --nocapture`.
@@ -208,8 +208,8 @@ chat selector as `fritz_gguf::catalog::CHAT_MODELS`. The shared client checks
 [the shared SQLite database](https://hancho.app/catalog/v2.sqlite) with conditional
 requests. Swift and Rust independently verify the Ed25519 signature before opening
 the database read-only. Both check the schema and version and select Hancho’s
-in-process GGUF models. The runtime switches pins on its serial queue after current
-work finishes. It retains the loaded model and never changes user-opened GGUFs.
+GGUF, MLX and Safetensors models. The runtime switches pins on its serial queue after current
+work finishes. It retains the loaded model and never changes user-opened files.
 
 The app saves accepted releases beside the chat database. Offline it uses the
 last verified release or its bundled chat catalog. Changes that need a newer

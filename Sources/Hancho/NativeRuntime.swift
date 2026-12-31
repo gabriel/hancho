@@ -8,6 +8,7 @@ import Synchronization
 final class NativeRuntime: @unchecked Sendable {
     struct Catalog: Sendable {
         let models: [LocalModel]
+        let checkpoints: [LocalModel]
         let release: NativeCatalogRelease?
         var version: Int { release?.version ?? Int(hancho_bundled_catalog_version()) }
 
@@ -22,23 +23,31 @@ final class NativeRuntime: @unchecked Sendable {
             return models.sorted { $0.size < $1.size }
         }
 
-        fileprivate static func install(_ release: NativeCatalogRelease, session: OpaquePointer,
-                                        checkpoints: [LocalModel]) throws -> Catalog {
-            let models = try models(from: release.data)
-            guard Set(models.map(\.id)).isDisjoint(with: checkpoints.map(\.id)) else {
+        private struct DirectoryModels: Decodable {
+            let checkpoints: [LocalModel]
+        }
+
+        static func checkpoints(from data: Data, alongside models: [LocalModel]) throws -> [LocalModel] {
+            let pins = try JSONDecoder().decode(DirectoryModels.self, from: data).checkpoints
+            guard pins.allSatisfy({ !$0.isFile && $0.format != .gguf && !$0.id.isEmpty }),
+                  Set((models + pins).map(\.id)).count == models.count + pins.count else {
                 throw URLError(.cannotParseResponse)
             }
+            return pins
+        }
+
+        fileprivate static func install(_ release: NativeCatalogRelease, session: OpaquePointer) throws -> Catalog {
+            let models = try models(from: release.data)
+            let checkpoints = try checkpoints(from: release.data, alongside: models)
             let accepted = release.signedData.withUnsafeBytes { buffer in
                 hancho_apply_catalog(session, buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count)
             }
             guard accepted == release.version else { throw URLError(.cannotParseResponse) }
-            return Catalog(models: models, release: release)
+            return Catalog(models: models, checkpoints: checkpoints, release: release)
         }
     }
 
     static let catalogLog = Logger(subsystem: "dev.fritz.Hancho", category: "Catalog")
-    // These snapshots are pinned by the app. The signed feed updates only GGUF.
-    let checkpoints: [LocalModel]
     let initialCatalog: Catalog
     let updates: NativeCatalogUpdates?
     let api: LocalAPI
@@ -47,7 +56,7 @@ final class NativeRuntime: @unchecked Sendable {
 
     @MainActor
     init(catalogURL: URL? = nil, api: LocalAPI = LocalAPI()) throws {
-        checkpoints = try JSONDecoder().decode([LocalModel].self, from: Data(String(cString: hancho_checkpoints()).utf8))
+        let checkpoints = try JSONDecoder().decode([LocalModel].self, from: Data(String(cString: hancho_checkpoints()).utf8))
         let data = Data(String(cString: hancho_catalog()).utf8)
         let bundled = try JSONDecoder().decode([LocalModel].self, from: data).sorted { $0.size < $1.size }
         self.api = api
@@ -56,13 +65,13 @@ final class NativeRuntime: @unchecked Sendable {
         updates = catalogURL.map { NativeCatalogUpdates(app: .hancho, cacheURL: $0) }
         do {
             if let release = try updates?.cached(after: Int(hancho_bundled_catalog_version())) {
-                initialCatalog = try Catalog.install(release, session: session, checkpoints: checkpoints)
+                initialCatalog = try Catalog.install(release, session: session)
                 return
             }
         } catch {
             Self.catalogLog.error("Ignoring saved model catalog. \(error.localizedDescription, privacy: .private)")
         }
-        initialCatalog = Catalog(models: bundled, release: nil)
+        initialCatalog = Catalog(models: bundled, checkpoints: checkpoints, release: nil)
     }
 
     /// A download or chat already using a pin finishes before the session
@@ -72,7 +81,7 @@ final class NativeRuntime: @unchecked Sendable {
             queue.async { [self] in
                 do {
                     guard let session else { throw CancellationError() }
-                    continuation.resume(returning: try Catalog.install(release, session: session, checkpoints: checkpoints))
+                    continuation.resume(returning: try Catalog.install(release, session: session))
                 } catch { continuation.resume(throwing: error) }
             }
         }

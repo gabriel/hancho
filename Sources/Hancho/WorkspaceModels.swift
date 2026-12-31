@@ -101,7 +101,7 @@ extension Workspace {
         }
     }
 
-    var models: [LocalModel] { files + catalog.models + runtime.checkpoints }
+    var models: [LocalModel] { files + catalog.models + catalog.checkpoints }
 
     func catalogModels(for format: ModelFormat) -> [LocalModel] {
         models.filter { $0.format == format }

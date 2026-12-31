@@ -23,3 +23,11 @@ add MLX and Safetensors models to the catalog too so users can download and run 
 ## Delegated prompt for GPT-6 Luna
 
 Monitor PR #84 after the format dropdown and catalog downloads update through completion. Follow AGENTS.md, use runner-ci for all app launches and GUI tests, fix any failures, commit and push necessary changes, and monitor the updated checks. Report results and blockers.
+
+## Follow-up request
+
+move the MLX and Safetensors models into the shared model catalog too so they can be updated without releasing a new version of Hancho
+
+## Delegated prompt for GPT-6 Luna
+
+Monitor gabriel/hancho PR #84 after the shared checkpoint catalog update through completion. Follow AGENTS.md, use runner-ci for app launches and GUI tests, fix failures, commit and push necessary changes, and monitor the updated checks. Report results and blockers. Do not merge.
