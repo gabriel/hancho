@@ -496,6 +496,9 @@ import XCTest
                 transcript.reflectScrolledClipView(clip)
                 try await capture(window, name: width == 560 ? "chat-scrolled" : "chat-scrolled-wide")
                 if width == 900 {
+                    clip.scroll(to: NSPoint(x: clip.bounds.minX, y: 60))
+                    transcript.reflectScrolledClipView(clip)
+                    try await capture(window, name: "chat-scroll-edge")
                     window.appearance = NSAppearance(named: .aqua)
                     try await capture(window, name: "chat-scrolled-light")
                     window.appearance = NSAppearance(named: .darkAqua)

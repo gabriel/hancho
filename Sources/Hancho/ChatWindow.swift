@@ -11,6 +11,7 @@ struct ChatWindow: View {
     var body: some View {
         let chat = workspace.history.chat
         ConversationView(workspace: workspace, chat: chat, theme: preferences.theme)
+            .modifier(ChatScrollEdge())
             .id(chat.id)
             .frame(minWidth: ChatLayout.minimumWindowWidth, maxWidth: .infinity, minHeight: 440, maxHeight: .infinity)
             .overlay {
@@ -28,20 +29,6 @@ struct ChatWindow: View {
             .navigationTitle("Hancho")
             .toolbar { toolbar }
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-            .overlay {
-                GeometryReader { geometry in
-                    let top = geometry.safeAreaInsets.top
-                    if top > 0 {
-                        Rectangle()
-                            .fill(.ultraThinMaterial)
-                            .mask(LinearGradient(colors: [.black, .black, .clear],
-                                                 startPoint: .top, endPoint: .bottom))
-                            .frame(height: top + 12)
-                            .offset(y: -top)
-                    }
-                }
-                .allowsHitTesting(false)
-            }
             .tint(preferences.theme.accent)
             .containerBackground(FritzWindowStyle.workspaceBackground, for: .window)
             .sheet(item: $selectedStatus) { ModelStatusView(workspace: workspace, model: $0) }
@@ -89,6 +76,43 @@ struct ChatWindow: View {
 
     private func openLocalModels() {
         openWindow(id: "local-models")
+    }
+}
+
+private struct ChatScrollEdge: ViewModifier {
+    @State private var scrolled = false
+
+    func body(content: Content) -> some View {
+        transcript(content)
+            .background(FritzWindowStyle.workspaceBackground, ignoresSafeAreaEdges: .top)
+            .onScrollGeometryChange(for: Bool.self) {
+                $0.contentOffset.y + $0.contentInsets.top > 0
+            } action: { _, value in scrolled = value }
+            .overlay {
+                if scrolled {
+                    GeometryReader { geometry in
+                        let top = geometry.safeAreaInsets.top
+                        if top > 0 {
+                            Rectangle()
+                                .fill(.ultraThinMaterial)
+                                .mask(LinearGradient(colors: [.black, .black, .clear],
+                                                     startPoint: .top, endPoint: .bottom))
+                                .frame(height: top + 12)
+                                .offset(y: -top)
+                        }
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
+    }
+
+    // Avoid stacking the window's hard scroll edge on top of the gradual blur.
+    @ViewBuilder private func transcript(_ content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            content
+        }
     }
 }
 
