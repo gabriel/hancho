@@ -494,29 +494,11 @@ import XCTest
                 let clip = transcript.contentView
                 clip.scroll(to: NSPoint(x: clip.bounds.minX, y: 80))
                 transcript.reflectScrolledClipView(clip)
-                let name = width == 560 ? "chat-scrolled" : "chat-scrolled-wide"
-                let tracker = try XCTUnwrap(find(ChatHeaderHover.TrackingView.self, in: host))
-                let area = try XCTUnwrap(tracker.trackingAreas.first { $0.owner === tracker },
-                    "Tracker \(tracker.convert(tracker.bounds, to: nil)), layout \(window.contentLayoutRect)")
-                let header = tracker.convert(area.rect, to: nil)
-                XCTAssertEqual(header.minY, window.contentLayoutRect.maxY, accuracy: 1)
-                XCTAssertEqual(header.maxY, viewport.maxY, accuracy: 1)
-                XCTAssertEqual(header.width, width, accuracy: 1)
-                XCTAssertGreaterThan(header.height, 0)
-
-                // Exercise both states without moving the shared runner's pointer.
-                let offset = clip.bounds.origin
-                func hoverEvent(_ type: NSEvent.EventType) throws -> NSEvent {
-                    try XCTUnwrap(NSEvent.enterExitEvent(with: type, location: NSPoint(x: header.midX, y: header.midY),
-                        modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                        windowNumber: window.windowNumber, context: nil, eventNumber: 1, trackingNumber: 0, userData: nil))
-                }
-                tracker.mouseEntered(with: try hoverEvent(.mouseEntered))
-                try await capture(window, name: "\(name)-hover", afterDisclosure: true)
-                XCTAssertEqual(clip.bounds.origin, offset)
-                tracker.mouseExited(with: try hoverEvent(.mouseExited))
-                try await capture(window, name: name, afterDisclosure: true)
-                XCTAssertEqual(clip.bounds.origin, offset)
+                try await capture(window, name: width == 560 ? "chat-scrolled" : "chat-scrolled-wide")
+                XCTAssertEqual(window.titleVisibility, .visible)
+                let items = try XCTUnwrap(window.toolbar?.visibleItems)
+                XCTAssertTrue(items.contains { $0.label == "New Chat" })
+                XCTAssertTrue(items.contains { $0.label == "Models" })
             }
         }
         window.appearance = NSAppearance(named: .aqua)

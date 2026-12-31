@@ -12,6 +12,7 @@ struct ChatWindow: View {
         let chat = workspace.history.chat
         ConversationView(workspace: workspace, chat: chat, theme: preferences.theme)
             .id(chat.id)
+            .clipped()
             .frame(minWidth: ChatLayout.minimumWindowWidth, maxWidth: .infinity, minHeight: 440, maxHeight: .infinity)
             .overlay {
                 if chat.model == nil && workspace.history.turns.isEmpty && workspace.history.draft.isEmpty {
@@ -27,7 +28,9 @@ struct ChatWindow: View {
             }
             .navigationTitle("Hancho")
             .toolbar { toolbar }
-            .modifier(ChatHeaderBackground())
+            // Match Settings' toolbar background while keeping the native chat title.
+            .toolbarBackground(FritzWindowStyle.workspaceBackground, for: .windowToolbar)
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .tint(preferences.theme.accent)
             .containerBackground(FritzWindowStyle.workspaceBackground, for: .window)
             .sheet(item: $selectedStatus) { ModelStatusView(workspace: workspace, model: $0) }
@@ -75,78 +78,6 @@ struct ChatWindow: View {
 
     private func openLocalModels() {
         openWindow(id: "local-models")
-    }
-}
-
-private struct ChatHeaderBackground: ViewModifier {
-    @State private var hovering = false
-
-    func body(content: Content) -> some View {
-        content
-            .background { ChatHeaderHover(hovering: $hovering).ignoresSafeArea() }
-            .toolbarBackgroundVisibility(hovering ? .visible : .hidden, for: .windowToolbar)
-            .overlay(alignment: .top) {
-                // Keep scrolled text from showing through the transparent title bar.
-                if !hovering {
-                    Color.clear.frame(height: 1)
-                        .background(FritzWindowStyle.workspaceBackground, ignoresSafeAreaEdges: .top)
-                        .allowsHitTesting(false)
-                }
-            }
-    }
-}
-
-// The unified toolbar sits above SwiftUI's content. Track its actual height
-// without intercepting clicks on the toolbar or drags on the title bar.
-struct ChatHeaderHover: NSViewRepresentable {
-    @Binding var hovering: Bool
-
-    func makeNSView(context: Context) -> TrackingView { TrackingView() }
-
-    func updateNSView(_ view: TrackingView, context: Context) {
-        view.onHover = { hovering = $0 }
-    }
-
-    final class TrackingView: NSView {
-        var onHover: (Bool) -> Void = { _ in }
-        private var area: NSTrackingArea?
-
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-        // AppKit can defer tracking updates in an inactive window.
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            trackHeader()
-        }
-
-        override func layout() {
-            super.layout()
-            trackHeader()
-        }
-
-        override func updateTrackingAreas() {
-            super.updateTrackingAreas()
-            trackHeader()
-        }
-
-        private func trackHeader() {
-            guard let window else { return }
-            let frame = convert(bounds, to: nil)
-            let top = window.contentLayoutRect.maxY
-            let header = NSRect(x: frame.minX, y: top, width: frame.width, height: max(0, frame.maxY - top))
-            let rect = convert(header, from: nil)
-            guard area?.rect != rect else { return }
-            if let area { removeTrackingArea(area) }
-            area = nil
-            guard !rect.isEmpty else { return }
-            let tracking = NSTrackingArea(rect: rect, options: [.mouseEnteredAndExited, .activeAlways],
-                                          owner: self, userInfo: nil)
-            addTrackingArea(tracking)
-            area = tracking
-        }
-
-        override func mouseEntered(with event: NSEvent) { onHover(true) }
-        override func mouseExited(with event: NSEvent) { onHover(false) }
     }
 }
 

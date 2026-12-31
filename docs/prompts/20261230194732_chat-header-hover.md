@@ -21,3 +21,13 @@ What should fade away when the pointer leaves the top of the chat window?
 ## Delegated final verification
 
 > Recheck PR #88 on the latest head after recording the user clarification and allowing time for the toolbar animation in snapshots. Monitor all automatic checks including runner-ci, coordinate before edits, fix and push related failures and recheck any updated head. Report SHA, results and run link. No merge or local GUI. Reap monitoring processes. This is logged.
+
+## Follow-up about the Settings implementation
+
+> is this the same as how swift-settings-ui header works?
+
+> Can we do it the same way as swift-settings-ui instead of using a custom tracking area?
+
+## Delegated native toolbar verification
+
+> Monitor the updated head of gabriel/hancho PR #88 after removal of the custom tracking area. Follow all automatic checks including runner-ci with gh. Coordinate before edits, fix change-related failures, commit and push necessary fixes, and recheck each updated head. Report the tested SHA, results, run and screenshot links. Do not merge or launch apps or GUI tests locally. Reap monitoring processes. This prompt is logged.
