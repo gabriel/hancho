@@ -512,10 +512,10 @@ import XCTest
                         windowNumber: window.windowNumber, context: nil, eventNumber: 1, trackingNumber: 0, userData: nil))
                 }
                 tracker.mouseEntered(with: try hoverEvent(.mouseEntered))
-                try await capture(window, name: "\(name)-hover")
+                try await capture(window, name: "\(name)-hover", afterDisclosure: true)
                 XCTAssertEqual(clip.bounds.origin, offset)
                 tracker.mouseExited(with: try hoverEvent(.mouseExited))
-                try await capture(window, name: name)
+                try await capture(window, name: name, afterDisclosure: true)
                 XCTAssertEqual(clip.bounds.origin, offset)
             }
         }
