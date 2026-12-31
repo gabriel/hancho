@@ -6,6 +6,19 @@ import XCTest
 @testable import Hancho
 
 @MainActor final class ChatWindowTests: XCTestCase {
+    private func showChatWindow(_ window: NSWindow) {
+        // A command-line test host can be prohibited from activating its
+        // windows. Inactive windows desaturate the native glass controls.
+        let takingSnapshots = ProcessInfo.processInfo.environment["HANCHO_SNAPSHOTS"] != nil
+        if takingSnapshots && NSApp.activationPolicy() == .prohibited {
+            NSApp.setActivationPolicy(.accessory)
+            addTeardownBlock { @MainActor in NSApp.setActivationPolicy(.prohibited) }
+        }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        if takingSnapshots { window.orderFrontRegardless() }
+    }
+
     func testIdleMemoryPopoverSharesPanelAndRemembersDetails() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -21,7 +34,7 @@ import XCTest
         menu.openWindow = { openedRecovery = $0 == "memory-recovery" }
         let window = chatWindow(workspace, menu: menu)
         window.appearance = NSAppearance(named: .darkAqua)
-        window.makeKeyAndOrderFront(nil)
+        showChatWindow(window)
         defer { close(window) }
         try await capture(window, name: "memory-toolbar")
         try assertCompactMemoryButton(in: window)
@@ -76,7 +89,7 @@ import XCTest
                                         readSystem: { MemoryFixture.system })
         let window = chatWindow(workspace, menu: menu)
         window.appearance = NSAppearance(named: .darkAqua)
-        window.makeKeyAndOrderFront(nil)
+        showChatWindow(window)
         defer { close(window) }
         try await capture(window, name: "memory-before-selection")
         let popover = try await openMemoryPopover(window)
@@ -97,6 +110,7 @@ import XCTest
         try await capture(popover, name: "memory-load", afterDisclosure: true)
         XCTAssertEqual(menu.modelSelection, file.path)
         XCTAssertNil(workspace.status)
+        let unloadedHeight = popover.frame.height
         try click(action, in: popover)
         try await waitUntil { workspace.busy || workspace.status != nil }
         await workspace.task?.value
@@ -105,12 +119,17 @@ import XCTest
         XCTAssertEqual(workspace.status?.phase, .loaded)
         try click(action, in: popover)
         try await waitUntil { workspace.status == nil && !workspace.busy }
+        // Unloading removes the model readings and shrinks the popover. Let
+        // the toolbar finish that transition before removing its host.
+        try await capture(popover, name: "memory-reload", afterDisclosure: true)
+        XCTAssertEqual(popover.frame.height, unloadedHeight, accuracy: 1)
         XCTAssertNil(workspace.status)
+        XCTAssertFalse(workspace.busy)
         XCTAssertEqual(menu.modelSelection, file.path)
         XCTAssertNil(workspace.history.chat.model)
-        // Let SwiftUI release the resizing popover before removing its toolbar host.
-        menu.dismiss()
-        try await waitUntil { !popover.isVisible }
+        popover.makeFirstResponder(nil)
+        menu.stop()
+        try await waitUntil { !popover.isVisible && popover.parent == nil }
         XCTAssertFalse(popover.isVisible)
         await workspace.shutdown()
     }
@@ -143,7 +162,7 @@ import XCTest
         let menu = MemoryMenuController(workspace: workspace, updater: AppUpdater(), preferences: preferences)
         let window = chatWindow(workspace, menu: menu)
         window.appearance = NSAppearance(named: .darkAqua)
-        window.makeKeyAndOrderFront(nil)
+        showChatWindow(window)
         defer { close(window) }
         try await Task.sleep(for: .milliseconds(160))
         let popover = try await openMemoryPopover(window)
@@ -519,17 +538,8 @@ import XCTest
         let window = chatWindow(workspace, defaults: defaults)
         let host = try XCTUnwrap(window.contentView)
         window.appearance = NSAppearance(named: .aqua)
-        // A command-line test host can be prohibited from activating its windows.
-        let policy = NSApp.activationPolicy()
-        let takingSnapshots = ProcessInfo.processInfo.environment["HANCHO_SNAPSHOTS"] != nil
-        if takingSnapshots && policy == .prohibited { NSApp.setActivationPolicy(.accessory) }
-        defer {
-            close(window)
-            if takingSnapshots && policy == .prohibited { NSApp.setActivationPolicy(policy) }
-        }
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate()
-        if takingSnapshots { window.orderFrontRegardless() }
+        showChatWindow(window)
+        defer { close(window) }
         try assertHiddenChatSidebar(in: host, attemptToggle: true)
         let glimmer = try XCTUnwrap(workspace.models.first { $0.id == "gguf-918bf98a2073289d" })
         try TinyModel.write(to: glimmer.url(in: root))
