@@ -131,6 +131,9 @@ test("the evals selectors group all measured sizes under one model and Mac", asy
   const prompts = [...document.querySelectorAll("#prompt option[data-label]")].map(o => o.textContent);
   assert.deepEqual(prompts, ["First reply · 35 tokens", "Short · 36 tokens", "Long · 2,668 tokens"]);
   assert.deepEqual([...document.querySelectorAll("#times th[colspan]")].map(th => th.textContent), prompts);
+  const labels = [...document.querySelector("#times tbody tr").children].map(cell => cell.dataset.label);
+  assert.deepEqual(labels, ["Size", "Runtime", "Load (s)",
+    ...prompts.flatMap(prompt => [prompt + " · TTFT (ms)", prompt + " · Tokens/s"])]);
 });
 
 test("adding results updates compatible hardware, both tables, sources and CSV together", async t => {

@@ -12,6 +12,7 @@ const order = byId("check-order");
 const latestOnly = byId("check-latest");
 const hardware = byId("check-hardware");
 const runPicker = byId("check-run");
+const columns = [...document.querySelectorAll("#checks thead th")].map(th => th.textContent);
 const params = new URLSearchParams(globalThis.location?.search);
 search.value = params.get("model") ?? "";
 
@@ -74,6 +75,7 @@ function resultRow(row) {
     element("td", number(row.context_tokens)),
     element("td", row.kv_cache === "q8_0" ? "8-bit" : row.kv_cache === "standard" ? "Standard" : "—"),
     element("td", row.min_available_bytes == null ? "—" : gib(row.min_available_bytes)), element("td", row.peak_pressure ?? "—"));
+  for (const [index, cell] of [...tr.children].entries()) cell.dataset.label = columns[index];
   return tr;
 }
 
@@ -153,6 +155,9 @@ function showChecks({ schema_version, machine, run, test, results, not_run = [] 
     }
   };
   const filter = () => {
+    const count = byId("check-count");
+    // A sticky filter can be changed hundreds of rows down the page.
+    if (count.getBoundingClientRect().top < 0) count.scrollIntoView({ behavior: "instant" });
     const attempts = latestOnly.checked ? latest : trials;
     const query = search.value.trim().toLowerCase();
     const exact = results.some(row => row.model_id.toLowerCase() === query);
@@ -170,11 +175,11 @@ function showChecks({ schema_version, machine, run, test, results, not_run = [] 
       rows.sort((a, b) => remaining(b) - remaining(a));
     }
     body.replaceChildren(...rows.map(resultRow));
-    body.closest(".sheet").scrollTop = 0;
     const variants = distinct(rows);
     const passes = distinct(rows.filter(row => row.status === "pass"));
-    byId("check-count").textContent = rows.length
-      ? `Showing ${rows.length} of ${attempts.length} attempts · ${variants} ${variants === 1 ? "variant" : "variants"} · ${passes} passed`
+    const total = rows.length === attempts.length ? attempts.length : `${rows.length} of ${attempts.length}`;
+    count.textContent = rows.length
+      ? `${total} ${attempts.length === 1 ? "attempt" : "attempts"} · ${variants} ${variants === 1 ? "variant" : "variants"} · ${passes} passed`
       : "No variants match.";
   };
   search.oninput = filter;
@@ -196,6 +201,7 @@ function showChecks({ schema_version, machine, run, test, results, not_run = [] 
   byId("check-results").hidden = false;
   const target = globalThis.location?.hash?.slice(1);
   if (target?.startsWith("excluded-") && byId(target)) {
+    byId("check-info").open = true;
     byId("check-exclusions").open = true;
     byId(target).scrollIntoView({ block: "center" });
   }
