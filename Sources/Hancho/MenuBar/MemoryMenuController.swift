@@ -39,7 +39,15 @@ final class MemoryMenuController: NSObject {
     let workspace: Workspace?
     let updater: AppUpdater
     private let readSystem: () -> SystemMemorySample
-    var tab: MemoryOptions.Tab = .overview
+    var selectedStatus: LocalModelStatus?
+    private var revealingAlert = false
+    var showingDetails: Bool {
+        get { customizing || revealingAlert || preferences.options.initialTab == .details }
+        set {
+            revealingAlert = false
+            preferences.options.initialTab = newValue ? .details : .overview
+        }
+    }
     var settings: MemorySettingsPage?
     var customizing = false
     var pickingModel = false
@@ -51,7 +59,7 @@ final class MemoryMenuController: NSObject {
     var message: String?
     var eventLog = MemoryEventLog()
     var board: MemoryBoard
-    var panelLimit: CGFloat = 540
+    var panelLimit = MemoryPanel.maximumHeight
     var chatPresented = false {
         didSet { if oldValue != chatPresented { schedule() } }
     }
@@ -112,7 +120,7 @@ final class MemoryMenuController: NSObject {
         guard !started else { return }
         started = true
         shortcut.toggle = { [weak self] in self?.toggle() }
-        notifications.openUsage = { [weak self] in self?.show(tab: .details) }
+        notifications.openUsage = { [weak self] in self?.show(revealingAlert: true) }
         UNUserNotificationCenter.current().delegate = notifications
         updateObservation = updater.$startupState.sink { [weak self] _ in
             Task { @MainActor in self?.drawStrip() }
@@ -305,8 +313,8 @@ final class MemoryMenuController: NSObject {
 
     // Only one dashboard is visible at a time. Both presentations use the
     // same preferences, readings and actions, and start with fresh navigation.
-    private func resetDashboard(tab: MemoryOptions.Tab, page: MemorySettingsPage? = nil) {
-        self.tab = tab
+    private func resetDashboard(revealingAlert: Bool = false, page: MemorySettingsPage? = nil) {
+        self.revealingAlert = revealingAlert
         pickingModel = false
         settings = page
         customizing = false
@@ -318,24 +326,24 @@ final class MemoryMenuController: NSObject {
         if chatPresented { dismiss(); return }
         dismiss()
         refresh()
-        resetDashboard(tab: board.sample.model == nil ? .overview : preferences.options.initialTab)
-        panelLimit = 540
+        resetDashboard()
+        panelLimit = MemoryPanel.maximumHeight
         chatPresented = true
     }
 
-    func show(tab: MemoryOptions.Tab? = nil, page: MemorySettingsPage? = nil) {
+    func show(revealingAlert: Bool = false, page: MemorySettingsPage? = nil) {
         if !preferences.options.enabled { preferences.options.enabled = true }
         if item == nil, started {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.item != nil else { return }
-                self.show(tab: tab, page: page)
+                self.show(revealingAlert: revealingAlert, page: page)
             }
             return
         }
         guard let button = item?.button else { return }
         dismissedEventNumber = nil
         chatPresented = false
-        resetDashboard(tab: tab ?? preferences.options.initialTab, page: page)
+        resetDashboard(revealingAlert: revealingAlert, page: page)
         if panel == nil {
             let panel = MemoryPanel(menu: self)
             self.panel = panel
@@ -363,7 +371,7 @@ final class MemoryMenuController: NSObject {
         let anchor = statusButtonFrame
         let attached = anchor.intersects(screen.frame) && anchor.maxY >= frame.maxY
         let top = attached ? min(frame.maxY, anchor.minY - 5) : frame.maxY
-        panelLimit = min(580, top - frame.minY)
+        panelLimit = min(MemoryPanel.maximumHeight, top - frame.minY)
         let size = CGSize(width: MemoryPanel.width, height: min(panelLimit, ceil(height)))
         let center = attached ? anchor.midX : frame.maxX
         let x = min(max(frame.minX, center - size.width / 2), frame.maxX - size.width)
@@ -483,6 +491,7 @@ final class MemoryMenuController: NSObject {
 
 final class MemoryPanel: NSPanel {
     static let width: CGFloat = 356
+    static let maximumHeight: CGFloat = 580
     private weak var menuController: MemoryMenuController?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }

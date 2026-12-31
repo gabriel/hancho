@@ -25,193 +25,6 @@ extension MemoryReading {
     }
 }
 
-private struct MemoryRing: View {
-    let reading: MemoryReading
-
-    var body: some View {
-        ZStack {
-            Circle().stroke(.primary.opacity(0.1), lineWidth: 3)
-            let fraction = max(0, min(1, reading.fraction ?? 0))
-            if fraction > 0 {
-                Circle().trim(from: 0, to: fraction)
-                    .stroke(reading.tint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-            }
-            if let peak = reading.peak {
-                Rectangle().frame(width: 1.5, height: 5)
-                    .offset(y: -15).rotationEffect(.degrees(360 * min(1, peak)))
-            }
-            Image(systemName: reading.id.source.symbol)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(reading.level == .regular ? Color.secondary : reading.tint)
-        }
-        .frame(width: 30, height: 30)
-        .accessibilityHidden(true)
-    }
-}
-
-struct MemoryOverviewView: View {
-    let board: MemoryBoard
-    var menu: MemoryMenuController?
-    var appEstimate: RecoveryEstimate?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            let urgent = board.priority
-            let unavailable = board.rows.filter { ($0.id == .ram || $0.id == .pressure) && $0.value == "—" }
-            let issues = urgent.filter { $0.id == .pressure || $0.id == .outcome } + unavailable
-            let low = urgent.filter { $0.isLimit && !isEmpty($0) }
-            let empty = urgent.filter { $0.isLimit && $0.id != .metal && isEmpty($0) }
-            let metal = urgent.filter { $0.id == .metal && isEmpty($0) }
-            let resize = urgent.filter { $0.id == .resize }
-            let pins = board.pinned.filter { row in !unavailable.contains { $0.id == row.id } }
-            if !issues.isEmpty {
-                section("Needs Attention", issues)
-                let gaps = board.rows.filter { $0.id == .systemShortfall || $0.id == .metalShortfall }
-                if issues.contains(where: { $0.id == .outcome }), !gaps.isEmpty {
-                    VStack(spacing: 6) {
-                        ForEach(gaps) { row in
-                            HStack { Text(row.label); Spacer(); Text(row.value).foregroundStyle(.red) }
-                                .help(row.help)
-                                .contextMenu { if let menu { row.actions(menu) } }
-                        }
-                        if gaps.count == 2 {
-                            Text("These shortfalls overlap in unified memory.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(10).memoryUsageCard()
-                }
-            }
-            section("Used Up", empty)
-            section("At or Above Metal Recommendation", metal)
-            section("Running Out", low)
-            section("Context Reduced", resize)
-            section("Pinned", pins)
-            let pressure = board.rows.first { $0.id == .pressure }
-            let pressureShown = (issues + pins).contains { $0.id == .pressure }
-            let clear = urgent.isEmpty && unavailable.isEmpty && (pressure?.level ?? .regular) == .regular
-            if clear || (!pressureShown && pressure != nil) {
-                HStack(spacing: 5) {
-                    if clear && board.rows.contains(where: { $0.isLimit }) {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                        Text("All Clear").fontWeight(.medium)
-                    } else if clear {
-                        Text("No limits to monitor")
-                    } else {
-                        Text("macOS pressure").foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if let pressure, !pressureShown {
-                        Circle().fill(pressure.tint).frame(width: 7, height: 7)
-                        Text(clear ? "\(pressure.value) pressure" : pressure.value)
-                            .foregroundStyle(pressure.textColor)
-                    }
-                }
-                .font(.system(size: 12))
-            }
-            // Copied overviews omit the interactive model row.
-            if menu == nil, board.sample.model == nil {
-                HStack(spacing: 6) {
-                    Image(systemName: "cpu")
-                    Text("No model loaded")
-                    Spacer()
-                }
-                .font(.system(size: 12)).foregroundStyle(.secondary)
-            } else if menu == nil, !pins.contains(where: { $0.id == .buffers }), let model = board.sample.model {
-                HStack(spacing: 5) {
-                    Image(systemName: "cpu")
-                    Text(board.title(.model)).lineLimit(1)
-                    Spacer()
-                    Text(model.title)
-                }.font(.system(size: 12)).foregroundStyle(.secondary)
-            }
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-    }
-
-    private func isEmpty(_ row: MemoryReading) -> Bool {
-        guard let limit = board.sample.capacities[row.id] else { return false }
-        return limit.used >= limit.total
-    }
-
-    @ViewBuilder private func section(_ name: String, _ readings: [MemoryReading]) -> some View {
-        if !readings.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(name).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
-                ForEach(readings) { row in
-                    if row.id == .ram, board.options.amount == .left, row.fraction != nil {
-                        Button { menu?.flipAmount() } label: {
-                            RecoveryBar(usage: .init(system: board.sample.system, appEstimate: menu?.recoveryPreview.bytes ?? appEstimate),
-                                        peak: row.peak, currentTint: row.level == .regular ? .primary : row.tint)
-                                .padding(10).memoryUsageCard()
-                        }
-                        .buttonStyle(.plain)
-                        .help(row.help)
-                        .contextMenu { if let menu { row.actions(menu) } }
-                    } else {
-                        overviewRow(row)
-                    }
-                }
-            }
-        }
-    }
-
-    private func overviewRow(_ row: MemoryReading) -> some View {
-        HStack(spacing: 12) {
-            MemoryRing(reading: row)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.id == .outcome ? board.title(.attempt) : row.label)
-                    .font(.system(size: 14, weight: .medium))
-                Text(detail(row)).font(.system(size: 12)).foregroundStyle(.secondary)
-            }
-            .lineLimit(1)
-            Spacer(minLength: 1)
-            VStack(alignment: .trailing, spacing: 2) {
-                if row.isLimit, let percent = row.percent {
-                    Text("\(percent) \(board.options.amount.rawValue.lowercased())")
-                        .foregroundStyle(row.level == .regular ? Color.primary : row.tint)
-                    Text(row.value).font(.system(size: 12)).foregroundStyle(.secondary)
-                } else {
-                    Text(row.value).foregroundStyle(row.level == .regular ? Color.primary : row.tint)
-                    if let subtitle = board.subtitle(row.id.source), row.id.source != .system {
-                        Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .lineLimit(1)
-            .font(.system(size: 14)).monospacedDigit()
-            .layoutPriority(1)
-        }
-        .padding(.leading, 2)
-        .frame(minHeight: 35)
-        .contentShape(Rectangle())
-        .help(row.help)
-        .onTapGesture {
-            if row.isLimit { menu?.flipAmount() }
-            else if row.id.source == .attempt { menu?.flipTime() }
-            else { menu?.tab = .details }
-        }
-        .accessibilityElement(children: .combine)
-        .contextMenu { if let menu { row.actions(menu) } }
-    }
-
-    private func detail(_ row: MemoryReading) -> String {
-        if row.alerts.contains(.falling), board.options.priority.contains(.falling) { return "Falling fast" }
-        switch row.id {
-        case .ram: return "\(MemoryReading.bytes(board.sample.system.total)) installed"
-        case .pressure: return "Reported by macOS"
-        case .outcome:
-            if !board.options.privacy, let name = board.sample.attempt?.modelName { return name }
-        case .window:
-            if let micro = board.sample.model?.memory?.microbatchTokens { return "Microbatch \(micro.formatted())" }
-        default: break
-        }
-        return board.title(row.id.source)
-    }
-}
-
 struct MemoryCardView: View {
     let card: MemoryCard
     let board: MemoryBoard
@@ -435,7 +248,7 @@ extension MemoryMenuController {
 
     /// Render just this SwiftUI content. Never capture the desktop, the chat
     /// window, notifications or the user's other menu bar items.
-    func copyImage(card: MemoryCard? = nil, theme: ColorScheme) {
+    func copyImage(card: MemoryCard, theme: ColorScheme) {
         let image = shareImage(card: card, theme: theme)
         guard let image, let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
             announce("Couldn’t copy image")
@@ -490,7 +303,7 @@ extension MemoryMenuController {
                 reading(ram)
             }
         }
-        if tab == .details {
+        if showingDetails {
             for card in snapshot.cards {
                 let heading = [card.title, card.subtitle].compactMap { $0 }.joined(separator: " · ")
                 lines += ["", "## " + escape(heading), ""]
@@ -525,14 +338,11 @@ extension MemoryMenuController {
         return lines.joined(separator: "\n")
     }
 
-    func shareImage(card: MemoryCard?, theme: ColorScheme) -> CGImage? {
+    func shareImage(card: MemoryCard, theme: ColorScheme) -> CGImage? {
         let snapshot = shareBoard
+        guard let safe = snapshot.cards.first(where: { $0.id == card.id }) else { return nil }
         let picture = VStack(alignment: .leading, spacing: 12) {
-            if let card, let safe = snapshot.cards.first(where: { $0.id == card.id }) {
-                MemoryCardView(card: safe, board: snapshot, appEstimate: recoveryPreview.bytes)
-            } else {
-                MemoryOverviewView(board: snapshot, appEstimate: recoveryPreview.bytes)
-            }
+            MemoryCardView(card: safe, board: snapshot, appEstimate: recoveryPreview.bytes)
             Text("Hancho · Memory").font(.caption).foregroundStyle(.secondary)
         }
         .padding(16)

@@ -3,10 +3,9 @@ import SwiftUI
 
 struct ChatWindow: View {
     @Bindable var workspace: Workspace
-    let memoryMenu: MemoryMenuController
+    @Bindable var memoryMenu: MemoryMenuController
     var preferences = AppearancePreferences()
     @Environment(\.openWindow) private var openWindow
-    @State private var selectedStatus: LocalModelStatus?
 
     var body: some View {
         let chat = workspace.history.chat
@@ -36,7 +35,7 @@ struct ChatWindow: View {
             }
             .tint(preferences.theme.accent)
             .containerBackground(FritzWindowStyle.workspaceBackground, for: .window)
-            .sheet(item: $selectedStatus) { ModelStatusView(workspace: workspace, model: $0) }
+            .sheet(item: $memoryMenu.selectedStatus) { ModelStatusView(workspace: workspace, model: $0) }
             .sheet(item: $workspace.renamingChat) { RenameChat(workspace: workspace, chat: $0) }
             .alert("Switch the Shared Model?", isPresented: Binding(
                 get: { workspace.modelChange != nil }, set: { if !$0 { workspace.modelChange = nil } }
@@ -75,7 +74,7 @@ struct ChatWindow: View {
             ToolbarSpacer(.fixed, placement: .primaryAction)
         }
         ToolbarItem(placement: .primaryAction) {
-            ChatMemoryButton(menu: memoryMenu) { selectedStatus = $0 }
+            ChatMemoryButton(menu: memoryMenu)
         }
     }
 
@@ -86,7 +85,6 @@ struct ChatWindow: View {
 
 private struct ChatMemoryButton: View {
     @Bindable var menu: MemoryMenuController
-    let selectModel: (LocalModelStatus) -> Void
 
     var body: some View {
         let strip = menu.board.chatStrip
@@ -103,17 +101,8 @@ private struct ChatMemoryButton: View {
         .onAppear { menu.chatVisible = true }
         .onDisappear { menu.chatVisible = false }
         .popover(isPresented: $menu.chatPresented, arrowEdge: .bottom) {
-            Group {
-                if menu.board.sample.model != nil || menu.pickingModel {
-                    MemoryMenuView(menu: menu) { model in
-                        menu.dismiss()
-                        selectModel(model)
-                    }
-                } else {
-                    ChatMemorySummary(menu: menu)
-                }
-            }
-            .presentationSizing(.fitted)
+            MemoryMenuView(menu: menu)
+                .presentationSizing(.fitted)
         }
     }
 }

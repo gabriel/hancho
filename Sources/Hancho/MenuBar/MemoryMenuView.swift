@@ -4,15 +4,13 @@ import SwiftUI
 
 struct MemoryMenuView: View {
     let menu: MemoryMenuController
-    let selectModel: ((LocalModelStatus) -> Void)?
     @ObservedObject private var updater: AppUpdater
     @Environment(\.colorScheme) private var system
     @State private var contentHeight: CGFloat = 310
     @State private var headerHeight: CGFloat = 90
     @State private var actionsHeight: CGFloat = 116
 
-    init(menu: MemoryMenuController, selectModel: ((LocalModelStatus) -> Void)? = nil) {
-        self.selectModel = selectModel
+    init(menu: MemoryMenuController) {
         self.menu = menu
         updater = menu.updater
     }
@@ -31,7 +29,6 @@ struct MemoryMenuView: View {
         let inSettings = menu.settings != nil
         let showsRecoveryBar = !inSettings && !menu.pickingModel && !menu.customizing && menu.board.options.amount == .left
             && !menu.board.layout.hidden.contains(.ram)
-            && (selectModel == nil || menu.tab == .details || menu.board.layout.pins.contains(.ram) || menu.board.priority.contains { $0.id == .ram })
         ZStack(alignment: .top) {
             if menu.pickingModel, let workspace = menu.workspace {
                 LocalModelPicker(workspace: workspace, selection: menu.modelSelection,
@@ -65,16 +62,6 @@ struct MemoryMenuView: View {
 
     private var dashboard: some View {
         VStack(spacing: 0) {
-            if selectModel != nil {
-                chatDashboard
-            } else {
-                panelDashboard
-            }
-        }
-    }
-
-    private var panelDashboard: some View {
-        VStack(spacing: 0) {
             VStack(spacing: 10) {
                 if menu.customizing {
                     HStack {
@@ -92,17 +79,17 @@ struct MemoryMenuView: View {
             .padding(.bottom, menu.customizing ? 10 : 0)
             .onGeometryChange(for: CGFloat.self, of: { ceil($0.size.height) }) { headerHeight = $0 }
 
-            if menu.tab == .details, !menu.customizing { disclosure }
-            if menu.tab == .details || !menu.board.highlights.isEmpty {
+            if menu.showingDetails, !menu.customizing { disclosure }
+            if menu.showingDetails || !menu.board.highlights.isEmpty {
                 let controlsHeight = menu.customizing ? 0 : actionsHeight + 42
                 readings.frame(height: min(contentHeight, max(0, menu.panelLimit - headerHeight - controlsHeight)))
             }
             if !menu.customizing {
-                if menu.tab == .overview { disclosure }
+                if !menu.showingDetails { disclosure }
                 Divider()
                 VStack(spacing: 8) {
                     if let workspace = menu.workspace {
-                        MemoryModelActions(menu: menu, workspace: workspace, selectModel: nil)
+                        MemoryModelActions(menu: menu, workspace: workspace)
                             .buttonStyle(.bordered)
                             .frame(height: 28)
                     }
@@ -140,10 +127,10 @@ struct MemoryMenuView: View {
     }
 
     private var disclosure: some View {
-        let showing = menu.tab == .details
+        let showing = menu.showingDetails
         return HStack(spacing: 6) {
             Button {
-                menu.tab = showing ? .overview : .details
+                menu.showingDetails.toggle()
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: showing ? "chevron.down" : "chevron.right")
@@ -170,25 +157,15 @@ struct MemoryMenuView: View {
     private var readings: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                if menu.customizing, selectModel != nil {
-                    HStack {
-                        Text("Show in Menu Bar").fontWeight(.semibold)
-                        Spacer()
-                        Button("Open Settings") { menu.settings = .display }.foregroundStyle(.blue)
-                    }
-                    .padding(.horizontal, 10)
-                }
-                if menu.tab == .details {
+                if menu.showingDetails {
                     ForEach(menu.board.cards) { card in
                         MemoryCardView(card: card, board: menu.board, menu: menu,
-                                       showsRAM: selectModel != nil || menu.customizing)
+                                       showsRAM: menu.customizing)
                     }
                     if menu.board.cards.isEmpty {
                         Button("Show Hidden Readings") { menu.settings = .display }
                             .foregroundStyle(.blue).frame(maxWidth: .infinity, minHeight: 100)
                     }
-                } else if selectModel != nil {
-                    MemoryOverviewView(board: menu.board, menu: menu)
                 } else {
                     ForEach(menu.board.highlights) { row in
                         HStack {
@@ -206,81 +183,13 @@ struct MemoryMenuView: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.top, menu.tab == .overview || selectModel != nil ? 12 : 0)
-            .padding(.bottom, menu.tab == .details ? 12 : 0)
+            .padding(.top, !menu.showingDetails ? 12 : 0)
+            .padding(.bottom, menu.showingDetails ? 12 : 0)
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self, of: { ceil($0.size.height) }) { contentHeight = $0 }
         }
-        .id(menu.tab)
+        .id(menu.showingDetails)
         .scrollBounceBehavior(.basedOnSize)
-    }
-
-    // The chat popover still uses the same tabs as its idle summary.
-    @ViewBuilder private var chatDashboard: some View {
-        MemoryUsageTabs(MemoryOptions.Tab.allCases, selected: menu.tab, title: \.title) { tab in
-            menu.customizing = false
-            menu.tab = tab
-        }
-        .padding(.horizontal, 12)
-        .padding(.top, 12)
-        .padding(.bottom, 4)
-        readings.frame(height: min(contentHeight, max(0, menu.panelLimit - 150)))
-        if !menu.customizing, let workspace = menu.workspace {
-            MemoryModelActions(menu: menu, workspace: workspace, selectModel: selectModel)
-                .frame(height: 28).buttonStyle(.bordered).padding(.horizontal, 16).padding(.vertical, 10)
-        }
-        Divider()
-        chatFooter.frame(height: 50)
-    }
-
-    private var chatFooter: some View {
-        HStack(spacing: 8) {
-            Button {
-                menu.refresh()
-                menu.announce("Updated now")
-            } label: {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(menu.message ?? menu.versionLabel).fontWeight(.medium)
-                    Text("Refresh").foregroundStyle(.secondary)
-                }
-                .font(.system(size: 11))
-                .foregroundStyle(menu.message == nil ? Color.secondary : Color.blue)
-                .contentShape(Rectangle())
-            }
-            .help("Refresh now (⌘R)")
-            Spacer(minLength: 0)
-            if !menu.customizing {
-                Button(action: menu.openRecovery) {
-                    Text("Recover Memory")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.blue)
-                        .fixedSize()
-                        .padding(.horizontal, 10)
-                        .frame(height: 28)
-                        .background(.blue.opacity(0.10), in: Capsule())
-                }
-                .help("Review apps and processes you could close")
-            }
-            if menu.tab == .details {
-                Button {
-                    menu.customizing.toggle()
-                } label: {
-                    HStack(spacing: 6) {
-                        if !menu.customizing { Image(systemName: "switch.2") }
-                        Text(menu.customizing ? "Done" : "Customize")
-                    }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(menu.customizing ? Color.white : .primary)
-                    .frame(width: 108, height: 28)
-                    .background(menu.customizing ? .blue : Color.primary.opacity(0.07), in: Capsule())
-                }
-            } else {
-                Button { menu.copyImage(theme: theme) } label: { MemoryCircle(symbol: "doc.on.doc") }
-                    .help("Copy Overview as an image")
-                    .accessibilityLabel("Copy Overview as an image")
-            }
-        }
-        .padding(.horizontal, 16)
     }
 
     private var footer: some View {
@@ -323,6 +232,12 @@ struct MemoryMenuView: View {
                 .help("Recover Memory").accessibilityLabel("Recover Memory")
             refreshButton.frame(width: 28)
             FritzIconMenu("Hancho actions", systemImage: "gearshape") {
+                if let model = menu.workspace?.status {
+                    Button("Model Status…", systemImage: "info.circle") {
+                        menu.openHancho()
+                        menu.selectedStatus = model
+                    }
+                }
                 Button("Memory Settings…", systemImage: "gearshape") { menu.settings = .general }
                 Button("Hancho Settings…") {
                     menu.dismiss()
@@ -354,22 +269,9 @@ struct MemoryMenuView: View {
     }
 }
 
-struct MemoryCircle: View {
-    let symbol: String
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 13, weight: .medium))
-            .frame(width: 28, height: 28)
-            .background(.primary.opacity(0.07), in: Circle())
-            .contentShape(Circle())
-    }
-}
-
 private struct MemoryModelActions: View {
     let menu: MemoryMenuController
     let workspace: Workspace
-    let selectModel: ((LocalModelStatus) -> Void)?
 
     var body: some View {
         let selection = menu.modelSelection
@@ -390,10 +292,6 @@ private struct MemoryModelActions: View {
                 .contentShape(Rectangle())
             }
             .help("Choose an installed model")
-            if let model, let selectModel {
-                Button("Model Status", systemImage: "info.circle") { selectModel(model) }
-                    .labelStyle(.iconOnly).buttonStyle(.plain).help("Open Model Status")
-            }
             if workspace.reply != nil {
                 Button("Stop", action: workspace.stop).help("Stop generating the current reply")
             } else if let ticket = workspace.api.activeTicket {

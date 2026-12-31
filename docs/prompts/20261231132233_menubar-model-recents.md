@@ -26,3 +26,11 @@ After making this UI with these changes, show me
 ## Monitor the updated PR
 
 Monitor the new head of PR #93 for the menu bar redesign through all automatic checks, including runner-ci. Diagnose failures, fix those caused by the change, test, commit and push needed fixes, and monitor any new head until checks pass. Retry transient failures when appropriate. Do not merge or launch apps or GUI tests locally. Report results and the run URL. This prompt is already logged.
+
+## User follow-up
+
+Now make the menu status overlay in the Hancho window be THE EXACT SAME UI as the menubar. And remember the show/hide details state.
+
+## Monitor the shared panel
+
+Monitor PR #93 again for the new shared menu and window overlay head through all automatic checks including runner-ci. Diagnose failures, fix those caused by the change, test, commit and push needed fixes, and monitor the updated head until checks pass. Retry transient failures when appropriate. Do not merge or launch apps or GUI tests locally. Report results and the run URL. This prompt is already logged.

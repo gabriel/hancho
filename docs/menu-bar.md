@@ -5,6 +5,11 @@ Click the chip again or click outside the panel to close it. You can still
 open the panel after you close the chat window. Quitting Hancho stops
 monitoring. Hide or restore the item in **Hancho → Settings → Menu Bar**.
 
+The memory button in the Hancho window opens the same panel, even when
+the menu bar item is hidden. **Show more details** and **Hide more details**
+apply to both places. Hancho remembers your choice across launches.
+Opening an alert reveals its details without changing your saved choice.
+
 ## Load and unload a model
 
 Click **Choose Model…** or the current model name below the readings.
@@ -66,8 +71,7 @@ time to switch between relative and clock time.
 
 ## Recover memory
 
-Choose **Recover** in the menu bar panel or **Recover Memory** in the chat toolbar’s
-memory popover. Both open the same window, even with no model loaded.
+Choose **Recover** in the panel to review apps and processes, even with no model loaded.
 
 The RAM bar shows **Unused** in green, **Cached** in teal, **Apps** in blue
 and **Other** recoverable memory in purple. Gray is the rest of installed

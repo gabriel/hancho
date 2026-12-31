@@ -616,7 +616,7 @@ extension ChatWindowTests {
         XCTAssertTrue(panel.isVisible)
         let screen = try XCTUnwrap(panel.screen)
         XCTAssertTrue(screen.visibleFrame.contains(panel.frame), "Initial panel frame \(panel.frame)")
-        XCTAssertEqual(menu.tab, .overview)
+        XCTAssertFalse(menu.showingDetails)
         try await capture(panel, name: "menu-idle")
         XCTAssertTrue(menu.markdown.hasPrefix("# Hancho "))
         XCTAssertTrue(menu.markdown.contains("**After recovery**"))
@@ -633,22 +633,25 @@ extension ChatWindowTests {
         try await capture(panel, name: "menu-overview")
         XCTAssertLessThanOrEqual(panel.frame.height, menu.panelLimit)
         XCTAssertTrue(screen.visibleFrame.contains(panel.frame), "Resized panel frame \(panel.frame)")
-        let picture = try XCTUnwrap(menu.shareImage(card: nil, theme: .dark))
+        let modelCard = try XCTUnwrap(menu.board.cards.first { $0.id == .model })
+        let picture = try XCTUnwrap(menu.shareImage(card: modelCard, theme: .dark))
         XCTAssertEqual(picture.width, Int(MemoryPanel.width * 2))
 
         // The disclosure sits directly above the divider until the cards open.
         let disclosure = NSPoint(x: 76, y: 137)
         try click(disclosure, in: panel)
-        try await waitFor("Details opens") { menu.tab == .details }
+        try await waitFor("Details opens") { menu.showingDetails }
+        XCTAssertEqual(MemoryPreferences(defaults: defaults).options.initialTab, .details)
         try await capture(panel, name: "menu-details")
         XCTAssertTrue(menu.markdown.contains("## Unified Memory"))
         XCTAssertTrue(menu.markdown.contains("**Window**"))
         XCTAssertFalse(menu.markdown.contains("**Wired**"))
         try click(NSPoint(x: 76, y: panel.frame.height - 105), in: panel)
-        try await waitFor("Details closes") { menu.tab == .overview }
+        try await waitFor("Details closes") { !menu.showingDetails }
+        XCTAssertEqual(MemoryPreferences(defaults: defaults).options.initialTab, .overview)
         try await capture(panel, name: "menu-collapsed")
         try click(disclosure, in: panel)
-        try await waitFor("Details reopens") { menu.tab == .details }
+        try await waitFor("Details reopens") { menu.showingDetails }
         try await capture(panel, name: "menu-expanded")
         try click(NSPoint(x: 229, y: panel.frame.height - 26), in: panel)
         try await waitFor("Clicking toggles all limits to Used") { menu.board.options.amount == .used }
@@ -688,7 +691,7 @@ extension ChatWindowTests {
         try press("\r", code: 36)
         XCTAssertFalse(menu.customizing)
         try await capture(panel, name: "menu-details-light")
-        XCTAssertNotNil(menu.shareImage(card: menu.board.cards.first { $0.id == .model }, theme: .light))
+        XCTAssertNotNil(menu.shareImage(card: modelCard, theme: .light))
         menu.expanded.insert(.system)
         menu.refresh()
         var trend = menu.board.sample
@@ -713,7 +716,7 @@ extension ChatWindowTests {
         let path = root.appending(path: "Muse Glimmer 1.5 30B.gguf").path
         XCTAssertNil(workspace.beginInference(path, operation: "Load"))
         workspace.finishInference(try XCTUnwrap(try Fixture.rejection().error))
-        menu.tab = .overview
+        menu.showingDetails = false
         try await waitFor("Both deficits are displayed") {
             menu.board.rows.contains { $0.id == .metalShortfall } && menu.board.sample.model == nil
         }
@@ -724,9 +727,16 @@ extension ChatWindowTests {
         try press("\u{1b}", code: 53)
         XCTAssertNil(menu.panel)
         XCTAssertFalse(panel.isVisible)
-        preferences.options.initialTab = .details
+        // A notification can open details without replacing the saved disclosure choice.
+        menu.show(revealingAlert: true)
+        XCTAssertTrue(menu.showingDetails)
+        menu.dismiss()
+        menu.toggleChatPopover()
+        XCTAssertFalse(menu.showingDetails)
+        menu.showingDetails = true
+        menu.dismiss()
         button.performClick(nil)
-        XCTAssertEqual(menu.tab, .details)
+        XCTAssertTrue(menu.showingDetails)
         XCTAssertFalse(menu.customizing)
         var opened: String?
         menu.openWindow = { opened = $0 }
