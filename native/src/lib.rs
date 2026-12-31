@@ -616,25 +616,28 @@ mod tests {
             "../../website/public/evals/chat-checks.schema.json"
         ))
         .unwrap();
-        let report: Value = serde_json::from_str(include_str!(
-            "../../website/public/evals/20261230-hancho-mac-01.json"
-        ))
-        .unwrap();
-        let rechecks: Value = serde_json::from_str(include_str!(
-            "../../website/public/evals/20261230-hancho-mac-01-recheck.json"
-        ))
-        .unwrap();
-        let final_rechecks: Value = serde_json::from_str(include_str!(
-            "../../website/public/evals/20261230-hancho-mac-01-recheck2.json"
-        ))
-        .unwrap();
+        let index: Value =
+            serde_json::from_str(include_str!("../../website/public/evals/chat-runs.json"))
+                .unwrap();
         let validator = jsonschema::validator_for(&schema).unwrap();
-        for batch in [&report, &rechecks, &final_rechecks] {
-            if let Err(error) = validator.validate(batch) {
-                panic!("{}: {error}", error.instance_path());
+        let models: Vec<Value> = serde_json::from_slice(CHAT_MODELS.to_bytes()).unwrap();
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("website/public/evals");
+        for entry in index["runs"].as_array().unwrap() {
+            let rechecks = entry["rechecks"].as_array().into_iter().flatten();
+            for id in std::iter::once(&entry["id"]).chain(rechecks) {
+                let id = id.as_str().unwrap();
+                let path = directory.join(format!("{id}.json"));
+                let report: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+                if let Err(error) = validator.validate(&report) {
+                    panic!("{id} {}: {error}", error.instance_path());
+                }
+                assert_eq!(report["run"]["id"], id);
+                check_chat_pins(&report, &models);
             }
         }
-        let models: Vec<Value> = serde_json::from_slice(CHAT_MODELS.to_bytes()).unwrap();
+    }
+
+    fn check_chat_pins(report: &Value, models: &[Value]) {
         let mut tested = std::collections::HashSet::new();
         for row in report["results"].as_array().unwrap() {
             let id = row["model_id"].as_str().unwrap();
@@ -665,8 +668,11 @@ mod tests {
                 assert_eq!(file["size"], actual["size_bytes"], "{id}");
             }
         }
-        if report["run"]["catalog_version"] == BUNDLED_VERSION {
-            for pin in &models {
+        // The original sweep covered every bundled pin. A new run can be partial.
+        if report["run"]["id"] == "20261230-hancho-mac-01"
+            && report["run"]["catalog_version"] == BUNDLED_VERSION
+        {
+            for pin in models {
                 let id = pin["id"].as_str().unwrap();
                 assert!(tested.contains(id), "missing built-in variant {id}");
             }

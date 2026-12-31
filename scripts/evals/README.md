@@ -80,9 +80,45 @@ and `--run-id` for a distinct recheck. Choose globally unique IDs using up to
 mise eval --machine-id lab-mac-02 --run-id lab-mac-02-recheck --model qwen3.5-0.8b-q4_k_m
 ~~~
 
-Results stay local. To add a reviewed report to the [model catalog](https://github.com/gabriel/model-catalog),
-run `python3 -B -m scripts.import_hancho /path/to/checks.json` in the catalog
-checkout. Keep the original JSON with the other evals for publication.
+### Import reports from another Mac
+
+Copy the other Mac’s `dist/evals/` folder or individual JSON reports to the
+computer where you maintain the two repositories. You only need the reports.
+They include the prompt, visible replies, public machine ID and hardware
+details. Review those before publishing.
+
+From the Hancho root, use a trusted [model-catalog](https://github.com/gabriel/model-catalog)
+checkout at `../model-catalog`. To set one up, run
+`git clone https://github.com/gabriel/model-catalog.git ../model-catalog` once.
+If it's elsewhere, pass `--catalog-dir /path/to/model-catalog` or set
+`HANCHO_CATALOG_DIR`. Both checkouts need the Hancho chat import support.
+
+~~~sh
+mise eval-import ~/Downloads/evals --dry-run
+mise eval-import ~/Downloads/evals
+~~~
+
+Pass several files or folders together to make one catalog release. With no
+arguments, `mise eval-import` reads this checkout’s `dist/evals/`. Mise and uv
+manage the tools and schema validator. No model weights or app launch are needed.
+
+The task checks the [report schema](../../website/public/evals/chat-checks.schema.json),
+hardware and test IDs, model metadata and every file checksum against the catalog.
+It verifies the existing and rebuilt SQLite snapshots in a temporary directory.
+The preview lists the runs and files that would change. The import updates both
+working trees locally without committing or publishing anything.
+
+- Hancho keeps each report as `website/public/evals/<run-id>.json` and adds
+  the run to [the index](../../website/public/evals/chat-runs.json). Choose
+  the hardware and run on the evals page or open `/evals?run=<run-id>#checks`.
+- The catalog keeps the machine, test, run, trial and exclusion rows under
+  `catalog/data/` and rebuilds `Sources/ModelCatalog/catalog-v2.sqlite`.
+  Each catalog check links back to its run.
+
+Importing the same report again makes no changes. After resuming `mise eval`,
+import the updated file to add trials, including newly installed models
+previously screened out by size. Existing trials must match. For a fresh
+measurement, give `mise eval` a new `--run-id`.
 
 ### What counts as a pass
 
@@ -161,11 +197,6 @@ requires at least one sliding layer when that mode is active. The run log
 and macOS crash report agree on the affected host and `SIGABRT`.
 This file was already marked unavailable in the shared catalog and is
 outside Hancho’s Local Models list. Avoid opening this file on this build.
-
-Review answers before publishing. Reports include the prompt and visible
-replies but omit local paths, API keys and per-installation model IDs.
-In the catalog checkout, import the same reports together with
-`python3 -B -m scripts.import_hancho /path/to/20261230-hancho-mac-01*.json`.
 
 ## Compare Hancho and Ollama on one Mac
 
