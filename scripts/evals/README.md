@@ -21,6 +21,27 @@ Pass a model folder or set `HANCHO_MODELS_DIR` to use another drive.
 mise eval /Volumes/Builds/Models
 ~~~
 
+### Use weights on another Mac
+
+Pass the **local** model folder first and the other Mac's folder with
+`--remote`. Use an SSH host or alias with working noninteractive SFTP access.
+The remote folder can stay unmounted. For example, preview the existing models
+on both Macs, then run them on this Mac with the second command.
+
+~~~sh
+mise eval /Volumes/External/Models --remote user@macbook:/Volumes/Builds/Models --plan
+mise eval /Volumes/External/Models --remote user@macbook:/Volumes/Builds/Models
+~~~
+
+The preview lists filenames over SFTP. During a run, Hancho copies only
+the required remote files into temporary storage in the local folder, verifies
+their sizes and checksums, and removes the copies after each trial. Use
+`--keep` to retain verified copies locally. The remote folder stays unchanged.
+Keep the other Mac awake and reachable during transfers. If the connection
+fails, restore access and repeat the command to resume.
+
+### Download a single model
+
 **Starting with an empty folder?** Try a single 508 MiB download first.
 The command below keeps the verified model. Repeat `--model ID` for a selection.
 
@@ -39,12 +60,15 @@ mise eval /Volumes/Builds/Models --download --plan
 mise eval /Volumes/Builds/Models --download
 ~~~
 
-- Without `--download`, the task only reads local weights. With it, the task
+- Without `--download`, automatic sweeps skip models with files missing from
+  the selected folders. With it, the task
   fetches missing files from Hugging Face or the Ollama registry, one model
   at a time. It stages them under the selected folder and removes its
   temporary files after each trial. Add `--keep` to retain every verified
   download. Existing weights stay in place. Allow an extra 1 GiB free.
-- The task checks higher catalog scores first. It includes the bundled models
+- The task runs complete local models first, then models that can be completed
+  over SFTP, then models requiring registry downloads. Within each group,
+  higher catalog scores run first. It includes the bundled models
   and standalone chat GGUFs from the shared catalog locked by Cargo. There’s
   no need to clone another repository. Use `--import-catalog /path/to/catalog-v2.sqlite`
   to select another trusted snapshot. Bundled IDs always use Hancho’s own pins.

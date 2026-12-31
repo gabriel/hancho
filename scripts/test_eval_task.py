@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -103,6 +104,53 @@ class EvalTaskTests(unittest.TestCase):
             self.invoke("--model", "nonexistent")
         self.assertIn("nonexistent", self.errors.getvalue())
 
+    def test_download_plan_and_trials_use_complete_models_before_higher_scores(self):
+        self.install(self.fast)
+        with (patch.object(smoke, "add_imports"),
+              patch.object(weights, "prepared", return_value=nullcontext(self.models)) as stage):
+            args = ("--download", "--import-catalog", "catalog.sqlite")
+            self.invoke(*args, "--plan")
+            plan = self.log.getvalue()
+            self.assertLess(plan.index("local "), plan.index("download "))
+            stage.assert_not_called()
+            self.invoke(*args)
+            self.assertEqual([call.args[1] for call in self.measure.call_args_list], ["fast", "best"])
+
+    def test_partial_model_needs_download_even_if_entry_file_is_installed(self):
+        self.install(self.fast)
+        self.install(self.best)
+        last = part("last")
+        split = dict(self.best, shards=[part("best"), last])
+        pins = {"best": split, "fast": self.fast}
+        args = SimpleNamespace(model=None, download=False)
+        self.assertEqual(smoke.queue(args, self.models, pins, {"run": {}}, set()), [(self.fast, 0, 0)])
+        args.download = True
+        self.assertEqual(smoke.queue(args, self.models, pins, {"run": {}}, set()),
+                         [(self.fast, 0, 0), (split, 0, last["size"])])
+        self.install(last)
+        self.assertEqual(smoke.queue(args, self.models, pins, {"run": {}}, set()),
+                         [(split, 0, 0), (self.fast, 0, 0)])
+
+    def test_remote_plan_uses_local_then_remote_then_registry(self):
+        self.install(self.fast)
+        missing = pin("missing", 30)
+        with (patch.object(compare, "output", return_value=json.dumps(
+                dict(version=7, models=[self.fast, self.best, missing]))),
+              patch.object(smoke, "add_imports"),
+              patch.object(weights.Remote, "sftp", return_value="best.gguf\nfast.gguf\n") as sftp):
+            args = ("--plan", "--remote", "tester@mac:/My Models")
+            self.invoke(*args)
+            self.assertIn("2 queued", self.log.getvalue())
+            self.log.truncate(0)
+            self.log.seek(0)
+            self.invoke(*args, "--download", "--import-catalog", "catalog.sqlite")
+            plan = self.log.getvalue()
+            self.assertIn("3 queued", plan)
+            self.assertLess(plan.index("local "), plan.index("remote "))
+            self.assertLess(plan.index("remote "), plan.index("download "))
+            self.assertEqual([call.args for call in sftp.call_args_list], [("@ls -1",)] * 2)
+            self.measure.assert_not_called()
+
     def test_explicit_options_allow_a_recheck_and_reject_changed_identity(self):
         self.install(self.fast)
         path = self.root / "new reports" / "result.json"
@@ -145,10 +193,15 @@ class EvalTaskTests(unittest.TestCase):
         pins = {"large": large, "retired": retired, "best": self.best}
         data = self.report("mac", "trial", 7)
         data["run"]["import_catalog_version"] = 7
-        self.assertEqual(smoke.queue(args, self.models, pins, data, set()), [self.best])
+        self.assertEqual(smoke.queue(args, self.models, pins, data, set()), [(self.best, 0, self.best["size"])])
         self.assertEqual([r["model_id"] for r in data["not_run"]], ["large"])
+        remote = SimpleNamespace(files={large["file"]})
+        self.assertEqual(smoke.queue(args, self.models, pins, data, set(), remote)[0],
+                         (large, large["size"], 0))
+        self.assertEqual(data["not_run"], [])
         data["machine"]["memory_bytes"] = 2**32
-        self.assertEqual(smoke.queue(args, self.models, pins, data, set()), [large, self.best])
+        self.assertEqual(smoke.queue(args, self.models, pins, data, set()),
+                         [(large, 0, large["size"]), (self.best, 0, self.best["size"])])
         self.assertEqual(data["not_run"], [])
         self.assertIn("retired", self.errors.getvalue())
 
@@ -194,6 +247,36 @@ class StagingTests(unittest.TestCase):
         (self.root / "one.gguf").write_text("one.gguf")
         self.fetch = self.enterContext(patch.object(weights, "fetch", side_effect=lambda row, p: p.write_text(p.name)))
         self.space = self.enterContext(patch.object(weights.shutil, "disk_usage", return_value=SimpleNamespace(free=2**32)))
+
+    @unittest.skipUnless(Path("/usr/libexec/sftp-server").is_file(), "needs the macOS SFTP server")
+    def test_sftp_stages_and_checks_a_remote_shard_without_a_network_or_registry(self):
+        source = self.root / "Remote Models"
+        source.mkdir()
+        shard = source / "two.gguf"
+        shard.write_text(shard.name)
+        run = subprocess.run
+
+        def local_sftp(command, **kwargs):
+            self.assertEqual(command[-1], "tester@mac")
+            return run([*command[:-1], "-D", "/usr/libexec/sftp-server", command[-1]], **kwargs)
+
+        with patch.object(subprocess, "run", side_effect=local_sftp):
+            remote = weights.Remote(f"tester@mac:{source}")
+            with weights.prepared(self.root, self.split, remote=remote) as folder:
+                self.assertEqual((folder / shard.name).read_bytes(), shard.read_bytes())
+            self.assertFalse(folder.exists())
+            self.assertTrue(shard.exists())
+            shard.write_text("bad data")
+            with self.assertRaisesRegex(ValueError, "Wrong size or SHA-256"), weights.prepared(
+                    self.root, self.split, self.database, keep=True, remote=remote):
+                self.fail("Unverified model reached inference")
+            self.assertFalse((self.root / shard.name).exists())
+            self.fetch.assert_not_called()
+
+    def test_remote_rejects_options_and_batch_commands(self):
+        for address in ("-Fconfig:/models", "mac:relative", "mac:/models\n!false", 'mac:/models"'):
+            with self.assertRaises(ValueError):
+                weights.Remote(address)
 
     def test_staging_reuses_existing_shards_and_only_keeps_verified_downloads_on_request(self):
         before = (self.root / "one.gguf").stat().st_ino
