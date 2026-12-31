@@ -46,3 +46,7 @@ the model dropdown menu should have "Load" next to it (outside dropdown).. if lo
 ## Verify the Load button
 
 Monitor PR #93 again for the always-visible idle Load button through all automatic checks including runner-ci. Diagnose failures, fix any caused by this change, test, commit and push needed fixes and monitor any new head until it passes. Retry transient failures when appropriate. Do not merge or launch apps or GUI tests locally. Report the final checks and run URL. This prompt is already logged.
+
+## Coordinate the merge with main
+
+I am resolving the new conflict with main from PR #90 and will push the merge. Please leave the checkout untouched during this merge and follow the resulting PR checks. No need to dispatch a separate run.

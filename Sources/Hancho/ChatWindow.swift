@@ -9,53 +9,50 @@ struct ChatWindow: View {
 
     var body: some View {
         let chat = workspace.history.chat
-        ConversationView(workspace: workspace, chat: chat, theme: preferences.theme)
-            .id(chat.id)
-            .frame(minWidth: ChatLayout.minimumWindowWidth, maxWidth: .infinity, minHeight: 440, maxHeight: .infinity)
-            .overlay {
-                if chat.model == nil && workspace.history.turns.isEmpty && workspace.history.draft.isEmpty {
-                    ContentUnavailableView {
-                        Label("Try a Local Model", systemImage: "cpu")
-                    } description: {
-                        Text("Choose a model to start chatting on this Mac.")
-                    } actions: {
-                        Button("Browse Local Models…", action: openLocalModels)
-                    }
-                    .padding(.bottom, 96)
+        ChatSplitView {
+            ConversationView(workspace: workspace, chat: chat, theme: preferences.theme,
+                             openLocalModels: openLocalModels)
+                .id(chat.id)
+                .tint(preferences.theme.accent)
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .frame(minWidth: ChatLayout.minimumWindowWidth, maxWidth: .infinity, minHeight: 440, maxHeight: .infinity)
+        .overlay {
+            if chat.model == nil && workspace.history.turns.isEmpty && workspace.history.draft.isEmpty {
+                ContentUnavailableView {
+                    Label("Try a Local Model", systemImage: "cpu")
+                } description: {
+                    Text("Choose a model to start chatting on this Mac.")
+                } actions: {
+                    Button("Browse Local Models…", action: openLocalModels)
                 }
+                .padding(.bottom, 96)
             }
-            .navigationTitle("Hancho")
-            .toolbar { toolbar }
-            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-            .overlay(alignment: .top) {
-                // Extend the workspace through the title bar and over the transcript's top edge.
-                Color.clear.frame(height: 1)
-                    .background(FritzWindowStyle.workspaceBackground, ignoresSafeAreaEdges: .top)
-                    .allowsHitTesting(false)
-            }
-            .tint(preferences.theme.accent)
-            .containerBackground(FritzWindowStyle.workspaceBackground, for: .window)
-            .sheet(item: $memoryMenu.selectedStatus) { ModelStatusView(workspace: workspace, model: $0) }
-            .sheet(item: $workspace.renamingChat) { RenameChat(workspace: workspace, chat: $0) }
-            .alert("Switch the Shared Model?", isPresented: Binding(
-                get: { workspace.modelChange != nil }, set: { if !$0 { workspace.modelChange = nil } }
-            ), presenting: workspace.modelChange) { change in
-                Button("Switch Model") { workspace.resolveChange(change) }
-                Button("Cancel", role: .cancel) { workspace.resolveChange(nil) }
-            } message: { change in
-                Text("Queued API requests will stop. Local clients will need the model ID for \(workspace.modelName(change.target)).")
-            }
-            .alert("Delete Chat?", isPresented: Binding(
-                get: { workspace.deletingChat != nil }, set: { if !$0 { workspace.deletingChat = nil } }
-            ), presenting: workspace.deletingChat) { chat in
-                Button("Delete", role: .destructive) { workspace.deleteChat(chat.id) }
-                Button("Cancel", role: .cancel) {}
-            } message: { chat in
-                Text("“\(chat.title)” and its chat history and draft will be permanently deleted.")
-            }
-            .alert("Hancho", isPresented: Binding(
-                get: { workspace.storageError != nil }, set: { if !$0 { workspace.storageError = nil } }
-            )) { Button("OK") {} } message: { Text(workspace.storageError ?? "") }
+        }
+        .navigationTitle("Hancho")
+        .toolbar { toolbar }
+        .tint(preferences.theme.accent)
+        .sheet(item: $memoryMenu.selectedStatus) { ModelStatusView(workspace: workspace, model: $0) }
+        .sheet(item: $workspace.renamingChat) { RenameChat(workspace: workspace, chat: $0) }
+        .alert("Switch the Shared Model?", isPresented: Binding(
+            get: { workspace.modelChange != nil }, set: { if !$0 { workspace.modelChange = nil } }
+        ), presenting: workspace.modelChange) { change in
+            Button("Switch Model") { workspace.resolveChange(change) }
+            Button("Cancel", role: .cancel) { workspace.resolveChange(nil) }
+        } message: { change in
+            Text("Queued API requests will stop. Local clients will need the model ID for \(workspace.modelName(change.target)).")
+        }
+        .alert("Delete Chat?", isPresented: Binding(
+            get: { workspace.deletingChat != nil }, set: { if !$0 { workspace.deletingChat = nil } }
+        ), presenting: workspace.deletingChat) { chat in
+            Button("Delete", role: .destructive) { workspace.deleteChat(chat.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { chat in
+            Text("“\(chat.title)” and its chat history and draft will be permanently deleted.")
+        }
+        .alert("Hancho", isPresented: Binding(
+            get: { workspace.storageError != nil }, set: { if !$0 { workspace.storageError = nil } }
+        )) { Button("OK") {} } message: { Text(workspace.storageError ?? "") }
     }
 
     @ToolbarContentBuilder
@@ -81,6 +78,38 @@ struct ChatWindow: View {
     private func openLocalModels() {
         openWindow(id: "local-models")
     }
+}
+
+// Match the native Fritz workspace split. Hancho has no project list or sidebar command.
+private struct ChatSplitView<Detail: View>: NSViewControllerRepresentable {
+    @ViewBuilder var detail: Detail
+
+    func makeCoordinator() -> NSHostingController<Detail> {
+        let host = NSHostingController(rootView: detail)
+        host.sizingOptions = []
+        host.sceneBridgingOptions = []
+        return host
+    }
+
+    func makeNSViewController(context: Context) -> ChatSplitController {
+        let controller = ChatSplitController()
+        controller.splitView.isVertical = true
+        let sidebar = NSSplitViewItem(sidebarWithViewController: NSHostingController(rootView: EmptyView()))
+        sidebar.canCollapse = false
+        sidebar.isSpringLoaded = false
+        sidebar.isCollapsed = true
+        controller.splitViewItems = [sidebar, NSSplitViewItem(viewController: context.coordinator)]
+        return controller
+    }
+
+    func updateNSViewController(_ controller: ChatSplitController, context: Context) {
+        context.coordinator.rootView = detail
+    }
+}
+
+private final class ChatSplitController: NSSplitViewController {
+    // Reject toggleSidebar: even when sent directly through the responder chain.
+    override func toggleSidebar(_ sender: Any?) {}
 }
 
 private struct ChatMemoryButton: View {
