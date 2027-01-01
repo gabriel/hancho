@@ -55,7 +55,8 @@
         "llama_cpp_revision": { "$ref": "#/$defs/commit" },
         "macos": { "$ref": "#/$defs/text" },
         "macos_build": { "$ref": "#/$defs/text" },
-        "memory_interval_ms": { "$ref": "#/$defs/positive" }
+        "memory_interval_ms": { "$ref": "#/$defs/positive" },
+        "min_context_tokens": { "type": "integer", "minimum": 1, "maximum": 262144 }
       }
     },
     "not_run": {

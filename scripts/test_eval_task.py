@@ -51,7 +51,7 @@ class EvalTaskTests(unittest.TestCase):
                     run=dict(id=run, machine_id=machine, hancho_revision=self.revision, catalog_version=version),
                     results=[])
 
-    def probe(self, folder, key, imported_file):
+    def probe(self, folder, key, imported_file, test=smoke.TEST, min_context=0):
         return dict(modelId=key, date="2026-12-30T12:00:00Z", status="load_error", loadNs=10,
                     memory=dict(samples=2, startAvailable=4, minAvailable=2, startFreeAndCached=3,
                                 minFreeAndCached=1, peakPressure="normal"))
@@ -104,6 +104,82 @@ class EvalTaskTests(unittest.TestCase):
             self.invoke("--model", "nonexistent")
         self.assertIn("nonexistent", self.errors.getvalue())
 
+    def test_context_reports_resume_separately_by_size_and_leave_addition_intact(self):
+        self.install(self.best)
+        self.invoke()
+        [path] = Path("dist/evals").glob("*.json")
+        original = path.read_bytes()
+        self.invoke("--context-rows", 512, "--plan")
+        self.assertIn("512 parcel records", self.log.getvalue())
+        self.measure.assert_called_once()
+        self.invoke("--context-rows", 512)
+        self.invoke("--context-rows", 512)
+        self.invoke("--context-rows", 1024)
+        self.assertEqual(self.measure.call_count, 3)
+        tests = [json.loads(p.read_text())["test"] for p in path.parent.glob("context/*.json")]
+        self.assertEqual(sorted(t["rows"] for t in tests), [512, 1024])
+        self.assertEqual(path.read_bytes(), original)
+        for count in (0, 63, 32769):
+            with self.assertRaises(SystemExit):
+                self.invoke("--context-rows", count)
+
+    def test_minimum_window_filters_before_copy_and_uses_its_own_resume_file(self):
+        self.install(self.fast)
+        catalog = dict(version=7, models=[dict(self.fast, context=32768), dict(self.best, context=8192)])
+        with (patch.object(compare, "output", return_value=json.dumps(catalog)),
+              patch.object(weights.Remote, "request") as request):
+            args = ("--model", "fast", "--model", "best", "--min-context", 32768, "--remote", "mac:/Models")
+            self.invoke(*args, "--plan")
+            self.assertIn("1 queued", self.log.getvalue())
+            self.assertIn("Skipping best", self.errors.getvalue())
+            self.measure.assert_not_called()
+            self.invoke(*args)
+            self.invoke(*args)
+            request.assert_not_called()
+            self.assertEqual(self.measure.call_args.args[-1], 32768)
+            self.measure.assert_called_once()
+            self.invoke("--model", "fast")
+            self.assertEqual(self.measure.call_count, 2)
+            self.assertEqual(len(list(Path("dist/evals").glob("*.json"))), 2)
+            for value in (0, -1, 262145):
+                with self.subTest(value=value), self.assertRaises(SystemExit):
+                    self.invoke("--min-context", value)
+
+    def test_large_context_selection_skips_short_pins_and_separates_reports(self):
+        self.install(self.fast)
+        catalog = dict(version=7, models=[dict(self.fast, context=262144), dict(self.best, context=32768)])
+        with (patch.object(compare, "output", return_value=json.dumps(catalog)),
+              patch.object(weights.Remote, "request") as request):
+            for size in (65536, 131072, 262144):
+                args = ("--min-context", size, "--context-rows", 8799, "--remote", "mac:/Models")
+                self.invoke(*args)
+                self.invoke(*args)
+            self.assertEqual([c.args[-1] for c in self.measure.call_args_list], [65536, 131072, 262144])
+            self.assertEqual(len(list(Path("dist/evals/context").glob("*.json"))), 3)
+            request.assert_not_called()
+
+    def test_named_report_does_not_reuse_a_failed_load_at_a_different_minimum(self):
+        self.install(self.fast)
+        for option, flags in (("--run-id", ("retry",)), ("--output", ("trial.json", "--context-rows", 4430))):
+            with self.subTest(option=option):
+                args = ("--model", "fast", option, *flags)
+                self.invoke(*args, "--min-context", 65536)
+                if option == "--run-id":
+                    [output] = Path("dist/evals").glob("*-retry.json")
+                else:
+                    output = Path("trial.json")
+                original = output.read_bytes()
+                self.assertEqual(json.loads(original)["results"][0]["status"], "load_error")
+                attempts = self.measure.call_count
+                self.invoke(*args, "--min-context", 65536)
+                for changes in (("--min-context", 131072), ("--min-context", 32768), ()):
+                    with self.assertRaises(SystemExit):
+                        self.invoke(*args, *changes)
+                self.assertIn("--min-context", self.errors.getvalue())
+                self.assertEqual(self.measure.call_count, attempts)
+                self.assertEqual(output.read_bytes(), original)
+                self.assertEqual(json.loads(original)["run"]["min_context_tokens"], 65536)
+
     def test_download_plan_and_trials_use_complete_models_before_higher_scores(self):
         self.install(self.fast)
         with (patch.object(smoke, "add_imports"),
@@ -122,7 +198,7 @@ class EvalTaskTests(unittest.TestCase):
         last = part("last")
         split = dict(self.best, shards=[part("best"), last])
         pins = {"best": split, "fast": self.fast}
-        args = SimpleNamespace(model=None, download=False)
+        args = SimpleNamespace(model=None, skip_model=None, min_context=0, download=False)
         self.assertEqual(smoke.queue(args, self.models, pins, {"run": {}}, set()), [(self.fast, 0, 0)])
         args.download = True
         self.assertEqual(smoke.queue(args, self.models, pins, {"run": {}}, set()),
@@ -150,6 +226,41 @@ class EvalTaskTests(unittest.TestCase):
             self.assertLess(plan.index("remote "), plan.index("download "))
             self.assertEqual([call.args for call in request.call_args_list], [("list",)] * 2)
             self.measure.assert_not_called()
+
+    def test_explicit_local_and_already_recorded_pins_do_not_need_a_live_peer(self):
+        self.install(self.fast)
+        args = ("--remote", "mac:/Models", "--model", "fast")
+        with patch.object(weights.Remote, "request", side_effect=weights.DownloadError("offline")) as request:
+            self.invoke(*args)
+            (self.models / self.fast["file"]).unlink()
+            self.invoke(*args)
+            self.invoke(*args, "--plan")
+            self.measure.assert_called_once()
+            request.assert_not_called()
+
+    def test_explicit_missing_model_remains_pending_until_installed(self):
+        self.install(self.fast)
+        args = ("--model", "fast", "--model", "best")
+        with self.assertRaisesRegex(SystemExit, "missing or invalid weights: best"):
+            self.invoke(*args)
+        [path] = Path("dist/evals").glob("*.json")
+        self.assertEqual([r["model_id"] for r in json.loads(path.read_text())["results"]], ["fast"])
+        self.install(self.best)
+        self.invoke(*args)
+        self.assertEqual([c.args[1] for c in self.measure.call_args_list], ["fast", "best"])
+
+    def test_bad_checksum_does_not_load_or_overwrite_that_model_or_block_other_trials(self):
+        self.install(self.fast)
+        bad = self.models / self.best["file"]
+        bad.write_bytes(b"x" * self.best["size"])
+        with self.assertRaisesRegex(SystemExit, "missing or invalid weights: best"):
+            self.invoke()
+        self.assertIn("Wrong size or SHA-256", self.errors.getvalue())
+        self.assertEqual(bad.read_bytes(), b"x" * self.best["size"])
+        self.assertEqual([c.args[1] for c in self.measure.call_args_list], ["fast"])
+        self.install(self.best)
+        self.invoke()
+        self.assertEqual([c.args[1] for c in self.measure.call_args_list], ["fast", "best"])
 
     def test_explicit_options_allow_a_recheck_and_reject_changed_identity(self):
         self.install(self.fast)
@@ -185,8 +296,63 @@ class EvalTaskTests(unittest.TestCase):
             self.assertEqual([c.args[1]["id"] for c in stage.call_args_list], ["best", "fast", "best"])
             self.assertTrue(all(c.args[2] == locked for c in stage.call_args_list))
 
+    def test_interrupted_load_continues_after_recovery_and_resumes_only_unfinished_trials(self):
+        self.install(self.best)
+        self.install(self.fast)
+        self.measure.side_effect = [smoke.TrialInterrupted("Host quit during load (SIGKILL)"),
+                                    self.probe(None, "fast", None), self.probe(None, "best", None)]
+        samples = [json.dumps(dict(pressure=p)) for p in ("critical", "warning")]
+        catalog = compare.output.return_value
+        with (patch.object(compare, "output", side_effect=[catalog, *samples]),
+              patch.object(smoke.time, "sleep") as sleep,
+              self.assertRaisesRegex(SystemExit, "retry interrupted trials: best")):
+            self.invoke()
+        self.assertIn("SIGKILL", self.errors.getvalue())
+        sleep.assert_called_once_with(1)
+        [path] = Path("dist/evals").glob("*.json")
+        self.assertEqual([r["model_id"] for r in json.loads(path.read_text())["results"]], ["fast"])
+        self.invoke()
+        self.assertEqual([c.args[1] for c in self.measure.call_args_list], ["best", "fast", "best"])
+        self.assertEqual([r["model_id"] for r in json.loads(path.read_text())["results"]], ["fast", "best"])
+
+    def test_persistent_critical_pressure_stops_before_next_model(self):
+        self.install(self.best)
+        self.install(self.fast)
+        self.measure.side_effect = smoke.TrialInterrupted("Pressure")
+        with (patch.object(compare, "output", side_effect=[compare.output.return_value] +
+                           [json.dumps(dict(pressure="critical"))] * 31),
+              patch.object(smoke.time, "sleep"), self.assertRaises(SystemExit)):
+            self.invoke()
+        self.assertIn("still critical", self.errors.getvalue())
+        self.measure.assert_called_once()
+        self.assertFalse(list(Path("dist/evals").glob("*.json")))
+
+    def test_interrupted_only_run_reports_zero_recorded_and_a_pending_retry(self):
+        self.install(self.fast)
+        self.measure.side_effect = smoke.TrialInterrupted("Loaded 28,416 tokens, need at least 32,768")
+        with self.assertRaisesRegex(SystemExit, "retry interrupted trials: fast"):
+            self.invoke("--min-context", 32768)
+        self.assertIn("Report totals · 0 recorded · 1 pending", self.log.getvalue())
+        self.assertFalse(list(Path("dist/evals").glob("*.json")))
+
+    def test_skip_model_avoids_transfer_and_leaves_the_pin_pending(self):
+        self.install(self.fast)
+        with patch.object(weights.Remote, "request", return_value="best.gguf\n") as request:
+            args = ("--remote", "mac:/Models", "--skip-model", "best")
+            self.invoke(*args, "--plan")
+            self.assertIn("1 queued", self.log.getvalue())
+            self.assertNotIn("best", self.log.getvalue())
+            self.invoke(*args)
+            request.assert_not_called()
+        self.install(self.best)
+        self.invoke()
+        self.assertEqual([c.args[1] for c in self.measure.call_args_list], ["fast", "best"])
+        with self.assertRaises(SystemExit):
+            self.invoke("--skip-model", "typo")
+        self.assertIn("Unknown catalog IDs: typo", self.errors.getvalue())
+
     def test_full_queue_uses_this_macs_memory_and_skips_unavailable_registry_files(self):
-        args = SimpleNamespace(model=None, download=True)
+        args = SimpleNamespace(model=None, skip_model=None, min_context=0, download=True)
         large = pin("large", 30) | dict(imported=True, points=30, size=2**31, source="ollama",
                                        disk_backed_weight_bytes=None)
         retired = dict(large, id="retired", size=1, status="unavailable")
@@ -294,6 +460,7 @@ class StagingTests(unittest.TestCase):
     def test_remote_disconnect_discards_partial_file(self):
         with patch.object(subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout="two.gguf\n")):
             remote = weights.Remote("mac:/models")
+            self.assertEqual(remote.files, {"two.gguf"})
 
         def disconnect(command, cwd, **kwargs):
             (cwd / "two.gguf").write_bytes(b"partial")

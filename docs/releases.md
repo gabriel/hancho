@@ -128,6 +128,14 @@ After uploading the feed, the publisher deploys the Worker and static assets
 from the same commit. This includes the automatic beta after CI passes on
 `main`. Set `HANCHO_DEPLOY_SITE=0` to skip the site for a one-off beta.
 
+On the [signing host](https://github.com/gabriel/macos-release/blob/77ef60a9a707f2a3d120d5f1338cf196af82ec23/docs/host-beta.md#recovery)
+with `recover_beta` enabled, a new commit on main during notarization skips
+publication and leaves the build number reserved. The next green commit
+can publish. GitHub timeouts trigger bounded retries. If those run out, the
+next authorized request checks for a draft or tag and finishes any partial
+publication from the verified artifacts before advancing the checkout.
+Keep `dist/releases/` intact. Conflicting artifacts still require inspection.
+
 Hancho and Fritz share the macos-release version selector.
 It starts from the version in `Cargo.toml`, increments `-beta.N`, and moves to
 the next patch after a stable release. Both the signed feed and local

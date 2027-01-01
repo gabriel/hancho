@@ -1527,7 +1527,7 @@ import XCTest
         addTeardownBlock { @MainActor [weak workspace] in
             // SwiftUI can retain a closing row for the end of its animation.
             // Wait for the workspace to release SQLite before removing the file.
-            let deadline = ContinuousClock.now + .seconds(2)
+            let deadline = ContinuousClock.now + .seconds(10)
             while workspace != nil && ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(10))
             }

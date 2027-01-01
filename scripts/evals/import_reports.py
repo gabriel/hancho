@@ -16,18 +16,16 @@ import subprocess
 import sys
 import tempfile
 
+if __package__:
+    from .report_checks import unique_fields, validate_trial
+else:
+    from report_checks import unique_fields, validate_trial
+
 ROOT = Path(__file__).resolve().parents[2]
 EVALS = ROOT / "website/public/evals"
 DATABASE = Path("Sources/ModelCatalog/catalog-v2.sqlite")
 DATA = Path("catalog/data")
 INDEX = "chat-runs.json"
-
-
-def unique_fields(pairs):
-    obj = dict(pairs)
-    if len(obj) != len(pairs):
-        raise ValueError("Duplicate JSON field")
-    return obj
 
 
 def encode(value):
@@ -57,6 +55,11 @@ def read_reports(inputs, validator):
                     raise ValueError("Invalid or reserved run ID")
                 if run["machine_id"] != report["machine"]["id"] or run["test_id"] != report["test"]["id"]:
                     raise ValueError("Inconsistent machine or test reference")
+                for row in report["results"]:
+                    try:
+                        validate_trial(report["test"], row, run.get("min_context_tokens", 0))
+                    except ValueError as error:
+                        raise ValueError(f"Invalid trial for {row['model_id']}: {error}") from error
                 if key in reports and reports[key] != report:
                     raise ValueError(f"Different input files claim run {key}")
                 reports[key] = report
@@ -148,7 +151,14 @@ def stage_catalog(catalog, reports, before, importer):
             before[path] = current(path)
             (stage / path.relative_to(catalog)).write_bytes(before[path])
         check_snapshot(builder, stage)
-        importer(reports.values(), data=stage / DATA)
+        # Hancho keeps the requested minimum in its report. The shared catalog
+        # stores the measured window and has no column for selection settings.
+        batches = []
+        for report in reports.values():
+            run = report["run"].copy()
+            run.pop("min_context_tokens", None)
+            batches.append(report | {"run": run})
+        importer(batches, data=stage / DATA)
         check_snapshot(builder, stage)
         with closing(sqlite3.connect((stage / DATABASE).as_uri() + "?mode=ro", uri=True)) as db:
             for key, report in reports.items():

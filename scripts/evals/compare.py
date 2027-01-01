@@ -57,8 +57,8 @@ def weights(home, path):
 
 
 @contextmanager
-def http(port, path, key=None, payload=None):
-    client = HTTPConnection("127.0.0.1", port, timeout=120)
+def http(port, path, key=None, payload=None, *, timeout=120):
+    client = HTTPConnection("127.0.0.1", port, timeout=timeout)
     headers = {"Content-Type": "application/json"}
     if key:
         headers["Authorization"] = "Bearer " + key
@@ -188,8 +188,8 @@ def ollama(gguf):
         return dict(loadNs=duration, **measure(port, MODEL))
 
 
-def output(*args):
-    return subprocess.check_output(args, text=True).strip()
+def output(*args, timeout=None):
+    return subprocess.check_output(args, text=True, timeout=timeout).strip()
 
 
 def main():
