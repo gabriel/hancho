@@ -17,7 +17,7 @@ The **Free** percentage combines **Unused** (green) and **Cached** (teal)
 memory. **After recovery** also includes apps you can close and other
 memory macOS could reclaim through compression or swap.
 
-Choose **Show more details** for more information. System readings refresh about once
+Expand **Details** for more information. System readings refresh about once
 per second in the popover. The estimate for closable apps refreshes every
 five seconds while the bar is visible.
 
@@ -38,9 +38,9 @@ five seconds while the bar is visible.
 **Last turn** counts the input and output of the last call. Reused
 tokens count as input. The next reply also needs room in the window.
 For prompt reuse, swap activity, Metal allocations and other diagnostics,
-choose **Show more details** in the chat toolbar or [menu bar](menu-bar.md).
+expand **Details** in the chat toolbar or [menu bar](menu-bar.md).
 
-Choose [**Recover**](menu-bar.md#recover-memory) to see which
+Choose [**Memory**](menu-bar.md#recover-memory) to see which
 apps and jobs you could close. Expand an app to see its background processes.
 For additional details, sort Activity Monitor’s Memory tab by memory use.
 An app’s footprint can include [compressed or swapped data](https://developer.apple.com/documentation/xcode/analyzing-the-memory-usage-of-your-metal-app),

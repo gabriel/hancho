@@ -9,6 +9,10 @@ struct MemoryMenuView: View {
     @State private var contentHeight: CGFloat = 310
     @State private var headerHeight: CGFloat = 90
     @State private var actionsHeight: CGFloat = 116
+    @State private var hoveringDetails = false
+    private let disclosureLabelHeight: CGFloat = 36
+    // The macOS disclosure adds four points above and below its label.
+    private var disclosureHeight: CGFloat { disclosureLabelHeight + 8 }
 
     init(menu: MemoryMenuController) {
         self.menu = menu
@@ -53,9 +57,6 @@ struct MemoryMenuView: View {
                 .strokeBorder(.primary.opacity(0.13), lineWidth: 1).allowsHitTesting(false)
         }
         .environment(\.colorScheme, theme)
-        // A toolbar popover can inherit the window’s inactive appearance even
-        // while it accepts clicks. Match the key status panel in both hosts.
-        .environment(\.appearsActive, true)
         .font(.system(size: 13))
         .buttonStyle(.plain)
         .task(id: showsRecoveryBar) {
@@ -70,9 +71,11 @@ struct MemoryMenuView: View {
                     HStack {
                         Text("Show in Menu Bar").fontWeight(.semibold)
                         Spacer()
-                        Button("Open Settings") { menu.settings = .display }.foregroundStyle(.blue)
-                        Button("Done") { menu.customizing = false }.buttonStyle(.borderedProminent)
+                        FritzButton("Open Settings") { menu.settings = .display }
+                        FritzButton("Done", isPrimary: true) { menu.customizing = false }
                     }
+                    .controlSize(.small)
+                    .modifier(FritzGlassControlGroup())
                 } else if let ram = menu.board.rows.first(where: { $0.id == .ram }) {
                     usageBar(ram)
                 }
@@ -82,18 +85,15 @@ struct MemoryMenuView: View {
             .padding(.bottom, menu.customizing ? 10 : 0)
             .onGeometryChange(for: CGFloat.self, of: { ceil($0.size.height) }) { headerHeight = $0 }
 
-            if menu.showingDetails, !menu.customizing { disclosure }
-            if menu.showingDetails || !menu.board.highlights.isEmpty {
-                let controlsHeight = menu.customizing ? 0 : actionsHeight + 42
-                readings.frame(height: min(contentHeight, max(0, menu.panelLimit - headerHeight - controlsHeight)))
-            }
-            if !menu.customizing {
-                if !menu.showingDetails { disclosure }
+            if menu.customizing {
+                readings
+            } else {
+                if !menu.showingDetails, !menu.board.highlights.isEmpty { readings }
+                disclosure
                 Divider()
                 VStack(spacing: 8) {
                     if let workspace = menu.workspace {
                         MemoryModelActions(menu: menu, workspace: workspace)
-                            .buttonStyle(.bordered)
                             .frame(height: 28)
                     }
                     appActions.frame(height: 28)
@@ -130,35 +130,50 @@ struct MemoryMenuView: View {
     }
 
     private var disclosure: some View {
-        let showing = menu.showingDetails
-        return HStack(spacing: 6) {
-            Button {
-                menu.showingDetails.toggle()
-            } label: {
+        @Bindable var menu = menu
+        return DisclosureGroup(isExpanded: $menu.showingDetails) {
+            // Keep the scrolling cards aligned with the summary, independent
+            // of the system disclosure indicator's indentation.
+            readings
+                .frame(width: MemoryPanel.width)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
+        } label: {
+            HStack(spacing: 6) {
                 HStack(spacing: 6) {
-                    Image(systemName: showing ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 10, weight: .semibold)).frame(width: 10)
-                    Text(showing ? "Hide more details" : "Show more details")
+                    Text("Details").fontWeight(.medium)
+                    Spacer()
+                    if !menu.showingDetails, let pressure = menu.board.rows.first(where: { $0.id == .pressure }) {
+                        Circle().fill(pressure.tint).frame(width: 7, height: 7)
+                        Text("\(pressure.value) pressure").foregroundStyle(pressure.textColor)
+                            .font(.system(size: 12, weight: .medium))
+                    }
                 }
+                .frame(height: disclosureLabelHeight)
                 .contentShape(Rectangle())
+                .onHover { hoveringDetails = $0 }
+                .onTapGesture { menu.showingDetails.toggle() }
+                if menu.showingDetails {
+                    FritzButton("Customize") { menu.customizing = true }
+                        .controlSize(.small)
+                }
             }
-            .accessibilityValue(showing ? "Expanded" : "Collapsed")
-            Spacer()
-            if showing {
-                Button("Customize") { menu.customizing = true }.foregroundStyle(.blue)
-            } else if let pressure = menu.board.rows.first(where: { $0.id == .pressure }) {
-                Circle().fill(pressure.tint).frame(width: 7, height: 7)
-                Text("\(pressure.value) pressure").foregroundStyle(pressure.textColor)
+            .padding(.trailing, 16)
+        }
+        .padding(.leading, 16)
+        .background(alignment: .top) {
+            if hoveringDetails {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(.primary.opacity(0.055))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .frame(height: disclosureHeight)
             }
         }
-        .font(.system(size: 12, weight: .medium))
-        .frame(height: 22)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 9)
     }
 
     private var readings: some View {
-        ScrollView {
+        let controlsHeight = menu.customizing ? 0 : actionsHeight + disclosureHeight + 2
+        return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if menu.showingDetails {
                     ForEach(menu.board.cards) { card in
@@ -166,8 +181,8 @@ struct MemoryMenuView: View {
                                        showsRAM: menu.customizing)
                     }
                     if menu.board.cards.isEmpty {
-                        Button("Show Hidden Readings") { menu.settings = .display }
-                            .foregroundStyle(.blue).frame(maxWidth: .infinity, minHeight: 100)
+                        FritzButton("Show Hidden Readings") { menu.settings = .display }
+                            .frame(maxWidth: .infinity, minHeight: 100)
                     }
                 } else {
                     ForEach(menu.board.highlights) { row in
@@ -193,27 +208,25 @@ struct MemoryMenuView: View {
         }
         .id(menu.showingDetails)
         .scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(contentHeight, max(0, menu.panelLimit - headerHeight - controlsHeight)))
     }
 
     private var footer: some View {
         HStack(spacing: 8) {
             Text(menu.versionLabel).foregroundStyle(.secondary)
             if let version = menu.visibleUpdate {
-                Button("Update to \(version)", action: menu.checkUpdates)
-                    .foregroundStyle(.blue).lineLimit(1).help("Install Update")
-                Button { menu.dismissedUpdate = version } label: { Image(systemName: "xmark") }
-                    .accessibilityLabel("Dismiss update")
+                FritzButton("Update to \(version)", action: menu.checkUpdates)
+                    .lineLimit(1).help("Install Update")
+                FritzIconButton("Dismiss update", systemImage: "xmark") { menu.dismissedUpdate = version }
             } else if let message = menu.message {
                 Text(message).foregroundStyle(.blue).lineLimit(1)
             }
             Spacer(minLength: 0)
-            Button(action: menu.copyMarkdown) {
-                Image(systemName: "doc.on.doc").font(.system(size: 13))
-                    .frame(width: 28, height: 24).contentShape(Rectangle())
-            }
-            .foregroundStyle(.secondary)
-            .accessibilityLabel("Copy as Markdown").help("Copy visible readings as Markdown")
+            FritzIconButton("Copy as Markdown", systemImage: "doc.on.doc", action: menu.copyMarkdown)
+                .frame(width: 28).help("Copy visible readings as Markdown")
         }
+        .modifier(FritzGlassControlGroup())
+        .controlSize(.small)
         .font(.system(size: 11.5, weight: .medium))
     }
 
@@ -231,8 +244,15 @@ struct MemoryMenuView: View {
                 .help("Open Hancho")
             FritzButton(action: menu.openModels) { Text("Models").frame(maxWidth: .infinity) }
                 .help("Local Models")
-            FritzButton(action: menu.openRecovery) { Text("Recover").frame(maxWidth: .infinity) }
-                .help("Recover Memory").accessibilityLabel("Recover Memory")
+            FritzButton(action: menu.openRecovery) {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.up.circle")
+                    Text("Memory")
+                }
+                .fixedSize()
+                .frame(maxWidth: .infinity)
+            }
+            .help("Recover Memory").accessibilityLabel("Recover Memory")
             refreshButton.frame(width: 28)
             FritzIconMenu("Hancho actions", systemImage: "gearshape") {
                 if let model = menu.workspace?.status {
@@ -284,7 +304,7 @@ private struct MemoryModelActions: View {
             menu.board.options.privacy ? "Local Model" : model?.name ?? workspace.modelName(id)
         }
         HStack(spacing: 8) {
-            Button { menu.pickingModel = true } label: {
+            FritzButton { menu.pickingModel = true } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "cpu")
                     Text(name ?? "Choose Model…")
@@ -297,14 +317,15 @@ private struct MemoryModelActions: View {
             }
             .help("Choose an installed model")
             if workspace.reply != nil {
-                Button("Stop", action: workspace.stop).help("Stop generating the current reply")
+                FritzButton("Stop", action: workspace.stop).help("Stop generating the current reply")
             } else if let ticket = workspace.api.activeTicket {
-                Button("Stop API") { workspace.stopAPIRequest(ticket) }
+                FritzButton("Stop API") { workspace.stopAPIRequest(ticket) }
                     .help("Stop the current Local API request")
             } else {
                 ModelLoadButton(workspace: workspace, id: selection, name: name ?? "model", menu: menu)
                     .fixedSize()
             }
         }
+        .modifier(FritzGlassControlGroup())
     }
 }

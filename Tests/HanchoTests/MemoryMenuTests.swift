@@ -513,6 +513,88 @@ extension ChatWindowTests {
         await workspace.shutdown()
     }
 
+    func testMemoryPanelFitsAboveALowToolbarWithoutAStatusItem() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = MemoryPreferences(defaults: defaults)
+        preferences.options.enabled = false
+        let menu = MemoryMenuController(workspace: nil, updater: AppUpdater(), preferences: preferences,
+                                        readSystem: { MemoryFixture.system })
+        let screen = try XCTUnwrap(NSScreen.main).visibleFrame
+        let window = NSWindow(contentRect: NSRect(x: screen.midX, y: screen.minY + 20, width: 360, height: 60),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+        defer { window.close() }
+        let toolbar = try XCTUnwrap(window.contentView)
+        menu.toggleChatPopover(from: toolbar)
+        defer { menu.stop() }
+        let panel = try XCTUnwrap(menu.panel)
+        XCTAssertTrue(panel.parent === window)
+        XCTAssertNil(menu.item)
+        XCTAssertTrue(screen.contains(panel.frame))
+        XCTAssertGreaterThan(panel.frame.minY, window.frame.maxY)
+        XCTAssertFalse(preferences.options.enabled)
+    }
+
+    func testMemoryStatusItemTogglesAtScreenEdge() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let menu = MemoryMenuController(workspace: nil, updater: AppUpdater(),
+                                        preferences: MemoryPreferences(defaults: defaults),
+                                        readSystem: { MemoryFixture.system })
+        menu.start()
+        defer { menu.stop() }
+        let button = try XCTUnwrap(menu.item?.button)
+        let window = try XCTUnwrap(button.window)
+        // A screen can be assigned before AppKit moves the item from its
+        // placeholder at the origin to the menu bar.
+        func buttonFrame() -> NSRect? {
+            window.layoutIfNeeded()
+            let frame = window.convertToScreen(button.convert(button.bounds, to: nil))
+            guard let screen = window.screen, frame.intersects(screen.frame),
+                  frame.maxY >= screen.frame.maxY - max(screen.safeAreaInsets.top, frame.height) else { return nil }
+            return frame
+        }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while buttonFrame() == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        func mouse(_ type: NSEvent.EventType, at point: NSPoint, number: Int, global: Bool = false) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: global ? point : window.convertPoint(fromScreen: point),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: global ? 0 : window.windowNumber, context: nil,
+                eventNumber: number, clickCount: 1, pressure: 1))
+        }
+
+        // Forward presses through AppKit, including the copy from the global
+        // monitor. The two deliveries need not have the same event number.
+        for number in 1...5 {
+            let frame = try XCTUnwrap(buttonFrame(), "Status item hasn't reached the menu bar: \(window.frame)")
+            let edge = NSPoint(x: frame.midX, y: try XCTUnwrap(window.screen).frame.maxY)
+            XCTAssertFalse(frame.contains(edge), "The display edge is outside the button's half-open bounds")
+            let before = menu.panel
+            if before != nil {
+                menu.handleMouseDown(try mouse(.leftMouseDown, at: edge, number: 100 + number, global: true))
+                XCTAssertTrue(menu.panel === before)
+            }
+            NSApp.postEvent(try mouse(.leftMouseUp, at: edge, number: number), atStart: true)
+            NSApp.postEvent(try mouse(.leftMouseDown, at: edge, number: number), atStart: true)
+            let limit = ContinuousClock.now + .seconds(2)
+            while menu.panel === before && ContinuousClock.now < limit {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertEqual(menu.panel?.isVisible == true, number % 2 == 1, "Press \(number) at \(edge), item \(frame)")
+            XCTAssertNil(before?.contentViewController)
+        }
+        // The hit area must not spread horizontally to the neighboring item.
+        let neighbor = NSPoint(x: try XCTUnwrap(buttonFrame()).maxX, y: try XCTUnwrap(window.screen).frame.maxY)
+        menu.handleMouseDown(try mouse(.leftMouseDown, at: neighbor, number: 200, global: true))
+        XCTAssertNil(menu.panel)
+    }
+
     func testMemoryStatusItemTogglesAfterMenuBarMouseDown() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -539,7 +621,7 @@ extension ChatWindowTests {
         }
 
         // Model the system menu bar reporting the press before AppKit
-        // delivers the click to our status button. Only the button toggles.
+        // delivers it to our status button. Only the button toggles.
         let press = try mouseEvent(.leftMouseDown, at: screenPoint, number: 1)
         XCTAssertNil(press.window)
         menu.handleMouseDown(press)
@@ -637,20 +719,24 @@ extension ChatWindowTests {
         let picture = try XCTUnwrap(menu.shareImage(card: modelCard, theme: .dark))
         XCTAssertEqual(picture.width, Int(MemoryPanel.width * 2))
 
-        // The disclosure sits directly above the divider until the cards open.
-        let disclosure = NSPoint(x: 76, y: 137)
+        // The whole Details row, including the pressure summary, expands.
+        let disclosure = NSPoint(x: 288, y: 135)
         try click(disclosure, in: panel)
         try await waitFor("Details opens") { menu.showingDetails }
         XCTAssertEqual(MemoryPreferences(defaults: defaults).options.initialTab, .details)
         try await capture(panel, name: "menu-details")
+        try assertScrollableMemoryDetails(in: panel)
+        try click(NSPoint(x: 292, y: 54), in: panel)
+        try await waitFor("Refresh stays visible below scrolling details") { menu.message == "Updated now" }
+        menu.message = nil
         XCTAssertTrue(menu.markdown.contains("## Unified Memory"))
         XCTAssertTrue(menu.markdown.contains("**Window**"))
         XCTAssertFalse(menu.markdown.contains("**Wired**"))
-        try click(NSPoint(x: 76, y: panel.frame.height - 105), in: panel)
+        try click(NSPoint(x: 158, y: panel.frame.height - 103), in: panel)
         try await waitFor("Details closes") { !menu.showingDetails }
         XCTAssertEqual(MemoryPreferences(defaults: defaults).options.initialTab, .overview)
         try await capture(panel, name: "menu-collapsed")
-        try click(disclosure, in: panel)
+        try click(NSPoint(x: 22, y: 135), in: panel)
         try await waitFor("Details reopens") { menu.showingDetails }
         try await capture(panel, name: "menu-expanded")
         try click(NSPoint(x: 229, y: panel.frame.height - 26), in: panel)
@@ -731,7 +817,7 @@ extension ChatWindowTests {
         menu.show(revealingAlert: true)
         XCTAssertTrue(menu.showingDetails)
         menu.dismiss()
-        menu.toggleChatPopover()
+        menu.show()
         XCTAssertFalse(menu.showingDetails)
         menu.showingDetails = true
         menu.dismiss()

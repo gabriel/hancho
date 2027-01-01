@@ -60,11 +60,11 @@ final class MemoryMenuController: NSObject {
     var eventLog = MemoryEventLog()
     var board: MemoryBoard
     var panelLimit = MemoryPanel.maximumHeight
-    var chatPresented = false {
-        didSet { if oldValue != chatPresented { schedule() } }
-    }
     var chatVisible = false {
-        didSet { if !observing && chatVisible { observe() } }
+        didSet {
+            if !chatVisible, panel?.parent != nil { dismiss() }
+            if !observing && chatVisible { observe() }
+        }
     }
     @ObservationIgnored var openWindow: ((String) -> Void)?
     @ObservationIgnored var openAppSettings: (() -> Void)?
@@ -153,6 +153,7 @@ final class MemoryMenuController: NSObject {
         ticking = nil
         if let item { NSStatusBar.system.removeStatusItem(item) }
         item = nil
+        updateLocalMonitor()
         lastStrip = nil
         fittingWidth = nil
         history = MemoryHistory()
@@ -192,8 +193,11 @@ final class MemoryMenuController: NSObject {
             status.autosaveName = "HanchoMemory"
             status.button?.target = self
             status.button?.action = #selector(clicked(_:))
-            status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            // Act on the press. At the display edge AppKit can track the
+            // release outside the button, even though the press hit our item.
+            status.button?.sendAction(on: [.leftMouseDown, .rightMouseUp])
             item = status
+            updateLocalMonitor()
         }
         if !shortcut.install(preferences.options.shortcut) { shortcutError = "This shortcut is in use. Choose another." }
         refresh()
@@ -229,7 +233,7 @@ final class MemoryMenuController: NSObject {
     private func schedule() {
         ticking?.cancel()
         guard chatVisible || (started && item != nil) else { return }
-        let interval = panel != nil || chatPresented || preferences.options.maskScreenSharing
+        let interval = panel != nil || preferences.options.maskScreenSharing
             ? 1 : (item == nil ? 2 : preferences.options.refreshSeconds)
         ticking = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(interval), tolerance: .milliseconds(150)) }
@@ -306,7 +310,7 @@ final class MemoryMenuController: NSObject {
     }
 
     func toggle() {
-        if panel == nil { show() } else { dismiss() }
+        if panel == nil || panel?.parent != nil { show() } else { dismiss() }
     }
 
     @objc func openPreferences() { show(page: .general) }
@@ -322,13 +326,10 @@ final class MemoryMenuController: NSObject {
         recording = false
     }
 
-    func toggleChatPopover() {
-        if chatPresented { dismiss(); return }
-        dismiss()
-        refresh()
-        resetDashboard()
-        panelLimit = MemoryPanel.maximumHeight
-        chatPresented = true
+    func toggleChatPopover(from button: NSView) {
+        if panel?.parent != nil { dismiss(); return }
+        guard button.window != nil else { return }
+        present(chatButton: button)
     }
 
     func show(revealingAlert: Bool = false, page: MemorySettingsPage? = nil) {
@@ -340,54 +341,101 @@ final class MemoryMenuController: NSObject {
             }
             return
         }
-        guard let button = item?.button else { return }
+        guard item?.button != nil else { return }
+        present(revealingAlert: revealingAlert, page: page)
+    }
+
+    // A system popover can flatten and desaturate glass controls. Use the
+    // same key panel for both presentations, attached to the chat window
+    // only when it was opened from the toolbar.
+    private func present(chatButton: NSView? = nil, revealingAlert: Bool = false, page: MemorySettingsPage? = nil) {
+        if let panel, panel.chatButton !== chatButton { dismiss() }
         dismissedEventNumber = nil
-        chatPresented = false
         resetDashboard(revealingAlert: revealingAlert, page: page)
         if panel == nil {
-            let panel = MemoryPanel(menu: self)
-            self.panel = panel
-            monitorClicks()
+            panel = MemoryPanel(menu: self, chatButton: chatButton)
+            updateLocalMonitor()
+            outsideClick = NSEvent.addGlobalMonitorForEvents(matching: Self.mouseDownEvents) { [weak self] event in
+                self?.handleMouseDown(event)
+            }
         }
         refresh()
         guard let panel else { return }
         resize(panel, to: 500)
+        chatButton?.window?.addChildWindow(panel, ordered: .above)
         panel.makeKeyAndOrderFront(nil)
-        panel.level = .statusBar
-        button.highlight(true)
+        if chatButton == nil {
+            panel.level = .statusBar
+            item?.button?.highlight(true)
+        }
     }
 
-    private var statusButtonFrame: NSRect {
-        guard let button = item?.button, let window = button.window else { return .zero }
+    private func screenFrame(of button: NSView?) -> NSRect {
+        guard let button, let window = button.window else { return .zero }
         return window.convertToScreen(button.convert(button.bounds, to: nil))
     }
 
     func resize(_ panel: MemoryPanel, to height: CGFloat) {
-        guard panel === self.panel, let button = item?.button,
+        guard panel === self.panel, let button = panel.chatButton ?? item?.button,
               let screen = button.window?.screen ?? NSScreen.main else { return }
         let frame = screen.visibleFrame.insetBy(dx: 6, dy: 6)
-        // AppKit can report an empty or offscreen button while attaching
-        // the status item. A shortcut can also open it while it is hidden.
-        let anchor = statusButtonFrame
-        let attached = anchor.intersects(screen.frame) && anchor.maxY >= frame.maxY
+        let inChat = panel.chatButton != nil
+        let anchor = screenFrame(of: button)
+        // A shortcut can open the panel before the status item attaches or while it is hidden.
+        let attached = anchor.intersects(screen.frame) && (inChat || anchor.maxY >= frame.maxY)
         let top = attached ? min(frame.maxY, anchor.minY - 5) : frame.maxY
-        panelLimit = min(MemoryPanel.maximumHeight, top - frame.minY)
+        panelLimit = min(MemoryPanel.maximumHeight, inChat ? frame.height : top - frame.minY)
         let size = CGSize(width: MemoryPanel.width, height: min(panelLimit, ceil(height)))
-        let center = attached ? anchor.midX : frame.maxX
-        let x = min(max(frame.minX, center - size.width / 2), frame.maxX - size.width)
-        panel.setFrame(CGRect(origin: CGPoint(x: x.rounded(), y: top - size.height), size: size), display: true)
+        // Align to the trailing edge of the toolbar button. If the window
+        // is low on the screen, open above it instead.
+        let left = inChat ? anchor.maxX - size.width : (attached ? anchor.midX : frame.maxX) - size.width / 2
+        let x = min(max(frame.minX, left), frame.maxX - size.width)
+        let below = top - size.height
+        let y = min(max(frame.minY, below < frame.minY ? anchor.maxY + 5 : below), frame.maxY - size.height)
+        panel.setFrame(CGRect(origin: CGPoint(x: x.rounded(), y: y.rounded()), size: size), display: true)
         panel.invalidateShadow()
     }
 
-    private func monitorClicks() {
-        let events: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        outsideClick = NSEvent.addGlobalMonitorForEvents(matching: events) { [weak self] event in
-            self?.handleMouseDown(event)
+    private static let mouseDownEvents: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+
+    private func updateLocalMonitor() {
+        if item == nil && panel == nil {
+            if let localClick { NSEvent.removeMonitor(localClick) }
+            localClick = nil
+        } else if localClick == nil {
+            localClick = NSEvent.addLocalMonitorForEvents(matching: Self.mouseDownEvents) { [weak self] event in
+                guard let self else { return event }
+                return self.handleLocalMouseDown(event)
+            }
         }
-        localClick = NSEvent.addLocalMonitorForEvents(matching: events) { [weak self] event in
-            if event.window != nil { self?.handleMouseDown(event) }
-            return event
+    }
+
+    // CGRect.contains excludes maxY. The system menu bar extends each
+    // item's target through the top pixel, including any inset above it.
+    private func isAboveStatusButton(_ point: NSPoint) -> Bool {
+        let button = screenFrame(of: item?.button)
+        guard let screen = item?.button?.window?.screen, button.intersects(screen.frame) else { return false }
+        // AppKit briefly places new items at the screen origin. Only extend
+        // a button in the menu bar, even when auto-hide makes visibleFrame
+        // include the full display.
+        let barHeight = max(NSStatusBar.system.thickness, screen.safeAreaInsets.top)
+        guard button.maxY >= screen.frame.maxY - barHeight else { return false }
+        return point.x >= button.minX && point.x < button.maxX &&
+            point.y >= button.maxY && point.y <= screen.frame.maxY
+    }
+
+    private func handleLocalMouseDown(_ event: NSEvent) -> NSEvent? {
+        guard let window = event.window else { return event }
+        if let button = item?.button, window == button.window, event.type == .leftMouseDown,
+           event.modifierFlags.intersection([.command, .control]).isEmpty,
+           isAboveStatusButton(window.convertPoint(toScreen: event.locationInWindow)) {
+            // The press reached our status window but would miss the view
+            // during hit testing. Consume it so it can only toggle once.
+            handleStatusClick(button, event: event)
+            return nil
         }
+        handleMouseDown(event)
+        return event
     }
 
     func handleMouseDown(_ event: NSEvent) {
@@ -397,28 +445,31 @@ final class MemoryMenuController: NSObject {
         if let window = event.window {
             guard window != panel, window != item?.button?.window, window.parent != panel,
                   window.level < .popUpMenu else { return }
+            if let anchor = panel.chatButton, window == anchor.window,
+               anchor.bounds.contains(anchor.convert(point, from: nil)) { return }
             screenPoint = window.convertPoint(toScreen: point)
         } else {
             screenPoint = point
         }
-        // Let the status button track presses inside its bounds until mouse-up.
-        guard !statusButtonFrame.contains(screenPoint) else { return }
+        // A global copy can arrive before the press in our status window.
+        guard !screenFrame(of: item?.button).contains(screenPoint), !isAboveStatusButton(screenPoint) else { return }
         dismiss(pressNumber: event.leftClickNumber)
     }
 
     func dismiss(pressNumber: Int? = nil) {
-        chatPresented = false
         dismissedEventNumber = pressNumber
         if let outsideClick { NSEvent.removeMonitor(outsideClick) }
-        if let localClick { NSEvent.removeMonitor(localClick) }
         outsideClick = nil
-        localClick = nil
         toast?.cancel()
         message = nil
         recording = false
-        panel?.orderOut(nil)
-        panel?.contentViewController = nil
-        panel = nil
+        if let panel {
+            self.panel = nil
+            panel.parent?.removeChildWindow(panel)
+            panel.orderOut(nil)
+            panel.contentViewController = nil
+        }
+        updateLocalMonitor()
         item?.button?.highlight(false)
         schedule()
     }
@@ -493,11 +544,13 @@ final class MemoryPanel: NSPanel {
     static let width: CGFloat = 356
     static let maximumHeight: CGFloat = 580
     private weak var menuController: MemoryMenuController?
+    private(set) weak var chatButton: NSView?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
-    init(menu: MemoryMenuController) {
+    init(menu: MemoryMenuController, chatButton: NSView?) {
         menuController = menu
+        self.chatButton = chatButton
         super.init(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 500),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isReleasedWhenClosed = false
@@ -505,10 +558,24 @@ final class MemoryPanel: NSPanel {
         backgroundColor = .clear
         hasShadow = true
         isMovable = false
-        level = .statusBar
-        hidesOnDeactivate = false
         animationBehavior = .none
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        collectionBehavior = [.fullScreenAuxiliary, .transient, .ignoresCycle]
+        if let window = chatButton?.window {
+            appearance = window.appearance
+            let center = NotificationCenter.default
+            for name in [NSWindow.willCloseNotification, NSWindow.willMiniaturizeNotification] {
+                center.addObserver(self, selector: #selector(dismissWithChat), name: name, object: window)
+            }
+            center.addObserver(self, selector: #selector(dismissWithChat),
+                               name: NSApplication.didResignActiveNotification, object: NSApp)
+            for name in [NSWindow.didResizeNotification, NSWindow.didMoveNotification] {
+                center.addObserver(self, selector: #selector(reposition), name: name, object: window)
+            }
+        } else {
+            level = .statusBar
+            hidesOnDeactivate = false
+            collectionBehavior.insert(.canJoinAllSpaces)
+        }
         let content = MemoryMenuView(menu: menu)
             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { [weak self] height in
                 // setFrame lays out synchronously. Finish this layout pass first
@@ -521,6 +588,18 @@ final class MemoryPanel: NSPanel {
         let host = NSHostingController(rootView: content)
         host.sizingOptions = []
         contentViewController = host
+    }
+
+    @objc private func dismissWithChat() {
+        if menuController?.panel === self { menuController?.dismiss() }
+    }
+
+    @objc private func reposition() {
+        // Wait for the toolbar to finish laying out its trailing items.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.menuController?.resize(self, to: self.frame.height)
+        }
     }
 
     override func sendEvent(_ event: NSEvent) {

@@ -1,13 +1,14 @@
 # Hancho in the macOS menu bar
 
 Click the memory chip to open the panel, even while another app is in front.
-Click the chip again or click outside the panel to close it. You can still
+Click the chip again or click outside the panel to close it. You can also
+click the top edge of the screen directly above the chip. You can still
 open the panel after you close the chat window. Quitting Hancho stops
 monitoring. Hide or restore the item in **Hancho → Settings → Menu Bar**.
 
 The memory button in the Hancho window opens the same panel, even when
-the menu bar item is hidden. **Show more details** and **Hide more details**
-apply to both places. Hancho remembers your choice across launches.
+the menu bar item is hidden. Click the **Details** row to expand or collapse
+the readings. Hancho remembers your choice in both places and across launches.
 Opening an alert reveals its details without changing your saved choice.
 
 ## Load and unload a model
@@ -27,7 +28,7 @@ or open it in the model catalog. Privacy Mode replaces names with numbers
 and hides these actions.
 
 Use **Open** to return to Hancho, **Models** to browse local models, or
-**Recover** to review memory savings. The circular arrow refreshes readings.
+**Memory** (circled up arrow) to review memory savings. The circular arrow refreshes readings.
 The gear opens settings and other actions. Available updates appear beside
 the version number at the bottom.
 
@@ -44,7 +45,7 @@ before the first reply. Unloading removes the model and context from the
 strip until the next load.
 
 The panel starts with the RAM bar, alerts and pinned readings. Click
-**Show more details** to see readings grouped by source. Click a card heading
+**Details** to see readings grouped by source. Click a card heading
 with a chevron for details such as the context fit, resize or last attempt.
 Click a capacity reading to flip between used and left. Click an attempt
 time to switch between relative and clock time.
@@ -72,7 +73,7 @@ time to switch between relative and clock time.
 
 ## Recover memory
 
-Choose **Recover** in the panel to review apps and processes, even with no model loaded.
+Choose **Memory** in the panel to review apps and processes, even with no model loaded.
 
 The RAM bar shows **Unused** in green, **Cached** in teal, **Apps** in blue
 and **Other** recoverable memory in purple. Gray is the rest of installed
@@ -134,7 +135,7 @@ diagnostic logs and copied images. Hancho does not read command arguments.
 
 ## Customize
 
-Click **Show more details**, then **Customize**. Check readings and drag a card or
+Expand **Details**, then click **Customize**. Check readings and drag a card or
 row by its handle. Changes apply immediately. **Open Settings** goes to
 Display. The back arrow returns to the same list. **Done** finishes editing.
 

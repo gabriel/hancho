@@ -6,6 +6,19 @@ import XCTest
 @testable import Hancho
 
 @MainActor final class ChatWindowTests: XCTestCase {
+    private func showChatWindow(_ window: NSWindow) {
+        // A command-line test host can be prohibited from activating its
+        // windows. Inactive windows desaturate the native glass controls.
+        let takingSnapshots = ProcessInfo.processInfo.environment["HANCHO_SNAPSHOTS"] != nil
+        if takingSnapshots && NSApp.activationPolicy() == .prohibited {
+            NSApp.setActivationPolicy(.accessory)
+            addTeardownBlock { @MainActor in NSApp.setActivationPolicy(.prohibited) }
+        }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        if takingSnapshots { window.orderFrontRegardless() }
+    }
+
     func testIdleMemoryPopoverSharesPanelAndRemembersDetails() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -19,9 +32,11 @@ import XCTest
                                         preferences: MemoryPreferences(defaults: defaults),
                                         readSystem: { MemoryFixture.system })
         menu.openWindow = { openedRecovery = $0 == "memory-recovery" }
+        menu.start()
+        defer { menu.stop() }
         let window = chatWindow(workspace, menu: menu)
         window.appearance = NSAppearance(named: .darkAqua)
-        window.makeKeyAndOrderFront(nil)
+        showChatWindow(window)
         defer { close(window) }
         try await capture(window, name: "memory-toolbar")
         try assertCompactMemoryButton(in: window)
@@ -30,6 +45,12 @@ import XCTest
         XCTAssertTrue(items.contains { $0.label == "Models" })
         let popover = try await openMemoryPopover(window)
         try await capture(popover, name: "memory-status", afterDisclosure: true)
+        XCTAssertTrue(popover === menu.panel)
+        XCTAssertEqual(popover.frame.width, MemoryPanel.width, accuracy: 1)
+        let trailing = window.frame.maxX - popover.frame.maxX
+        window.setContentSize(NSSize(width: 820, height: 700))
+        try await waitUntil { abs(window.frame.maxX - popover.frame.maxX - trailing) <= 1 }
+        XCTAssertEqual(window.frame.maxX - popover.frame.maxX, trailing, accuracy: 1)
         let summaryHeight = popover.frame.height
         XCTAssertLessThan(summaryHeight, 300)
         XCTAssertFalse(menu.showingDetails)
@@ -37,21 +58,37 @@ import XCTest
         try await capture(popover, name: "memory-details", afterDisclosure: true)
         XCTAssertGreaterThan(popover.frame.height, summaryHeight)
         XCTAssertTrue(menu.showingDetails)
-        menu.dismiss()
+        let button = try XCTUnwrap(window.toolbar?.visibleItems?.last?.view)
+        try click(button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil), in: window)
         try await waitUntil { !popover.isVisible }
+        XCTAssertNil(menu.panel)
+        XCTAssertNil(popover.parent)
         let reopened = try await openMemoryPopover(window)
         try await capture(reopened, name: "memory-reopened", afterDisclosure: true)
         XCTAssertGreaterThan(reopened.frame.height, summaryHeight)
         XCTAssertTrue(menu.showingDetails)
-        try toggleMemoryDetails(in: reopened, expanded: true)
-        try await capture(reopened, name: "memory-collapsed", afterDisclosure: true)
-        XCTAssertEqual(reopened.frame.height, summaryHeight, accuracy: 1)
-        XCTAssertFalse(menu.showingDetails)
-        let inset = (reopened.frame.width - MemoryPanel.width) / 2
-        try click(NSPoint(x: inset + 203, y: inset + 54), in: reopened)
-        try await waitUntil { openedRecovery && !reopened.isVisible }
-        XCTAssertTrue(openedRecovery)
+
+        // Switching entry points should leave just one panel with the
+        // same disclosure state, even if the old panel hasn't deallocated.
+        let status = try XCTUnwrap(menu.item?.button)
+        status.performClick(nil)
+        let standalone = try XCTUnwrap(menu.panel)
+        XCTAssertTrue(standalone.isVisible)
+        XCTAssertNil(standalone.parent)
         XCTAssertFalse(reopened.isVisible)
+        XCTAssertTrue(menu.showingDetails)
+        let returned = try await openMemoryPopover(window)
+        try await capture(returned, name: "memory-returned", afterDisclosure: true)
+        XCTAssertFalse(standalone.isVisible)
+        XCTAssertTrue(menu.showingDetails)
+        try toggleMemoryDetails(in: returned, expanded: true)
+        try await capture(returned, name: "memory-collapsed", afterDisclosure: true)
+        XCTAssertEqual(returned.frame.height, summaryHeight, accuracy: 1)
+        XCTAssertFalse(menu.showingDetails)
+        try click(NSPoint(x: 203, y: 54), in: returned)
+        try await waitUntil { openedRecovery && !returned.isVisible }
+        XCTAssertTrue(openedRecovery)
+        XCTAssertFalse(returned.isVisible)
         XCTAssertTrue(window.isVisible)
         await workspace.shutdown()
     }
@@ -76,13 +113,12 @@ import XCTest
                                         readSystem: { MemoryFixture.system })
         let window = chatWindow(workspace, menu: menu)
         window.appearance = NSAppearance(named: .darkAqua)
-        window.makeKeyAndOrderFront(nil)
+        showChatWindow(window)
         defer { close(window) }
         try await capture(window, name: "memory-before-selection")
         let popover = try await openMemoryPopover(window)
         try await capture(popover, name: "memory-load-disabled", afterDisclosure: true)
-        let inset = (popover.frame.width - MemoryPanel.width) / 2
-        let action = NSPoint(x: inset + MemoryPanel.width - 40, y: inset + 90)
+        let action = NSPoint(x: MemoryPanel.width - 40, y: 90)
         XCTAssertNil(menu.modelSelection)
         // The dropdown used to fill the empty selection's entire row.
         try click(action, in: popover)
@@ -90,10 +126,10 @@ import XCTest
         XCTAssertFalse(menu.pickingModel)
         XCTAssertNil(workspace.status)
 
-        try click(NSPoint(x: inset + 170, y: action.y), in: popover)
+        try click(NSPoint(x: 170, y: action.y), in: popover)
         try await capture(popover, name: "memory-model-picker", afterDisclosure: true)
         XCTAssertTrue(menu.pickingModel)
-        try click(NSPoint(x: inset + 170, y: popover.frame.height - inset - 66), in: popover)
+        try click(NSPoint(x: 170, y: popover.frame.height - 66), in: popover)
         try await capture(popover, name: "memory-load", afterDisclosure: true)
         XCTAssertEqual(menu.modelSelection, file.path)
         XCTAssertNil(workspace.status)
@@ -149,8 +185,8 @@ import XCTest
         let menu = MemoryMenuController(workspace: workspace, updater: AppUpdater(), preferences: preferences)
         let window = chatWindow(workspace, menu: menu)
         window.appearance = NSAppearance(named: .darkAqua)
-        window.makeKeyAndOrderFront(nil)
-        defer { close(window) }
+        showChatWindow(window)
+        defer { if window.contentViewController != nil { close(window) } }
         try await Task.sleep(for: .milliseconds(160))
         let popover = try await openMemoryPopover(window)
         try await capture(popover, name: "memory-shortfall", afterDisclosure: true)
@@ -297,6 +333,10 @@ import XCTest
         try assertCompactMemoryButton(in: window)
         XCTAssertNil(menu.board.sample.model)
         XCTAssertNil(menu.item)
+        close(window)
+        XCTAssertNil(menu.panel)
+        XCTAssertNil(popover.parent)
+        XCTAssertFalse(popover.isVisible)
         await workspace.shutdown()
     }
 
@@ -306,21 +346,18 @@ import XCTest
         XCTAssertLessThan(status.bounds.width, 110, file: file, line: line)
     }
 
-    private func assertScrollableMemoryDetails(in popover: NSWindow, file: StaticString = #filePath, line: UInt = #line) throws {
+    func assertScrollableMemoryDetails(in popover: NSWindow, file: StaticString = #filePath, line: UInt = #line) throws {
         let content = try XCTUnwrap(popover.contentView, file: file, line: line)
         let scroll = try XCTUnwrap(find(NSScrollView.self, in: content), file: file, line: line)
         let document = try XCTUnwrap(scroll.documentView, file: file, line: line)
         XCTAssertGreaterThan(scroll.contentView.bounds.height, 200, file: file, line: line)
         XCTAssertGreaterThan(document.bounds.height, scroll.contentView.bounds.height, file: file, line: line)
-        let chrome = popover.frame.width - MemoryPanel.width
-        XCTAssertLessThanOrEqual(popover.frame.height, MemoryPanel.maximumHeight + chrome + 1, file: file, line: line)
+        XCTAssertLessThanOrEqual(popover.frame.height, MemoryPanel.maximumHeight, file: file, line: line)
     }
 
     private func toggleMemoryDetails(in popover: NSWindow, expanded: Bool) throws {
-        // The system popover surrounds the same panel with a transparent inset.
-        let inset = (popover.frame.width - MemoryPanel.width) / 2
-        let y = expanded ? popover.frame.height - inset - 105 : inset + 137
-        try click(NSPoint(x: inset + 76, y: y), in: popover)
+        let y = expanded ? popover.frame.height - 105 : 137
+        try click(NSPoint(x: 76, y: y), in: popover)
     }
 
     private func openMemoryPopover(_ window: NSWindow) async throws -> NSWindow {
@@ -525,17 +562,8 @@ import XCTest
         let window = chatWindow(workspace, defaults: defaults)
         let host = try XCTUnwrap(window.contentView)
         window.appearance = NSAppearance(named: .aqua)
-        // A command-line test host can be prohibited from activating its windows.
-        let policy = NSApp.activationPolicy()
-        let takingSnapshots = ProcessInfo.processInfo.environment["HANCHO_SNAPSHOTS"] != nil
-        if takingSnapshots && policy == .prohibited { NSApp.setActivationPolicy(.accessory) }
-        defer {
-            close(window)
-            if takingSnapshots && policy == .prohibited { NSApp.setActivationPolicy(policy) }
-        }
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate()
-        if takingSnapshots { window.orderFrontRegardless() }
+        showChatWindow(window)
+        defer { close(window) }
         try assertHiddenChatSidebar(in: host, attemptToggle: true)
         let glimmer = try XCTUnwrap(workspace.models.first { $0.id == "gguf-918bf98a2073289d" })
         try TinyModel.write(to: glimmer.url(in: root))
