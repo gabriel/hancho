@@ -47,6 +47,13 @@ enum Request {
         directory: PathBuf,
         model: String,
     },
+    #[cfg(feature = "eval-host")]
+    #[serde(rename = "eval_load")]
+    EvalLoad {
+        directory: PathBuf,
+        model: String,
+        context: usize,
+    },
     Unload {},
     Resize {
         grow: bool,
@@ -528,6 +535,18 @@ impl Session {
             Request::Load { directory, model } => {
                 self.load(&directory, &model, None, emit).await?;
             }
+            #[cfg(feature = "eval-host")]
+            Request::EvalLoad {
+                directory,
+                model,
+                context,
+            } => {
+                // Pin only the window. The normal model limit, memory fit,
+                // microbatch selection and KV cache checks still apply.
+                ensure!((1..=ChatWindow::MAXIMUM).contains(&context), CONTEXT_ERROR);
+                let window = ChatWindow::fixed(context, ChatWindow::MAXIMUM);
+                self.load(&directory, &model, Some(window), emit).await?;
+            }
             Request::Unload {} => {
                 self.unload();
                 emit(json!({"type":"unloaded"}));
@@ -845,10 +864,34 @@ mod tests {
             "operation": "load", "directory": "/models", "model": "/models/chat.gguf"
         });
         serde_json::from_value::<Request>(load.clone()).unwrap();
+        let mut extended = load.clone();
+        extended["context"] = json!(131_072);
+        assert!(serde_json::from_value::<Request>(extended.clone()).is_err());
+        extended["operation"] = json!("eval_load");
+        assert_eq!(
+            serde_json::from_value::<Request>(extended.clone()).is_ok(),
+            cfg!(feature = "eval-host")
+        );
+        extended["overcommit"] = json!(true);
+        assert!(serde_json::from_value::<Request>(extended).is_err());
         for key in ["overcommit", "pageable", "quantized"] {
             let mut extra = load.clone();
             extra[key] = json!(true);
             assert!(serde_json::from_value::<Request>(extra).is_err());
+        }
+    }
+
+    #[cfg(feature = "eval-host")]
+    #[tokio::test]
+    async fn eval_load_rejects_invalid_windows_before_opening_a_file() {
+        for context in [0, ChatWindow::MAXIMUM + 1] {
+            let load = Request::EvalLoad {
+                directory: "/models".into(),
+                model: "/models/missing.gguf".into(),
+                context,
+            };
+            let error = Session::default().run(load, &|_| {}).await.unwrap_err();
+            assert_eq!(error.to_string(), CONTEXT_ERROR);
         }
     }
 

@@ -11,7 +11,11 @@ fi
 if [[ "${HANCHO_BUILD_ACTIVE:-}" != "$PWD" ]]; then
   exec scripts/with-build.sh scripts/evals/run.sh "$@"
 fi
-cargo build --locked --release --lib
+if [[ "${1:-}" == "--smoke" ]]; then
+  cargo build --locked --release --lib --features eval-host
+else
+  cargo build --locked --release --lib
+fi
 mkdir -p dist
 xcrun swiftc -O -import-objc-header Sources/Hancho/HanchoBridge.h \
   scripts/evals/host.swift "$CARGO_TARGET_DIR/release/libhancho.a" \

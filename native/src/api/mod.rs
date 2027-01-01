@@ -24,6 +24,14 @@ use std::{
 use time::OffsetDateTime;
 use wire::{Completion, Event};
 
+// A near-full 128K prompt can spend more than ten minutes in prefill.
+// Only the headless evaluation build gets the longer upper bound.
+const GENERATION_LIMIT: Duration = Duration::from_secs(if cfg!(feature = "eval-host") {
+    3600
+} else {
+    600
+});
+
 #[derive(Clone, Copy, PartialEq)]
 enum Protocol {
     OpenAI,
@@ -265,7 +273,7 @@ impl Session {
         let result = tokio::select! {
             biased;
             _ = job.ticket.cancel.cancelled() => bail!("The API request stopped."),
-            _ = tokio::time::sleep(Duration::from_secs(600)) => {
+            _ = tokio::time::sleep(GENERATION_LIMIT) => {
                 job.send(Event::Failed(Error::stopped()));
                 bail!("The API request timed out.")
             }

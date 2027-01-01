@@ -7,6 +7,10 @@ license = "AGPL-3.0-only"
 description = "In-process chat and loopback inference for Hancho"
 publish = false
 
+[features]
+# Only the isolated headless evaluator can request a larger initial window.
+eval-host = []
+
 [lib]
 path = "native/src/lib.rs"
 crate-type = ["staticlib", "rlib"]

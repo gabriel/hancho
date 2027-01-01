@@ -74,4 +74,5 @@ grep -q ' _hancho_request$' dist/exported-symbols.txt
 mise build-tests
 if [[ "${MACOS_RELEASE_RUNNER:-}" == self-hosted ]]; then
   scripts/with-build.sh cargo test --locked
+  scripts/with-build.sh cargo test --locked --lib --features eval-host
 fi

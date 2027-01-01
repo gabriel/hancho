@@ -21,6 +21,108 @@ Pass a model folder or set `HANCHO_MODELS_DIR` to use another drive.
 mise eval /Volumes/Builds/Models
 ~~~
 
+The runner prints each model’s name, quantization, size and catalog ID.
+It shows where the weights come from, checks their size and SHA-256, then
+reports loading progress, the selected context window, memory pressure
+and buffer sizes for weights, context and compute.
+Each turn shows the question, a preview of the reply, the expected answer,
+token counts and elapsed time. The final line for each model confirms that
+its result was saved. Remote copies show bytes transferred and average speed
+every ten seconds. Long-running hosts print memory readings every 15 seconds.
+
+### Score three conversation skills independently
+
+The default addition check exercises loading, streaming, arithmetic and
+exact output formatting. Use `--context-rows` for nine independent requests
+with one model load. To compare a short and a longer directory with the
+same small model, try the following commands.
+
+~~~sh
+mise eval ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-0.8b-q4_k_m --context-rows 64 --keep
+mise eval ~/Models --model qwen3.5-0.8b-q4_k_m --context-rows 512
+~~~
+
+Each case sends a fresh, fixed conversation history and scores only the
+final reply. Earlier assistant messages are fixtures. A wrong answer cannot
+change the prompts or expected answers in another case.
+
+| Score | Three cases |
+| --- | --- |
+| Conversation recall | Repeat a reference number from the first assistant reply after an unrelated exchange. Only the reference number changes. |
+| Context retrieval | Look up a parcel by its explicit number near the beginning, middle and end of a directory. |
+| Multi-step reasoning | Combine an earlier parcel assignment with a short code list. Changing the assignment changes which code is correct. |
+
+Only retrieval uses the 64–32768 record setting. The other two checks stay
+short and identical across sizes. Token counts depend on the tokenizer.
+Compare each case’s `input_tokens` with the model’s `context_tokens`.
+If a wrong code exactly matches another entry, the runner names that parcel
+so you can see which part of the directory supplied the answer.
+
+The early lookup uses the row count divided by ten, rounded down. In an
+8,799-row directory this asks for parcel 879, and the last ten parcel
+numbers all start with 879. Changing the row count changes the target and
+the number of similar labels. A three-case result at one size cannot
+establish a reliable context limit by itself.
+
+Each score is correct replies divided by scored cases. Replies must match
+exactly after trimming whitespace. If the expected number is the only
+number in a reply with extra words or punctuation, the runner explains
+the mismatch. For example, `840957.` fails when the answer must be
+`840957`. Empty and truncated replies count as incorrect.
+A generation error or context limit is unscored. The summary
+shows the denominator and any missing cases. Accuracy is null when no
+case could be scored. A `complete` report row means every case was scored,
+even if some answers were wrong. A `partial` row includes unscored cases.
+These are small diagnostic checks, with three examples per skill.
+
+The local `context-skills-v1` reports under `dist/evals/context/` include
+the exact histories and expected answers in `test.cases`, per-model
+`scores`, and replies, token counts and timings in each model’s `cases`.
+Match cases by ID. Each request allows 128 output tokens. Loading and each
+request have independent timeouts. Each lookup allows ten minutes at up
+to 32K context and one hour above 32K. Other checks and loading each allow
+five minutes. A stalled memory monitor stops the trial. Repeat the command to
+resume or specify a fresh `--run-id` to retest. These reports are separate
+from earlier conversation reports and the single-turn catalog importer.
+
+### Require a specific context window
+
+Hancho adjusts the context and KV cache to fit the memory available at
+load time. Two runs of the same file can get different windows. To compare
+models at 32K, use `--min-context 32768`. For example, these lookups use
+about 32,470 input tokens with Qwen 3 8B.
+
+~~~sh
+mise eval ~/Models --remote ok:/Volumes/Builds/Models --model qwen3-8b-q4_k_m --min-context 32768 --context-rows 2235
+~~~
+
+The minimum applies to either test. At up to 32,768 tokens, Hancho uses
+its normal initial fit. For larger values up to 262,144, the headless eval
+host requests that window explicitly. Hancho still checks the model limit,
+RAM and Metal budgets and can adjust the KV cache and batch size. These
+options leave the app and regular Local API defaults unchanged.
+
+For example, try Qwen 3.5 9B at 64K and 128K. The row counts below leave
+space for the 128-token reply allowance with this model's tokenizer.
+
+~~~sh
+mise eval ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-9b-q4_k_m --min-context 65536 --context-rows 4430
+mise eval ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-9b-q4_k_m --min-context 131072 --context-rows 8799
+~~~
+
+The runner skips known smaller catalog windows before copying weights
+and checks the window actually loaded before generating. A smaller load
+stays pending. A native memory refusal records a `memory` outcome with no
+accuracy scores. Use a new run ID to recheck a recorded refusal when more
+memory is free. Add `--keep` to retain a verified remote copy across attempts.
+
+The default report path includes the minimum in its fingerprint. Reports
+store an explicit minimum in `run.min_context_tokens`, even if loading
+fails before Hancho can measure the window. When changing or removing
+`--min-context`, choose a new `--run-id` or `--output` if using a named
+report. A large window alone does not make the input longer.
+Use the reported input counts to compare tokenizers.
+
 ### Use weights on another Mac
 
 Use a Hancho checkout with the same eval tools and the `tailscale` CLI on
@@ -51,11 +153,23 @@ Existing `user@host:/folder` arguments still work. The username is ignored.
 The helper uses Tailscale device names or IPv4 addresses. No SSH login or
 mounted volume is needed.
 
-The preview requests only filenames. During a run, Hancho stages the
+The preview requests only filenames. When every selected model is already
+installed or recorded, the peer can be offline. During a run, Hancho stages the
 required remote files in the local folder, verifies their sizes and SHA-256
 checksums, and removes the copies after each trial. Use `--keep` to retain
 verified copies locally. If the connection fails, restore access and repeat
 the command to resume completed trials. Interrupted files start over.
+
+### Resume after an interrupted load
+
+Repeat the same command to retry unfinished trials. To defer a particular
+variant and avoid copying its weights again, pass its catalog ID with
+`--skip-model`. Repeat the flag for additional IDs. Skipped pins have no
+trial result and are eligible again when you remove the flag.
+
+~~~sh
+mise eval ~/Models --remote ok:/Volumes/Builds/Models --skip-model gguf-918bf98a2073289d
+~~~
 
 ### Download a single model
 
@@ -98,7 +212,9 @@ mise eval /Volumes/Builds/Models --download
   still receive a load attempt. The task tries each missing file up to three
   times, resuming partial transfers when possible. It reports any remaining
   transfer failures separately, continues to other variants and exits with a
-  nonzero status if downloads remain outstanding.
+  nonzero status if downloads remain outstanding. A missing file or checksum
+  mismatch leaves that variant pending. Check the named file before retrying.
+  Existing files are never overwritten.
 
 ### Find and resume a report
 
@@ -107,7 +223,10 @@ path under `dist/evals/` and saves after each trial. Repeat the command to
 resume, retry a missing download or add newly installed variants. A new build,
 test, catalog, macOS version or hardware configuration gets a separate report.
 Use `--output /path/to/checks.json` to choose a file. The runner checks an
-existing report’s identity and model pins before appending.
+existing report’s identity, model pins and answers before appending.
+For context runs it checks each case against the original test and
+recomputes all three scores. If validation fails, the file stays untouched.
+Use a new `--output` to recheck the model while preserving the old results.
 
 Each Mac gets a random public alias saved under
 `~/Library/Application Support/Hancho/Evals/` (or `$HANCHO_DATA_DIR/Evals/`).
@@ -168,9 +287,16 @@ measurement, give `mise eval` a new `--run-id`.
   must agree with the native token counts. The runner closes the host and
   saves the result before continuing.
   A fatal signal during loading saves a `load_crash` result with just the
-  pin, timestamp and signal. It stops the runner for investigation. Timeouts,
-  critical memory pressure and malformed streams also stop the run and
-  leave the affected trial unfinished. Keep process logs local.
+  pin, timestamp and signal. It stops the runner for investigation.
+- An unexpected host exit during startup, load or generation, a watchdog
+  timeout or a critical pressure interruption leaves the trial unfinished. The runner
+  prints the cause, removes temporary files and checks memory before moving
+  on. It waits up to 30 seconds for critical pressure to drop to warning or
+  normal. If any trials were interrupted, the command lists their IDs and
+  exits with a nonzero status after the sweep.
+- Persistent critical pressure, a broken memory sampler, explicit termination,
+  fatal signals and malformed streams stop the run. The runner rejects
+  duplicate JSON fields in responses and memory readings. Keep process logs local.
 - `addition-v1` asks “What is 17 + 25? Reply with only the number.” with
   `think=false` and a 128-token cap. A normal stop with exactly `42` after
   trimming whitespace passes. A correct equation with extra text is a
