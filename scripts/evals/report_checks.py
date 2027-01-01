@@ -25,13 +25,14 @@ def validate_counts(row, *keys, minimum=0):
             raise ValueError(f"Missing or invalid {key}")
 
 
-def validate_trial(test, row, min_context=0):
+def validate_trial(test, row, min_context=0, fixed_config=None):
     status = row.get("status")
     stamp = row.get("tested_at")
     if not isinstance(stamp, str) or datetime.fromisoformat(stamp).tzinfo is None:
         raise ValueError("Invalid trial time")
     if status in ("memory", "load_error", "load_crash"):
-        if any(k in row for k in ("cases", "scores", "answer", "context_tokens", "reply_ns", "output_tokens")):
+        if any(k in row for k in ("cases", "scores", "answer", "context_tokens", "reply_ns", "output_tokens",
+                                  "kv_cache", "microbatch_tokens")):
             raise ValueError("Unexpected measurements after a failed load")
     if status == "load_crash":
         if row.get("crash_signal") not in tuple(s.name for s in CRASH_SIGNALS):
@@ -54,6 +55,8 @@ def validate_trial(test, row, min_context=0):
         if row["resource"] != "pressure":
             validate_counts(row, "attempted_context_tokens", "required_system_bytes", "required_metal_bytes", minimum=1)
             validate_counts(row, "system_limit_bytes", "metal_limit_bytes")
+            if fixed_config and row["attempted_context_tokens"] != min_context:
+                raise ValueError("Attempted window disagrees with the fixed configuration")
         return
     validate_counts(row, "context_tokens", "microbatch_tokens", "weight_bytes", minimum=1)
     if row["context_tokens"] < min_context:
@@ -61,7 +64,15 @@ def validate_trial(test, row, min_context=0):
     validate_counts(row, "context_bytes", "compute_bytes", "mapped_bytes")
     if row.get("kv_cache") not in ("q8_0", "standard") or type(row.get("pageable")) is not bool:
         raise ValueError("Unknown buffer configuration")
+    if fixed_config and (row["context_tokens"] != min_context or row["kv_cache"] != fixed_config["kv_cache"]
+                         or row["microbatch_tokens"] != fixed_config["microbatch_tokens"]):
+        raise ValueError("Measured settings disagree with the fixed configuration")
     if "cases" in test:
+        counters = ("start_swap_bytes", "end_swap_bytes", "peak_swap_bytes", "swap_in_bytes", "swap_out_bytes")
+        if any(k in row for k in counters):
+            validate_counts(row, *counters)
+            if row["peak_swap_bytes"] < max(row["start_swap_bytes"], row["end_swap_bytes"]):
+                raise ValueError("Invalid peak swap usage")
         validate_cases(test, row)
     else:
         if status == "context_limit" or "scores" in row or "cases" in row:

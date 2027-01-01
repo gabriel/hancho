@@ -91,6 +91,16 @@ class ImportTests(unittest.TestCase):
         self.input.write_bytes(imports.encode(self.report))
         self.assertEqual(imports.read_reports([self.input], self.validator)["second-run"], self.report)
 
+    def test_import_requires_every_loaded_model_to_match_the_fixed_settings(self):
+        self.report["run"].update(min_context_tokens=32768,
+                                  fixed_config=dict(kv_cache="q8_0", microbatch_tokens=512))
+        self.input.write_bytes(imports.encode(self.report))
+        with self.assertRaisesRegex(ValueError, "fixed configuration"):
+            imports.read_reports([self.input], self.validator)
+        self.report["results"] = self.report["results"][:1]
+        self.input.write_bytes(imports.encode(self.report))
+        self.assertEqual(imports.read_reports([self.input], self.validator)["second-run"], self.report)
+
     def test_append_and_replace_a_size_exclusion_without_rewriting_previous_trials(self):
         original = deepcopy(self.report)
         original["results"].pop()
@@ -152,13 +162,16 @@ class ImportTests(unittest.TestCase):
             self.assertNotEqual(data, catalog / imports.DATA)
             [report] = reports
             self.assertNotIn("min_context_tokens", report["run"])
+            self.assertNotIn("fixed_config", report["run"])
             with closing(sqlite3.connect(data.parents[1] / imports.DATABASE)) as conn:
                 for table, field in (("chat_test_results", "results"), ("chat_test_exclusions", "not_run")):
                     conn.executemany(f"INSERT INTO {table} VALUES (?, ?)",
                                      [(report["run"]["id"], row["model_id"]) for row in report[field]])
                 conn.commit()
 
-        self.report["run"]["min_context_tokens"] = 32768
+        self.report["run"].update(min_context_tokens=32768,
+                                  fixed_config=dict(kv_cache="q8_0", microbatch_tokens=512))
+        self.report["results"] = self.report["results"][:1]
         reports = {"second-run": self.report}
         before = {}
         with patch.object(imports, "check_snapshot") as check:

@@ -51,7 +51,7 @@ class EvalTaskTests(unittest.TestCase):
                     run=dict(id=run, machine_id=machine, hancho_revision=self.revision, catalog_version=version),
                     results=[])
 
-    def probe(self, folder, key, imported_file, test=smoke.TEST, min_context=0):
+    def probe(self, folder, key, imported_file, test=smoke.TEST, min_context=0, fixed_config=None):
         return dict(modelId=key, date="2026-12-30T12:00:00Z", status="load_error", loadNs=10,
                     memory=dict(samples=2, startAvailable=4, minAvailable=2, startFreeAndCached=3,
                                 minFreeAndCached=1, peakPressure="normal"))
@@ -136,7 +136,7 @@ class EvalTaskTests(unittest.TestCase):
             self.invoke(*args)
             self.invoke(*args)
             request.assert_not_called()
-            self.assertEqual(self.measure.call_args.args[-1], 32768)
+            self.assertEqual(self.measure.call_args.args[4], 32768)
             self.measure.assert_called_once()
             self.invoke("--model", "fast")
             self.assertEqual(self.measure.call_count, 2)
@@ -154,9 +154,46 @@ class EvalTaskTests(unittest.TestCase):
                 args = ("--min-context", size, "--context-rows", 8799, "--remote", "mac:/Models")
                 self.invoke(*args)
                 self.invoke(*args)
-            self.assertEqual([c.args[-1] for c in self.measure.call_args_list], [65536, 131072, 262144])
+            self.assertEqual([c.args[4] for c in self.measure.call_args_list], [65536, 131072, 262144])
             self.assertEqual(len(list(Path("dist/evals/context").glob("*.json"))), 3)
             request.assert_not_called()
+
+    def test_fixed_runs_stay_separate_even_when_load_fails_and_no_buffers_are_measured(self):
+        self.install(self.fast)
+        args = ("--min-context", 73728, "--context-rows", 4976)
+        requested = [(mode, batch) for mode in ("standard", "q8_0") for batch in (128, 512)]
+        for mode, batch in requested:
+            for _ in range(2):
+                self.invoke(*args, "--kv-cache", mode, "--microbatch", batch)
+        self.invoke(*args)
+        self.assertEqual(self.measure.call_count, 5)
+        reports = list(Path("dist/evals/context").glob("*.json"))
+        self.assertEqual(len(reports), 5)
+        saved = {}
+        for report in reports:
+            if config := json.loads(report.read_text())["run"].get("fixed_config"):
+                saved[config["kv_cache"], config["microbatch_tokens"]] = report
+        self.assertCountEqual(saved, requested)
+        named = saved["standard", 512]
+        contents = named.read_bytes()
+        for changes in ((), ("--kv-cache", "standard", "--microbatch", 128),
+                        ("--kv-cache", "q8_0", "--microbatch", 512)):
+            with self.assertRaises(SystemExit):
+                self.invoke(*args, "--output", named, *changes)
+        self.assertEqual(named.read_bytes(), contents)
+        self.assertIn("Different --kv-cache or --microbatch", self.errors.getvalue())
+
+    def test_incomplete_and_unsupported_fixed_settings_rejected_before_staging(self):
+        self.install(self.fast)
+        both = ("--kv-cache", "standard", "--microbatch", 128)
+        for flags in (both, (*both, "--min-context", 511), ("--kv-cache", "q8_0", "--min-context", 4096),
+                      ("--microbatch", 512, "--min-context", 4096),
+                      ("--kv-cache", "q8_0", "--microbatch", 256, "--min-context", 4096),
+                      ("--kv-cache", "auto", "--microbatch", 128, "--min-context", 4096)):
+            with self.subTest(flags=flags), self.assertRaises(SystemExit) as error:
+                self.invoke(*flags)
+            self.assertEqual(error.exception.code, 2)
+        self.measure.assert_not_called()
 
     def test_named_report_does_not_reuse_a_failed_load_at_a_different_minimum(self):
         self.install(self.fast)

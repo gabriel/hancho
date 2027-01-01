@@ -96,7 +96,7 @@ class ChatCheckTests(unittest.TestCase):
             self.assertIs(type(caught.exception), expected)
 
     def test_dropped_connection_requires_confirmed_host_exit_to_retry(self):
-        def disconnect(host, directory, model_id, row, imported, test, begin, min_context):
+        def disconnect(host, directory, model_id, row, imported, test, begin, min_context, fixed_config):
             begin("lookup-late")
             if exited:
                 host.kill()
@@ -132,7 +132,7 @@ class ChatCheckTests(unittest.TestCase):
                     smoke.measure(Path(tmp), "tiny")
 
     def test_watchdog_gives_each_request_its_own_budget(self):
-        def slow_cases(host, directory, model_id, row, imported, test, begin, min_context):
+        def slow_cases(host, directory, model_id, row, imported, test, begin, min_context, fixed_config):
             for case in test["cases"][:4]:
                 begin(case["id"])
                 time.sleep(0.2)
@@ -207,10 +207,38 @@ class ChatCheckTests(unittest.TestCase):
                 self.assertEqual([t for _, t in requests], [300] * 3 + [retrieval] * 3 + [300] * 3)
                 self.assertLess(len(json.dumps(requests[3][0])), 1_048_576 - 1024)
 
+    def test_fixed_settings_reach_the_host_and_mismatched_allocations_never_generate(self):
+        config = dict(kv_cache="q8_0", microbatch_tokens=128)
+        requested = dict(contextTokens=8192, microbatchTokens=128, batchTokens=512, quantized=True)
+        for changes in ({}, dict(contextTokens=32768), dict(microbatchTokens=512),
+                        dict(batchTokens=128), dict(quantized=False), dict(quantized=None)):
+            actual = requested | changes
+            event = dict(type="loaded", modelID="tiny", modelMemory=actual)
+            host = SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO("1\n" + json.dumps(event) + "\n"))
+
+            @contextmanager
+            def http(port, route, key):
+                self.assertEqual(route, "/api/ps")
+                active = dict(name="tiny", context_length=actual["contextTokens"])
+                yield io.StringIO(json.dumps(dict(models=[active]))), 0
+
+            with (self.subTest(changes=changes), patch.object(compare, "http", http),
+                  patch.object(smoke, "chat", return_value=dict(status="pass")) as chat):
+                if changes:
+                    with self.assertRaisesRegex(ValueError, "exact requested"):
+                        smoke.probe(host, Path("/models"), "tiny", {}, min_context=8192, fixed_config=config)
+                    chat.assert_not_called()
+                else:
+                    smoke.probe(host, Path("/models"), "tiny", {}, min_context=8192, fixed_config=config)
+                    chat.assert_called_once()
+                    command = json.loads(host.stdin.getvalue().splitlines()[1])
+                    self.assertEqual(command, dict(operation="eval_load", directory="/models", model="tiny",
+                                                   context=8192, fixed_config=config))
+
     def test_imports_use_the_temporary_api_id_and_keep_the_public_pin(self):
         opaque = "gguf-" + "1" * 24
         events = [dict(type="loaded", modelID=opaque, modelMemory={"contextTokens": 128}),
-                  dict(type="complete", usage=dict(inputTokens=6, outputTokens=2))]
+                  dict(type="complete", usage=dict(inputTokens=6, outputTokens=2, cachedInputTokens=0))]
         host = SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO("1\n" + "\n".join(map(json.dumps, events))))
         row = dict(modelId="stable-id")
         with tempfile.TemporaryDirectory() as tmp:
@@ -265,7 +293,7 @@ class ChatCheckTests(unittest.TestCase):
         events = [dict(type="loaded", modelID="tiny", modelMemory={"contextTokens": 8192})]
         for reply in replies:
             events.append(dict(type="error", message="Local API generation failed.") if reply is None else
-                          dict(type="complete", usage=dict(inputTokens=100, outputTokens=2)))
+                          dict(type="complete", usage=dict(inputTokens=100, outputTokens=2, cachedInputTokens=0)))
         host = SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO("1\n" + "\n".join(map(json.dumps, events))))
         requests = []
         timeouts = []
@@ -383,13 +411,23 @@ class ChatCheckTests(unittest.TestCase):
             def http(*args, **kwargs):
                 yield [chunk(reply), stop()], smoke.clock()
 
-            event = dict(type="complete", usage=dict(inputTokens=6, outputTokens=2))
+            event = dict(type="complete", usage=dict(inputTokens=6, outputTokens=2, cachedInputTokens=0))
             host = SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO(json.dumps(event)))
             with (self.subTest(reply=reply), patch.object(compare, "http", http),
                   patch("sys.stderr", new_callable=io.StringIO) as log):
                 outcome = smoke.chat(host, 1, "key", "tiny", [], "840957")
                 self.assertEqual(outcome["status"], "pass" if reply == "840957" else "mismatch")
                 self.assertEqual("exact match required" in log.getvalue(), note)
+
+    def test_reused_prompt_cannot_be_counted_as_fresh_input(self):
+        @contextmanager
+        def http(*args, **kwargs):
+            yield [chunk("42"), stop()], smoke.clock()
+
+        event = dict(type="complete", usage=dict(inputTokens=6, outputTokens=2, cachedInputTokens=5))
+        host = SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO(json.dumps(event)))
+        with patch.object(compare, "http", http), self.assertRaisesRegex(ValueError, "cached input"):
+            smoke.chat(host, 1, "key", "tiny", [], "42")
 
     def test_formatting_wrong_arithmetic_empty_and_length_are_not_passes(self):
         for reply, reason, expected in [("42.", "stop", "mismatch"), ("52", "stop", "mismatch"),
@@ -437,7 +475,12 @@ class ChatCheckTests(unittest.TestCase):
                       input_tokens=100, output_tokens=6, reply_ns=100, ttft_ns=70) for c in test["cases"]]
         record = dict(status="complete", cases=cases, scores=context_checks.scores(cases), **measurements())
         smoke.validate_trial(test, record)
+        record.update(start_swap_bytes=100, end_swap_bytes=150, peak_swap_bytes=200,
+                      swap_in_bytes=1000, swap_out_bytes=1500)
+        smoke.validate_trial(test, record)
         for change in [
+            lambda r: r.update(peak_swap_bytes=125),
+            lambda r: r.pop("swap_out_bytes"),
             lambda r: r.update(status="partial"),
             lambda r: r.update(memory_samples=1),
             lambda r: r.update(min_free_cached_bytes=501),

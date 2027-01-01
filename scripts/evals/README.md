@@ -123,6 +123,44 @@ fails before Hancho can measure the window. When changing or removing
 report. A large window alone does not make the input longer.
 Use the reported input counts to compare tokenizers.
 
+### Compare fixed inference settings
+
+Pass `--kv-cache standard` or `--kv-cache q8_0` together with
+`--microbatch 128` or `--microbatch 512`. For fixed runs, `--min-context`
+specifies the exact usable window, from 512 to 262,144 tokens. The physical
+microbatch controls how many tokens the backend processes together. The
+logical batch stays at 512. The model weights keep their original precision.
+
+This example runs all four configurations sequentially with the same
+Qwen 3.5 9B Q4_K_M weights and 4,976-row directory. At 72K tokens
+(73,728), the longest lookup uses 73,587 input tokens with 128 reserved
+for output. Run the commands from the same checkout without changing builds.
+
+~~~sh
+for cache in standard q8_0; do
+  for batch in 512 128; do
+    mise eval ~/Models --model qwen3.5-9b-q4_k_m --min-context 73728 \
+      --context-rows 4976 --kv-cache "$cache" --microbatch "$batch"
+  done
+done
+~~~
+
+The eval host checks system memory, memory pressure and Metal against the
+bounded pageable budget. A refusal produces a load outcome without scores.
+Before asking the first question, the runner checks the actual window, KV
+mode and both batch sizes. Every reply must report zero cached input
+tokens. The runner stops on any discrepancy. Without the two
+flags, Hancho continues to fit the cache and microbatch automatically.
+
+Each combination gets a separate default report. The request is saved in
+`run.fixed_config` even for a failed load. Compare the measured
+`kv_cache`, `microbatch_tokens`, `context_bytes` and `compute_bytes` with
+the independent scores. For long prompts, compare `input_tokens` divided
+by `ttft_ns` in seconds to estimate input throughput through the first
+visible text. Local context reports include start, peak and end swap usage
+and swap traffic in bytes. Those counters cover the whole Mac, including
+other running applications.
+
 ### Use weights on another Mac
 
 Use a Hancho checkout with the same eval tools and the `tailscale` CLI on
@@ -302,7 +340,7 @@ measurement, give `mise eval` a new `--run-id`.
   trimming whitespace passes. A correct equation with extra text is a
   mismatch. A length stop is always truncated. Other outcomes distinguish
   empty text, memory refusal, load failure and generation failure.
-- Hancho chooses its own context, microbatch and KV cache. Load time includes
+- By default, Hancho chooses its own context, microbatch and KV cache. Load time includes
   fitting. Time to first visible text starts at the chat request. System
   memory estimates are sampled at 100 ms intervals with an extra reading
   before unload. The two minimums can occur at different instants. Available

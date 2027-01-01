@@ -117,15 +117,18 @@ def answer(lines, model_id, start, expected=TEST["expected"]):
                 replyNs=end - start, inputTokens=done["prompt_eval_count"], outputTokens=done["eval_count"])
 
 
-def probe(host, directory, model_id, row, imported_file=None, test=TEST, begin=None, min_context=0):
+def probe(host, directory, model_id, row, imported_file=None, test=TEST, begin=None, min_context=0,
+          fixed_config=None):
     key = secrets.token_hex(32)
     print(key, file=host.stdin, flush=True)
     port = int(host_line(host, "startup"))
     if not 1 <= port <= 65535:
         raise ValueError("Invalid host port")
     command = dict(operation="load", directory=str(directory), model=str(imported_file or model_id))
-    if min_context > INITIAL_CONTEXT:
+    if min_context > INITIAL_CONTEXT or fixed_config:
         command.update(operation="eval_load", context=min_context)
+        if fixed_config:
+            command["fixed_config"] = fixed_config
         weights.progress(f"Requesting a {min_context:,}-token window with memory checks enabled")
     weights.progress("Loading verified weights into a fresh Hancho host")
     milestone = 0
@@ -183,12 +186,17 @@ def probe(host, directory, model_id, row, imported_file=None, test=TEST, begin=N
         if imported_file and loaded.get("size") != imported_file.stat().st_size:
             raise ValueError("Wrong imported model size")
     buffers = row["buffers"]
+    if fixed_config and (window != min_context or buffers.get("batchTokens") != 512
+                         or buffers.get("microbatchTokens") != fixed_config["microbatch_tokens"]
+                         or buffers.get("quantized") is not (fixed_config["kv_cache"] == "q8_0")):
+        raise ValueError("The host did not load the exact requested window, batch and KV cache")
     weights.progress(f"Loaded in {row['loadNs'] / 1e9:.1f}s · {loaded['context_length']:,} token context")
     if "weightBytes" in buffers:
-        cache = "Q8" if buffers["quantized"] else "standard"
+        cache = "Q8_0" if buffers["quantized"] else "standard"
         weights.progress(f"Buffers · {buffers['weightBytes'] / 2**30:.2f} GiB weights · "
                          f"{buffers['contextBytes'] / 2**30:.2f} GiB context ({cache} KV) · "
-                         f"{buffers['computeBytes'] / 2**30:.2f} GiB compute")
+                         f"{buffers['computeBytes'] / 2**30:.2f} GiB compute · "
+                         f"{buffers['microbatchTokens']} tokens per microbatch")
     if window < min_context:
         # Let measure shut down this healthy host normally, without generating a reply.
         row["status"] = "short_context"
@@ -246,9 +254,14 @@ def chat(host, port, key, model_id, messages, expected, timeout=WATCHDOG_SECONDS
     if (event.get("type") != "complete" or not isinstance(usage, dict)
             or any(type(usage.get(k)) is not int or usage[k] != result[k] for k in ("inputTokens", "outputTokens"))):
         raise ValueError("Incomplete host response")
+    if type(usage.get("cachedInputTokens")) is not int or usage["cachedInputTokens"] != 0:
+        raise ValueError("Expected a fresh prompt with zero cached input tokens")
     weights.progress(f"{result['status']} · reply {ascii(result['reply'][:80])} · expected {expected} · "
                      f"{result['inputTokens']:,} input / {result['outputTokens']:,} output tokens · "
                      f"{result['replyNs'] / 1e9:.1f}s")
+    if result["inputTokens"] >= 1024 and result["ttftNs"]:
+        seconds = result["ttftNs"] / 1e9
+        weights.progress(f"First text in {seconds:.1f}s · {result['inputTokens'] / seconds:.1f} input tokens/s")
     if result["status"] == "mismatch" and re.findall(r"\d+", result["reply"]) == [expected]:
         weights.progress("Expected digits with extra text or punctuation · exact match required")
     return result
@@ -264,7 +277,7 @@ def memory_sample(line):
     return sample
 
 
-def measure(directory, model_id, imported_file=None, test=TEST, min_context=0):
+def measure(directory, model_id, imported_file=None, test=TEST, min_context=0, fixed_config=None):
     row = dict(modelId=model_id, date=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     samples = []
     # The monitor must outlive even a series of slow, successful long prompts.
@@ -331,12 +344,13 @@ def measure(directory, model_id, imported_file=None, test=TEST, min_context=0):
                 raise stops[0]
             weights.progress(f"Starting memory monitor · {samples[0]['freeAndCached'] / 2**30:.2f} GiB free and cached "
                              f"· {samples[0]['pressure']} pressure")
-            probe(host, directory, model_id, row, imported_file, test, begin, min_context)
+            probe(host, directory, model_id, row, imported_file, test, begin, min_context, fixed_config)
             if row["status"] == "load_crash":
                 return row
             # Include a sample with the model still loaded even for a fast one-token reply.
             begin("shutdown")
-            samples.append(memory_sample(compare.output(SAMPLER, "--json", timeout=SAMPLE_TIMEOUT)))
+            final = memory_sample(compare.output(SAMPLER, "--json", timeout=SAMPLE_TIMEOUT))
+            samples.append(final)
             host.stdin.close()
             if host.wait(timeout=15):
                 raise RuntimeError("Unclean host shutdown")
@@ -378,6 +392,12 @@ def measure(directory, model_id, imported_file=None, test=TEST, min_context=0):
                          startFreeAndCached=samples[0]["freeAndCached"],
                          minFreeAndCached=min(s["freeAndCached"] for s in samples),
                          peakPressure=peak, samples=len(samples))
+    if "cases" in test:
+        # System-wide counters. The streaming sampler reports traffic since its previous reading.
+        row["swap"] = dict(start_swap_bytes=samples[0]["swap"], end_swap_bytes=final["swap"],
+                           peak_swap_bytes=max(s["swap"] for s in samples),
+                           swap_in_bytes=sum(s.get("swapIn", 0) for s in samples),
+                           swap_out_bytes=sum(s.get("swapOut", 0) for s in samples))
     return row
 
 
@@ -479,6 +499,7 @@ def result(model, row):
                       compute_bytes=buffers["computeBytes"], mapped_bytes=buffers["mappedBytes"],
                       pageable=buffers["fit"]["pageable"])
     if "cases" in row:
+        record.update(row["swap"])
         record["scores"] = row["scores"]
         fields = {"reply": "answer", "inputTokens": "input_tokens", "outputTokens": "output_tokens",
                   "replyNs": "reply_ns", "ttftNs": "ttft_ns", "requiredTokens": "required_tokens"}
@@ -540,6 +561,10 @@ def resume(path, data, models):
         if type(saved) is not int or saved != minimum:
             raise ValueError("Different --min-context in the existing report. "
                              "Use a new --output or --run-id for this minimum.")
+        fixed_config = data["run"].get("fixed_config")
+        if previous["run"].get("fixed_config") != fixed_config:
+            raise ValueError("Different --kv-cache or --microbatch in the existing report. "
+                             "Use a new --output or --run-id for this configuration.")
         header = {k: v for k, v in previous.items() if k not in ("results", "not_run")}
         if header | {"results": []} != data:
             raise ValueError("Use a new output file for a different machine, build, run or test")
@@ -551,7 +576,7 @@ def resume(path, data, models):
                     or any(row.get(k) != v for k, v in identity(models[key]).items())):
                 raise ValueError("Duplicate, unknown or changed pin in previous results")
             try:
-                validate_trial(data["test"], row, minimum)
+                validate_trial(data["test"], row, minimum, fixed_config)
             except ValueError as error:
                 raise ValueError(f"Invalid trial for {key} in {path}: {error}") from error
             done.add(key)
@@ -630,6 +655,10 @@ def run(args):
     # Failed loads have no measured window. Remember the request even for a named report.
     if args.min_context:
         data["run"]["min_context_tokens"] = args.min_context
+    fixed_config = None
+    if args.kv_cache:
+        fixed_config = dict(kv_cache=args.kv_cache, microbatch_tokens=args.microbatch)
+        data["run"]["fixed_config"] = fixed_config
     tag = args.run_id or fingerprint(data)
     reports = Path("dist/evals/context" if args.context_rows else "dist/evals")
     output = args.output or reports / f"{mac['id']}-{tag}.json"
@@ -647,7 +676,10 @@ def run(args):
     if args.context_rows:
         print(f"Independent checks · conversation recall, retrieval from {args.context_rows:,} parcel records, "
               "and multi-step reasoning · 3 cases each")
-    if args.min_context:
+    if fixed_config:
+        print(f"Fixed configuration · {args.min_context:,} tokens · {args.kv_cache} KV · "
+              f"{args.microbatch} microbatch · 512 logical batch · memory checks enabled")
+    elif args.min_context:
         print(f"Required window · {args.min_context:,} tokens minimum · checked after loading")
     print(f"Models in {directory}")
     print(f"{len(pending)} queued, {len(done)} recorded, {len(data.get('not_run', []))} above RAM and absent")
@@ -683,7 +715,8 @@ def run(args):
         try:
             with weights.prepared(directory, model, source if args.download else None, args.keep, remote) as folder:
                 imported_file = folder / model["file"] if model.get("imported") else None
-                trial = result(model, measure(folder, key, imported_file, data["test"], args.min_context))
+                trial = result(model, measure(folder, key, imported_file, data["test"],
+                                              args.min_context, fixed_config))
         except weights.WeightError as error:
             print(f"{key} skipped. {error}", file=sys.stderr)
             invalid.append(key)
@@ -698,13 +731,16 @@ def run(args):
             if index < len(pending):
                 wait_for_memory()
             continue
-        validate_trial(data["test"], trial, args.min_context)
+        validate_trial(data["test"], trial, args.min_context, fixed_config)
         data["results"].append(trial)
         if "not_run" in data:
             data["not_run"] = [r for r in data["not_run"] if r["model_id"] != key]
         save(output, data)
         if "scores" in trial:
             weights.progress(context_checks.describe(trial["scores"]))
+            weights.progress(f"System swap · {trial['start_swap_bytes'] / 2**30:.2f} GiB at start · "
+                             f"{trial['peak_swap_bytes'] / 2**30:.2f} GiB peak · "
+                             f"{trial['swap_out_bytes'] / 2**20:.0f} MiB swapped out")
         if (copy or download) and not args.keep:
             weights.progress("Removed temporary weights")
         pressure = f" · peak pressure {trial['peak_pressure']}" if "peak_pressure" in trial else ""
@@ -743,6 +779,10 @@ def main():
     parser.add_argument("--skip-model", action="append", help="Leave this catalog ID out of the queue (repeatable)")
     parser.add_argument("--context-rows", type=int, help=f"Score recall, retrieval and reasoning separately. Use 64–{MAX_ROWS} parcel records for retrieval.")
     parser.add_argument("--min-context", type=int, help=f"Require at least this many tokens (1–{MAX_CONTEXT}). Above 32768, request that window at load time.")
+    parser.add_argument("--kv-cache", choices=("standard", "q8_0"),
+                        help="Pin KV precision with --microbatch and an exact --min-context of at least 512.")
+    parser.add_argument("--microbatch", type=int, choices=(128, 512),
+                        help="Pin the physical batch with --kv-cache. The logical batch stays at 512.")
     parser.add_argument("--plan", action="store_true", help="Preview the queue and transfer size")
     parser.add_argument("--download", action="store_true", help="Stage missing weights one model at a time")
     parser.add_argument("--keep", action="store_true", help="Keep verified downloads")
@@ -752,6 +792,9 @@ def main():
     if args.min_context is not None and not 1 <= args.min_context <= MAX_CONTEXT:
         parser.error(f"--min-context must be between 1 and {MAX_CONTEXT}")
     args.min_context = args.min_context or 0
+    if args.kv_cache or args.microbatch:
+        if not (args.kv_cache and args.microbatch and args.min_context >= 512):
+            parser.error("Fixed settings require --kv-cache, --microbatch and --min-context of at least 512")
     if args.keep and not (args.download or args.remote):
         parser.error("--keep requires --download or --remote")
     if args.download and not (args.shared or args.import_catalog):
