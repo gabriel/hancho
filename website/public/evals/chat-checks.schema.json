@@ -40,8 +40,11 @@
       "additionalProperties": false,
       "dependentRequired": {
         "import_catalog_version": ["import_catalog_sha256"],
-        "import_catalog_sha256": ["import_catalog_version"]
+        "import_catalog_sha256": ["import_catalog_version"],
+        "fixed_config": ["min_context_tokens"]
       },
+      "if": { "required": ["fixed_config"] },
+      "then": { "properties": { "min_context_tokens": { "minimum": 512 } } },
       "required": ["id", "test_id", "machine_id", "catalog_version", "hancho_revision", "fritz_revision", "llama_cpp_revision", "macos", "macos_build", "memory_interval_ms"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
@@ -56,7 +59,16 @@
         "macos": { "$ref": "#/$defs/text" },
         "macos_build": { "$ref": "#/$defs/text" },
         "memory_interval_ms": { "$ref": "#/$defs/positive" },
-        "min_context_tokens": { "type": "integer", "minimum": 1, "maximum": 262144 }
+        "min_context_tokens": { "type": "integer", "minimum": 1, "maximum": 262144 },
+        "fixed_config": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kv_cache", "microbatch_tokens"],
+          "properties": {
+            "kv_cache": { "enum": ["standard", "q8_0"] },
+            "microbatch_tokens": { "type": "integer", "enum": [128, 512] }
+          }
+        }
       }
     },
     "not_run": {

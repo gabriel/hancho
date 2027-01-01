@@ -57,7 +57,7 @@ def read_reports(inputs, validator):
                     raise ValueError("Inconsistent machine or test reference")
                 for row in report["results"]:
                     try:
-                        validate_trial(report["test"], row, run.get("min_context_tokens", 0))
+                        validate_trial(report["test"], row, run.get("min_context_tokens", 0), run.get("fixed_config"))
                     except ValueError as error:
                         raise ValueError(f"Invalid trial for {row['model_id']}: {error}") from error
                 if key in reports and reports[key] != report:
@@ -151,12 +151,13 @@ def stage_catalog(catalog, reports, before, importer):
             before[path] = current(path)
             (stage / path.relative_to(catalog)).write_bytes(before[path])
         check_snapshot(builder, stage)
-        # Hancho keeps the requested minimum in its report. The shared catalog
-        # stores the measured window and has no column for selection settings.
+        # Hancho keeps the requested settings. The shared catalog stores
+        # the measured window, microbatch and cache for each trial.
         batches = []
         for report in reports.values():
             run = report["run"].copy()
             run.pop("min_context_tokens", None)
+            run.pop("fixed_config", None)
             batches.append(report | {"run": run})
         importer(batches, data=stage / DATA)
         check_snapshot(builder, stage)

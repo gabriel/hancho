@@ -53,6 +53,7 @@ enum Request {
         directory: PathBuf,
         model: String,
         context: usize,
+        fixed_config: Option<EvalConfig>,
     },
     Unload {},
     Resize {
@@ -66,6 +67,33 @@ enum Request {
         model: String,
         messages: Vec<Message>,
         effort: Option<String>,
+    },
+}
+
+#[cfg(feature = "eval-host")]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EvalConfig {
+    kv_cache: EvalCache,
+    microbatch_tokens: u32,
+}
+
+#[cfg(feature = "eval-host")]
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum EvalCache {
+    Standard,
+    Q8_0,
+}
+
+#[derive(Clone, Copy)]
+enum LoadPlan {
+    Fit(ChatWindow),
+    #[cfg(feature = "eval-host")]
+    Exact {
+        context: usize,
+        fit: ContextFit,
+        quantized: bool,
     },
 }
 
@@ -239,12 +267,60 @@ fn validate_file(path: &Path) -> Result<Option<mlx::Bundle>> {
     Ok(None)
 }
 
+impl LoadPlan {
+    async fn load(
+        self,
+        path: &Path,
+        architecture: &str,
+        model_limit: usize,
+        previous: Option<Arc<Model>>,
+        progress: impl Fn(f32),
+    ) -> Result<Arc<Model>> {
+        let (window, fit, quantized) = match self {
+            Self::Fit(window) => {
+                ensure!(window.target <= model_limit, CONTEXT_ERROR);
+                match window
+                    .load(path, architecture, false, previous, &progress)
+                    .await
+                {
+                    // Admit the minimum with bounded paging, then fit more context
+                    // against the remaining RAM and Metal after loading the weights.
+                    Err(error) if error.is::<LocalMemoryWarning>() => {
+                        (window, ContextFit::Pageable, false)
+                    }
+                    other => return other,
+                }
+            }
+            #[cfg(feature = "eval-host")]
+            Self::Exact {
+                context,
+                fit,
+                quantized,
+            } => {
+                ensure!(context <= model_limit, CONTEXT_ERROR);
+                (ChatWindow::fixed(context, model_limit), fit, quantized)
+            }
+        };
+        Model::load_with_context_fit(
+            path,
+            window.target,
+            window.minimum,
+            fit,
+            Some(architecture),
+            quantized,
+            false,
+            progress,
+        )
+        .await
+    }
+}
+
 impl Session {
     async fn load(
         &mut self,
         directory: &Path,
         id: &str,
-        expansion: Option<ChatWindow>,
+        expansion: Option<LoadPlan>,
         emit: &impl Fn(Value),
     ) -> Result<&mut Loaded> {
         ensure!(
@@ -265,6 +341,11 @@ impl Session {
             (directory.join(&pin.file), Some(pin))
         };
         let bundle = validate_file(&path)?;
+        #[cfg(feature = "eval-host")]
+        ensure!(
+            bundle.is_none() || !matches!(expansion, Some(LoadPlan::Exact { .. })),
+            "Fixed eval settings require a GGUF model."
+        );
         let path = bundle.as_ref().map_or(path, |b| b.path.clone());
         if expansion.is_some()
             || self
@@ -277,10 +358,12 @@ impl Session {
             // A matching live prefix may fit inside a larger context with the same
             // weights. Otherwise release the old model before a fresh fit.
             let previous = match (expansion, self.loaded.take()) {
-                (Some(_), Some(previous)) if previous.path == path => match previous.model {
-                    Backend::Gguf(m) => Some(m),
-                    _ => None,
-                },
+                (Some(LoadPlan::Fit(_)), Some(previous)) if previous.path == path => {
+                    match previous.model {
+                        Backend::Gguf(m) => Some(m),
+                        _ => None,
+                    }
+                }
                 _ => None,
             };
             let settings = api::Thinking::new(pin)?;
@@ -298,31 +381,12 @@ impl Session {
                     let (architecture, context) = gguf_metadata(&path).await?;
                     (architecture, context as usize)
                 };
-                let window = expansion.unwrap_or_else(|| ChatWindow::initial(model_limit));
-                ensure!(window.target <= model_limit, CONTEXT_ERROR);
+                let plan =
+                    expansion.unwrap_or_else(|| LoadPlan::Fit(ChatWindow::initial(model_limit)));
                 let progress = |fraction: f32| emit(json!({"type":"loading","fraction":fraction}));
-                let model = match window
-                    .load(&path, &architecture, false, previous, progress)
-                    .await
-                {
-                    // Admit the minimum with bounded paging, then let the runtime
-                    // fit more context against the remaining RAM and Metal after
-                    // loading weights. Keep the original ceiling for both checks.
-                    Err(error) if error.is::<LocalMemoryWarning>() => {
-                        Model::load_with_context_fit(
-                            &path,
-                            window.target,
-                            window.minimum,
-                            ContextFit::Pageable,
-                            Some(&architecture),
-                            false,
-                            false,
-                            progress,
-                        )
-                        .await?
-                    }
-                    result => result?,
-                };
+                let model = plan
+                    .load(&path, &architecture, model_limit, previous, progress)
+                    .await?;
                 (architecture, model_limit, Backend::Gguf(model))
             };
             self.generation += 1;
@@ -469,7 +533,7 @@ impl Session {
         ensure!(matches!(loaded.model, Backend::Gguf(_)), CONTEXT_ERROR);
         let window = ChatWindow::expanded(overflow.required_tokens, loaded.model_limit)
             .context(CONTEXT_ERROR)?;
-        self.load(directory, model, Some(window), emit)
+        self.load(directory, model, Some(LoadPlan::Fit(window)), emit)
             .await?
             .reply(&settings, options.max_tokens, emit)
             .await
@@ -540,12 +604,24 @@ impl Session {
                 directory,
                 model,
                 context,
+                fixed_config,
             } => {
-                // Pin only the window. The normal model limit, memory fit,
-                // microbatch selection and KV cache checks still apply.
                 ensure!((1..=ChatWindow::MAXIMUM).contains(&context), CONTEXT_ERROR);
-                let window = ChatWindow::fixed(context, ChatWindow::MAXIMUM);
-                self.load(&directory, &model, Some(window), emit).await?;
+                let plan = if let Some(config) = fixed_config {
+                    ensure!(context >= 512, "Fixed evals require at least 512 tokens.");
+                    LoadPlan::Exact {
+                        context,
+                        fit: match config.microbatch_tokens {
+                            128 => ContextFit::Exact128,
+                            512 => ContextFit::Exact512,
+                            _ => anyhow::bail!("Choose a microbatch of 128 or 512 tokens."),
+                        },
+                        quantized: matches!(config.kv_cache, EvalCache::Q8_0),
+                    }
+                } else {
+                    LoadPlan::Fit(ChatWindow::fixed(context, ChatWindow::MAXIMUM))
+                };
+                self.load(&directory, &model, Some(plan), emit).await?;
             }
             Request::Unload {} => {
                 self.unload();
@@ -872,9 +948,23 @@ mod tests {
             serde_json::from_value::<Request>(extended.clone()).is_ok(),
             cfg!(feature = "eval-host")
         );
+        extended["fixed_config"] = json!({"kv_cache":"q8_0","microbatch_tokens":128});
+        assert_eq!(
+            serde_json::from_value::<Request>(extended.clone()).is_ok(),
+            cfg!(feature = "eval-host")
+        );
+        for invalid in [
+            json!({"kv_cache":"standard"}),
+            json!({"kv_cache":"q4_0","microbatch_tokens":128}),
+            json!({"kv_cache":"standard","microbatch_tokens":512,"overcommit":true}),
+        ] {
+            let mut extra = extended.clone();
+            extra["fixed_config"] = invalid;
+            assert!(serde_json::from_value::<Request>(extra).is_err());
+        }
         extended["overcommit"] = json!(true);
         assert!(serde_json::from_value::<Request>(extended).is_err());
-        for key in ["overcommit", "pageable", "quantized"] {
+        for key in ["overcommit", "pageable", "quantized", "fixed_config"] {
             let mut extra = load.clone();
             extra[key] = json!(true);
             assert!(serde_json::from_value::<Request>(extra).is_err());
@@ -889,9 +979,18 @@ mod tests {
                 directory: "/models".into(),
                 model: "/models/missing.gguf".into(),
                 context,
+                fixed_config: None,
             };
             let error = Session::default().run(load, &|_| {}).await.unwrap_err();
             assert_eq!(error.to_string(), CONTEXT_ERROR);
+        }
+        for (context, batch, reason) in [(511, 128, "at least 512"), (8192, 256, "128 or 512")] {
+            let load = serde_json::from_value(json!({
+                "operation": "eval_load", "directory": "/models", "model": "/models/missing.gguf",
+                "context": context, "fixed_config": {"kv_cache":"standard", "microbatch_tokens":batch}
+            })).unwrap();
+            let error = Session::default().run(load, &|_| {}).await.unwrap_err();
+            assert!(error.to_string().contains(reason));
         }
     }
 
