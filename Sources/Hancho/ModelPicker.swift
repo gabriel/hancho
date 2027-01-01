@@ -55,11 +55,11 @@ struct LocalModelPicker: View {
 
     private var masked: Bool { menu?.board.options.privacy == true }
 
-    private var choices: [ModelPickerItem<LocalModel>] {
+    var choices: [ModelPickerItem<LocalModel>] {
         let models = menu == nil ? workspace.pickerModels : workspace.models.filter {
             workspace.installed.contains($0.id) || workspace.status?.id == $0.id
         }
-        return models.enumerated().map { index, model in
+        let items = models.enumerated().map { index, model in
             let name = masked ? "Model \(index + 1)" : model.name
             return ModelPickerItem(
                 id: model.id, value: model, displayName: name, modelID: masked ? name : model.id,
@@ -67,6 +67,11 @@ struct LocalModelPicker: View {
                 isInstalled: workspace.installed.contains(model.id)
             )
         }
+        guard menu != nil else { return items }
+        // Assign privacy labels before sorting so picking a model doesn't renumber it.
+        var recency = workspace.modelRecency
+        if let selection { recency[selection] = -1 }
+        return items.sorted { (recency[$0.id] ?? .max) < (recency[$1.id] ?? .max) }
     }
 
     var body: some View {
@@ -158,17 +163,7 @@ private struct ModelPickerRow: View {
 
     private var model: LocalModel { item.value }
     private var status: LocalModelStatus? { workspace.status.flatMap { $0.id == model.id ? $0 : nil } }
-    private var actionTitle: String {
-        switch status?.phase {
-        case .starting: "Cancel"
-        case .stopping: "Stopping…"
-        case .loaded, .running: "Unload"
-        case nil: "Load"
-        }
-    }
-    private var canToggle: Bool {
-        workspace.canToggle(item.id) && workspace.modelChange == nil && status?.phase != .running
-    }
+    private var showsAction: Bool { menu == nil && (item.isInstalled || status != nil) }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -179,18 +174,22 @@ private struct ModelPickerRow: View {
                         .frame(width: 16)
                     Text(item.displayName).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
-                    if let status { ModelLoadingProgress(model: status) }
+                    if let status {
+                        if menu != nil, !selected, status.phase != .starting {
+                            Text(status.title).font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            ModelLoadingProgress(model: status)
+                        }
+                    }
                 }
                 .frame(minHeight: 32)
                 .contentShape(Rectangle())
             }
             .help(masked ? item.displayName : model.pickerDetails(speed: GenerationSpeed(model)))
             .accessibilityAddTraits(selected ? .isSelected : [])
-            if item.isInstalled || status != nil {
-                Button(actionTitle, action: toggle)
+            if showsAction {
+                ModelLoadButton(workspace: workspace, id: item.id, name: item.displayName)
                     .buttonStyle(.bordered).controlSize(.small)
-                    .disabled(!canToggle)
-                    .accessibilityLabel("\(actionTitle) \(item.displayName)")
             }
         }
         .padding(.horizontal, 10)
@@ -199,8 +198,8 @@ private struct ModelPickerRow: View {
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
         .contextMenu {
-            if item.isInstalled || status != nil {
-                Button(actionTitle, action: toggle).disabled(!canToggle)
+            if showsAction {
+                ModelLoadButton(workspace: workspace, id: item.id, name: item.displayName)
                 Divider()
             }
             if !masked {
@@ -229,13 +228,42 @@ private struct ModelPickerRow: View {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
     }
+}
+
+struct ModelLoadButton: View {
+    let workspace: Workspace
+    let id: String?
+    let name: String
+    var menu: MemoryMenuController?
+    @Environment(\.dismiss) private var dismiss
+
+    private var status: LocalModelStatus? { workspace.status.flatMap { $0.id == id ? $0 : nil } }
+    private var actionTitle: String {
+        switch status?.phase {
+        case .starting: "Cancel"
+        case .stopping: "Stopping…"
+        case .loaded, .running: "Unload"
+        case nil: "Load"
+        }
+    }
+    private var canToggle: Bool {
+        guard let id else { return false }
+        return workspace.canToggle(id) && workspace.modelChange == nil && status?.phase != .running
+    }
+
+    var body: some View {
+        Button(actionTitle, action: toggle)
+            .disabled(!canToggle)
+            .accessibilityLabel("\(actionTitle) \(name)")
+    }
 
     private func toggle() {
-        guard canToggle else { return }
+        guard let id, canToggle else { return }
         if menu == nil, status == nil {
+            guard let model = workspace.models.first(where: { $0.id == id }) else { return }
             workspace.use(model, for: workspace.modelTarget, loadImmediately: true)
         } else {
-            workspace.toggle(model.id)
+            workspace.toggle(id)
         }
         if workspace.modelChange != nil {
             if let menu { menu.openHancho() } else { dismiss() }
