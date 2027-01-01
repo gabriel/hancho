@@ -7,8 +7,6 @@ struct MemoryMenuView: View {
     @ObservedObject private var updater: AppUpdater
     @Environment(\.colorScheme) private var system
     @State private var contentHeight: CGFloat = 310
-    @State private var headerHeight: CGFloat = 90
-    @State private var actionsHeight: CGFloat = 116
     @State private var hoveringDetails = false
     private let disclosureHeight: CGFloat = 36
 
@@ -81,7 +79,7 @@ struct MemoryMenuView: View {
             .padding(.horizontal, 16)
             .padding(.top, 16)
             .padding(.bottom, menu.customizing ? 10 : 0)
-            .onGeometryChange(for: CGFloat.self, of: { ceil($0.size.height) }) { headerHeight = $0 }
+            .fixedSize(horizontal: false, vertical: true)
 
             if menu.customizing {
                 readings
@@ -100,9 +98,10 @@ struct MemoryMenuView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
                 .padding(.bottom, 8)
-                .onGeometryChange(for: CGFloat.self, of: { ceil($0.size.height) }) { actionsHeight = $0 }
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .frame(maxHeight: menu.panelLimit)
     }
 
     private func usageBar(_ ram: MemoryReading) -> some View {
@@ -170,8 +169,7 @@ struct MemoryMenuView: View {
     }
 
     private var readings: some View {
-        let controlsHeight = menu.customizing ? 0 : actionsHeight + disclosureHeight + 2
-        return ScrollView {
+        ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if menu.showingDetails {
                     ForEach(menu.board.cards) { card in
@@ -206,7 +204,10 @@ struct MemoryMenuView: View {
         }
         .id(menu.showingDetails)
         .scrollBounceBehavior(.basedOnSize)
-        .frame(height: min(contentHeight, max(0, menu.panelLimit - headerHeight - controlsHeight)))
+        // Fit short lists to their content and let the scroll view take only
+        // the space left by the native disclosure, summary and actions.
+        .frame(minHeight: 0, idealHeight: contentHeight, maxHeight: contentHeight)
+        .layoutPriority(-1)
     }
 
     private var footer: some View {

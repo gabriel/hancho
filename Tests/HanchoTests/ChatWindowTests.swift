@@ -346,7 +346,7 @@ import XCTest
         XCTAssertLessThan(status.bounds.width, 110, file: file, line: line)
     }
 
-    private func assertScrollableMemoryDetails(in popover: NSWindow, file: StaticString = #filePath, line: UInt = #line) throws {
+    func assertScrollableMemoryDetails(in popover: NSWindow, file: StaticString = #filePath, line: UInt = #line) throws {
         let content = try XCTUnwrap(popover.contentView, file: file, line: line)
         let scroll = try XCTUnwrap(find(NSScrollView.self, in: content), file: file, line: line)
         let document = try XCTUnwrap(scroll.documentView, file: file, line: line)

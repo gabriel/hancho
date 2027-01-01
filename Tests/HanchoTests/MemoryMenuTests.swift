@@ -725,6 +725,10 @@ extension ChatWindowTests {
         try await waitFor("Details opens") { menu.showingDetails }
         XCTAssertEqual(MemoryPreferences(defaults: defaults).options.initialTab, .details)
         try await capture(panel, name: "menu-details")
+        try assertScrollableMemoryDetails(in: panel)
+        try click(NSPoint(x: 292, y: 54), in: panel)
+        try await waitFor("Refresh stays visible below scrolling details") { menu.message == "Updated now" }
+        menu.message = nil
         XCTAssertTrue(menu.markdown.contains("## Unified Memory"))
         XCTAssertTrue(menu.markdown.contains("**Window**"))
         XCTAssertFalse(menu.markdown.contains("**Wired**"))
