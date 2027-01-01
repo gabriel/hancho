@@ -549,15 +549,19 @@ extension ChatWindowTests {
         defer { menu.stop() }
         let button = try XCTUnwrap(menu.item?.button)
         let window = try XCTUnwrap(button.window)
+        // A screen can be assigned before AppKit moves the item from its
+        // placeholder at the origin to the menu bar.
+        func buttonFrame() -> NSRect? {
+            window.layoutIfNeeded()
+            let frame = window.convertToScreen(button.convert(button.bounds, to: nil))
+            guard let screen = window.screen, frame.intersects(screen.frame),
+                  frame.maxY >= screen.frame.maxY - max(screen.safeAreaInsets.top, frame.height) else { return nil }
+            return frame
+        }
         let deadline = ContinuousClock.now + .seconds(3)
-        while window.screen == nil && ContinuousClock.now < deadline {
+        while buttonFrame() == nil && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
-        window.layoutIfNeeded()
-        let screen = try XCTUnwrap(window.screen)
-        let frame = window.convertToScreen(button.convert(button.bounds, to: nil))
-        let edge = NSPoint(x: frame.midX, y: screen.frame.maxY)
-        XCTAssertFalse(frame.contains(edge), "The display edge is outside the button's half-open bounds")
         func mouse(_ type: NSEvent.EventType, at point: NSPoint, number: Int, global: Bool = false) throws -> NSEvent {
             try XCTUnwrap(NSEvent.mouseEvent(with: type, location: global ? point : window.convertPoint(fromScreen: point),
                 modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -568,6 +572,9 @@ extension ChatWindowTests {
         // Forward presses through AppKit, including the copy from the global
         // monitor. The two deliveries need not have the same event number.
         for number in 1...5 {
+            let frame = try XCTUnwrap(buttonFrame(), "Status item hasn't reached the menu bar: \(window.frame)")
+            let edge = NSPoint(x: frame.midX, y: try XCTUnwrap(window.screen).frame.maxY)
+            XCTAssertFalse(frame.contains(edge), "The display edge is outside the button's half-open bounds")
             let before = menu.panel
             if before != nil {
                 menu.handleMouseDown(try mouse(.leftMouseDown, at: edge, number: 100 + number, global: true))
@@ -583,7 +590,7 @@ extension ChatWindowTests {
             XCTAssertNil(before?.contentViewController)
         }
         // The hit area must not spread horizontally to the neighboring item.
-        let neighbor = NSPoint(x: frame.maxX, y: edge.y)
+        let neighbor = NSPoint(x: try XCTUnwrap(buttonFrame()).maxX, y: try XCTUnwrap(window.screen).frame.maxY)
         menu.handleMouseDown(try mouse(.leftMouseDown, at: neighbor, number: 200, global: true))
         XCTAssertNil(menu.panel)
     }

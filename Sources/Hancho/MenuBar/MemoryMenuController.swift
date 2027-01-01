@@ -415,6 +415,11 @@ final class MemoryMenuController: NSObject {
     private func isAboveStatusButton(_ point: NSPoint) -> Bool {
         let button = screenFrame(of: item?.button)
         guard let screen = item?.button?.window?.screen, button.intersects(screen.frame) else { return false }
+        // AppKit briefly places new items at the screen origin. Only extend
+        // a button in the menu bar, even when auto-hide makes visibleFrame
+        // include the full display.
+        let barHeight = max(NSStatusBar.system.thickness, screen.safeAreaInsets.top)
+        guard button.maxY >= screen.frame.maxY - barHeight else { return false }
         return point.x >= button.minX && point.x < button.maxX &&
             point.y >= button.maxY && point.y <= screen.frame.maxY
     }
