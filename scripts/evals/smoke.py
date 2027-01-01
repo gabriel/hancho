@@ -1,4 +1,4 @@
-"""Verify catalog GGUFs with a streaming chat check or a longer conversation."""
+"""Run independent chat checks on catalog GGUFs or use --smoke for addition only."""
 
 import argparse
 from collections import Counter
@@ -53,7 +53,7 @@ class TrialInterrupted(ValueError):
 
 
 def context_test(rows):
-    return dict(id=f"context-skills-v1-{rows}", rows=rows, max_tokens=TEST["max_tokens"],
+    return dict(id=f"context-skills-v2-{rows}", rows=rows, max_tokens=TEST["max_tokens"],
                 think=TEST["think"], cases=context_checks.cases(rows))
 
 
@@ -675,7 +675,7 @@ def run(args):
           f"Hancho {data['run']['hancho_revision'][:12]} · {data['test']['id']}")
     if args.context_rows:
         print(f"Independent checks · conversation recall, retrieval from {args.context_rows:,} parcel records, "
-              "and multi-step reasoning · 3 cases each")
+              "multi-step reasoning, information extraction, scheduling and debugging · 3 cases each")
     if fixed_config:
         print(f"Fixed configuration · {args.min_context:,} tokens · {args.kv_cache} KV · "
               f"{args.microbatch} microbatch · 512 logical batch · memory checks enabled")
@@ -777,7 +777,10 @@ def main():
     parser.add_argument("--import-catalog", type=Path, help="Use a trusted catalog-v2.sqlite for standalone files")
     parser.add_argument("--model", action="append", help="Catalog ID (repeatable). Default: all installed pins")
     parser.add_argument("--skip-model", action="append", help="Leave this catalog ID out of the queue (repeatable)")
-    parser.add_argument("--context-rows", type=int, help=f"Score recall, retrieval and reasoning separately. Use 64–{MAX_ROWS} parcel records for retrieval.")
+    suite = parser.add_mutually_exclusive_group()
+    suite.add_argument("--smoke", action="store_true", help="Run only the single-turn addition check")
+    suite.add_argument("--context-rows", type=int, default=64,
+                       help=f"Use 64–{MAX_ROWS} parcel records for retrieval (default: 64)")
     parser.add_argument("--min-context", type=int, help=f"Require at least this many tokens (1–{MAX_CONTEXT}). Above 32768, request that window at load time.")
     parser.add_argument("--kv-cache", choices=("standard", "q8_0"),
                         help="Pin KV precision with --microbatch and an exact --min-context of at least 512.")
@@ -787,7 +790,9 @@ def main():
     parser.add_argument("--download", action="store_true", help="Stage missing weights one model at a time")
     parser.add_argument("--keep", action="store_true", help="Keep verified downloads")
     args = parser.parse_args()
-    if args.context_rows is not None and not 64 <= args.context_rows <= MAX_ROWS:
+    if args.smoke:
+        args.context_rows = None
+    elif not 64 <= args.context_rows <= MAX_ROWS:
         parser.error(f"--context-rows must be between 64 and {MAX_ROWS}")
     if args.min_context is not None and not 1 <= args.min_context <= MAX_CONTEXT:
         parser.error(f"--min-context must be between 1 and {MAX_CONTEXT}")

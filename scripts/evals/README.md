@@ -13,8 +13,8 @@ mise eval
 ~~~
 
 `mise eval` builds this checkout’s release library and checks the installed
-catalog GGUFs in `~/Models`. It runs the same [one-turn test](https://hancho.app/evals#checks)
-in a fresh process per variant, with no app window or Ollama installation.
+catalog GGUFs in `~/Models`. It runs 18 independent checks
+with one load per variant in a fresh process, with no app window or Ollama installation.
 Pass a model folder or set `HANCHO_MODELS_DIR` to use another drive.
 
 ~~~sh
@@ -30,11 +30,15 @@ token counts and elapsed time. The final line for each model confirms that
 its result was saved. Remote copies show bytes transferred and average speed
 every ten seconds. Long-running hosts print memory readings every 15 seconds.
 
-### Score three conversation skills independently
+### Score six skills independently
 
-The default addition check exercises loading, streaming, arithmetic and
-exact output formatting. Use `--context-rows` for nine independent requests
-with one model load. To compare a short and a longer directory with the
+The default suite combines nine conversation checks with nine practical tasks.
+Retrieval uses 64 parcel records by default. Set `--context-rows` to change
+only the directory size. For a quick load and streaming test or a report for
+`mise eval-import`, run `mise eval --smoke` to ask only the
+[addition question](https://hancho.app/evals#checks).
+
+To compare a short and a longer directory with the
 same small model, try the following commands.
 
 ~~~sh
@@ -51,6 +55,9 @@ change the prompts or expected answers in another case.
 | Conversation recall | Repeat a reference number from the first assistant reply after an unrelated exchange. Only the reference number changes. |
 | Context retrieval | Look up a parcel by its explicit number near the beginning, middle and end of a directory. |
 | Multi-step reasoning | Combine an earlier parcel assignment with a short code list. Changing the assignment changes which code is correct. |
+| Information extraction | Extract corrected shipping details, a checklist assignment and an outstanding invoice into delimited fields. |
+| Scheduling | Find a shared meeting time, work backwards from a release deadline and convert a shift to UTC across midnight. |
+| Debugging | Check a pagination fix, repair a SQL null filter and correct a Python retry condition. |
 
 Only retrieval uses the 64–32768 record setting. The other two checks stay
 short and identical across sizes. Token counts depend on the tokenizer.
@@ -75,7 +82,8 @@ case could be scored. A `complete` report row means every case was scored,
 even if some answers were wrong. A `partial` row includes unscored cases.
 These are small diagnostic checks, with three examples per skill.
 
-The local `context-skills-v1` reports under `dist/evals/context/` include
+The suite uses test IDs `context-skills-v2-<rows>` to separate results from the
+original nine checks. The local `context-skills-v1` schema reports under `dist/evals/context/` include
 the exact histories and expected answers in `test.cases`, per-model
 `scores`, and replies, token counts and timings in each model’s `cases`.
 Match cases by ID. Each request allows 128 output tokens. Loading and each
@@ -268,14 +276,14 @@ mise eval /Volumes/Builds/Models --download
 
 ### Find and resume a report
 
-The task prints the absolute [JSON report](../../website/public/evals/chat-checks.schema.json)
+The task prints the absolute JSON report
 path under `dist/evals/` and saves after each trial. Repeat the command to
 resume, retry a missing download or add newly installed variants. A new build,
 test, catalog, macOS version or hardware configuration gets a separate report.
 Use `--output /path/to/checks.json` to choose a file. The runner checks an
 existing report’s identity, model pins and answers before appending.
 For context runs it checks each case against the original test and
-recomputes all three scores. If validation fails, the file stays untouched.
+recomputes all six scores. If validation fails, the file stays untouched.
 Use a new `--output` to recheck the model while preserving the old results.
 
 Each Mac gets a random public alias saved under
@@ -291,6 +299,9 @@ mise eval --machine-id lab-mac-02 --run-id lab-mac-02-recheck --model qwen3.5-0.
 ~~~
 
 ### Import reports from another Mac
+
+Only [single-turn reports](../../website/public/evals/chat-checks.schema.json)
+from `mise eval --smoke` can be imported. The importer skips the `context/` subdirectory.
 
 Copy the other Mac’s `dist/evals/` folder or individual JSON reports to the
 computer where you maintain the two repositories. You only need the reports.
@@ -325,7 +336,7 @@ working trees locally without committing or publishing anything.
   `catalog/data/` and rebuilds `Sources/ModelCatalog/catalog-v2.sqlite`.
   Each catalog check links back to its run.
 
-Importing the same report again makes no changes. After resuming `mise eval`,
+Importing the same report again makes no changes. After resuming `mise eval --smoke`,
 import the updated file to add trials, including newly installed models
 previously screened out by size. Existing trials must match. For a fresh
 measurement, give `mise eval` a new `--run-id`.
@@ -333,7 +344,7 @@ measurement, give `mise eval` a new `--run-id`.
 ### What counts as a pass
 
 - Each trial verifies file sizes and SHA-256s, waits for the native load event,
-  checks the API model and context, then streams one turn. A completed stream
+  checks the API model and context, then streams each request independently. A completed stream
   must agree with the native token counts. The runner closes the host and
   saves the result before continuing.
   A fatal signal during loading saves a `load_crash` result with just the
