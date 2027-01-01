@@ -7,8 +7,8 @@ open the panel after you close the chat window. Quitting Hancho stops
 monitoring. Hide or restore the item in **Hancho → Settings → Menu Bar**.
 
 The memory button in the Hancho window opens the same panel, even when
-the menu bar item is hidden. **Show more details** and **Hide more details**
-apply to both places. Hancho remembers your choice across launches.
+the menu bar item is hidden. Click the **Details** row to expand or collapse
+the readings. Hancho remembers your choice in both places and across launches.
 Opening an alert reveals its details without changing your saved choice.
 
 ## Load and unload a model
@@ -45,7 +45,7 @@ before the first reply. Unloading removes the model and context from the
 strip until the next load.
 
 The panel starts with the RAM bar, alerts and pinned readings. Click
-**Show more details** to see readings grouped by source. Click a card heading
+**Details** to see readings grouped by source. Click a card heading
 with a chevron for details such as the context fit, resize or last attempt.
 Click a capacity reading to flip between used and left. Click an attempt
 time to switch between relative and clock time.
@@ -135,7 +135,7 @@ diagnostic logs and copied images. Hancho does not read command arguments.
 
 ## Customize
 
-Click **Show more details**, then **Customize**. Check readings and drag a card or
+Expand **Details**, then click **Customize**. Check readings and drag a card or
 row by its handle. Changes apply immediately. **Open Settings** goes to
 Display. The back arrow returns to the same list. **Done** finishes editing.
 

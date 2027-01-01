@@ -134,7 +134,7 @@ Once loaded, the toolbar follows your [menu bar](menu-bar.md) readings,
 even if the menu bar item is off. By default it shows free RAM, model
 buffers and context size.
 
-Click to open the same panel as the menu bar. **Show more details** reveals
+Click to open the same panel as the menu bar. Expand **Details** to see
 GPU limits, swap activity and prompt reuse. Hancho remembers the expanded
 or collapsed view in both places. With a model loaded, choose
 [Model Status](unified-memory.md#read-model-status) from the gear menu for

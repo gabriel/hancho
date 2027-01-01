@@ -9,6 +9,8 @@ struct MemoryMenuView: View {
     @State private var contentHeight: CGFloat = 310
     @State private var headerHeight: CGFloat = 90
     @State private var actionsHeight: CGFloat = 116
+    @State private var hoveringDetails = false
+    private let disclosureHeight: CGFloat = 36
 
     init(menu: MemoryMenuController) {
         self.menu = menu
@@ -81,13 +83,11 @@ struct MemoryMenuView: View {
             .padding(.bottom, menu.customizing ? 10 : 0)
             .onGeometryChange(for: CGFloat.self, of: { ceil($0.size.height) }) { headerHeight = $0 }
 
-            if menu.showingDetails, !menu.customizing { disclosure }
-            if menu.showingDetails || !menu.board.highlights.isEmpty {
-                let controlsHeight = menu.customizing ? 0 : actionsHeight + 42
-                readings.frame(height: min(contentHeight, max(0, menu.panelLimit - headerHeight - controlsHeight)))
-            }
-            if !menu.customizing {
-                if !menu.showingDetails { disclosure }
+            if menu.customizing {
+                readings
+            } else {
+                if !menu.showingDetails, !menu.board.highlights.isEmpty { readings }
+                disclosure
                 Divider()
                 VStack(spacing: 8) {
                     if let workspace = menu.workspace {
@@ -128,37 +128,50 @@ struct MemoryMenuView: View {
     }
 
     private var disclosure: some View {
-        let showing = menu.showingDetails
-        return HStack(spacing: 6) {
-            FritzButton {
-                menu.showingDetails.toggle()
-            } label: {
+        @Bindable var menu = menu
+        return DisclosureGroup(isExpanded: $menu.showingDetails) {
+            // Keep the scrolling cards aligned with the summary, independent
+            // of the system disclosure indicator's indentation.
+            readings
+                .frame(width: MemoryPanel.width)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
+        } label: {
+            HStack(spacing: 6) {
                 HStack(spacing: 6) {
-                    Image(systemName: showing ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 10, weight: .semibold)).frame(width: 10)
-                    Text(showing ? "Hide more details" : "Show more details")
+                    Text("Details").fontWeight(.medium)
+                    Spacer()
+                    if !menu.showingDetails, let pressure = menu.board.rows.first(where: { $0.id == .pressure }) {
+                        Circle().fill(pressure.tint).frame(width: 7, height: 7)
+                        Text("\(pressure.value) pressure").foregroundStyle(pressure.textColor)
+                            .font(.system(size: 12, weight: .medium))
+                    }
                 }
+                .frame(height: disclosureHeight)
                 .contentShape(Rectangle())
+                .onHover { hoveringDetails = $0 }
+                .onTapGesture { menu.showingDetails.toggle() }
+                if menu.showingDetails {
+                    FritzButton("Customize") { menu.customizing = true }
+                        .controlSize(.small)
+                }
             }
-            .accessibilityValue(showing ? "Expanded" : "Collapsed")
-            Spacer()
-            if showing {
-                FritzButton("Customize") { menu.customizing = true }
-            } else if let pressure = menu.board.rows.first(where: { $0.id == .pressure }) {
-                Circle().fill(pressure.tint).frame(width: 7, height: 7)
-                Text("\(pressure.value) pressure").foregroundStyle(pressure.textColor)
+            .padding(.trailing, 16)
+        }
+        .padding(.leading, 16)
+        .background(alignment: .top) {
+            if hoveringDetails {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(.primary.opacity(0.055))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .frame(height: disclosureHeight)
             }
         }
-        .modifier(FritzGlassControlGroup())
-        .controlSize(.small)
-        .font(.system(size: 12, weight: .medium))
-        .frame(height: 22)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 9)
     }
 
     private var readings: some View {
-        ScrollView {
+        let controlsHeight = menu.customizing ? 0 : actionsHeight + disclosureHeight + 2
+        return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if menu.showingDetails {
                     ForEach(menu.board.cards) { card in
@@ -193,6 +206,7 @@ struct MemoryMenuView: View {
         }
         .id(menu.showingDetails)
         .scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(contentHeight, max(0, menu.panelLimit - headerHeight - controlsHeight)))
     }
 
     private var footer: some View {

@@ -719,8 +719,8 @@ extension ChatWindowTests {
         let picture = try XCTUnwrap(menu.shareImage(card: modelCard, theme: .dark))
         XCTAssertEqual(picture.width, Int(MemoryPanel.width * 2))
 
-        // The disclosure sits directly above the divider until the cards open.
-        let disclosure = NSPoint(x: 76, y: 137)
+        // The whole Details row, including the pressure summary, expands.
+        let disclosure = NSPoint(x: 288, y: 135)
         try click(disclosure, in: panel)
         try await waitFor("Details opens") { menu.showingDetails }
         XCTAssertEqual(MemoryPreferences(defaults: defaults).options.initialTab, .details)
@@ -728,11 +728,11 @@ extension ChatWindowTests {
         XCTAssertTrue(menu.markdown.contains("## Unified Memory"))
         XCTAssertTrue(menu.markdown.contains("**Window**"))
         XCTAssertFalse(menu.markdown.contains("**Wired**"))
-        try click(NSPoint(x: 76, y: panel.frame.height - 105), in: panel)
+        try click(NSPoint(x: 158, y: panel.frame.height - 103), in: panel)
         try await waitFor("Details closes") { !menu.showingDetails }
         XCTAssertEqual(MemoryPreferences(defaults: defaults).options.initialTab, .overview)
         try await capture(panel, name: "menu-collapsed")
-        try click(disclosure, in: panel)
+        try click(NSPoint(x: 22, y: 135), in: panel)
         try await waitFor("Details reopens") { menu.showingDetails }
         try await capture(panel, name: "menu-expanded")
         try click(NSPoint(x: 229, y: panel.frame.height - 26), in: panel)
