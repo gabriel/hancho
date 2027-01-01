@@ -8,7 +8,7 @@ or cached memory. File cache, other apps and swap changed between runs.
 
 ## Read Model Status
 
-Click the memory percentage in the toolbar. **Overview** shows pressure, how
+Click the memory percentage in the toolbar. The panel shows pressure, how
 much RAM is free or cached, and whether a local model is running. A loaded
 model also shows its buffers and context. If a load fails, any measured
 shortfall stays visible here.
@@ -17,7 +17,7 @@ The **Free** percentage combines **Unused** (green) and **Cached** (teal)
 memory. **After recovery** also includes apps you can close and other
 memory macOS could reclaim through compression or swap.
 
-Choose **Details** for more information. System readings refresh about once
+Choose **Show more details** for more information. System readings refresh about once
 per second in the popover. The estimate for closable apps refreshes every
 five seconds while the bar is visible.
 
@@ -33,14 +33,14 @@ five seconds while the bar is visible.
   amount can remain after pressure returns to normal.
 - **Model memory** breaks the allocated buffers into model weights,
   conversation cache and working space. Weights read from disk on demand
-  are excluded. Click the info button beside the model for batch sizes and cache precision.
+  are excluded. Choose **Model Status** from the gear menu for batch sizes and cache precision.
 
 **Last turn** counts the input and output of the last call. Reused
 tokens count as input. The next reply also needs room in the window.
 For prompt reuse, swap activity, Metal allocations and other diagnostics,
-open **Details** in the chat toolbar or [menu bar](menu-bar.md).
+choose **Show more details** in the chat toolbar or [menu bar](menu-bar.md).
 
-Choose [**Recover Memory**](menu-bar.md#recover-memory) to see which
+Choose [**Recover**](menu-bar.md#recover-memory) to see which
 apps and jobs you could close. Expand an app to see its background processes.
 For additional details, sort Activity Monitor’s Memory tab by memory use.
 An app’s footprint can include [compressed or swapped data](https://developer.apple.com/documentation/xcode/analyzing-the-memory-usage-of-your-metal-app),

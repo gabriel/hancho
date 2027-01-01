@@ -95,3 +95,11 @@ Monitor the new large-context eval changes on gabriel/hancho PR #92 through all 
 ## Monitor the context resume and CI checks
 
 Monitor the resume and CI test fixes on gabriel/hancho PR #92 through all automatic checks including runner-ci. Fix failures caused by this change, run relevant tests, commit and push needed fixes, and monitor every updated head. Retry transient infrastructure failures when appropriate. Do not merge, run real models, transfer weights, alter reports, start VMs, or launch apps locally. Report the final head, results, run URL and any blockers. This prompt is already logged.
+
+## Clarification on the hosted GUI test retry
+
+I confirmed the failed GUI test was introduced by upstream #93, and compared the two Fritz pins. There are no native changes between them. Keep monitoring your retry. If it fails repeatedly, report the full specific failure and test line before any out-of-scope change to the GUI.
+
+## Integrate the verified teardown test fix and monitor the updated PR
+
+Fix the reproduced teardown failure on PR #92 by bringing the already-green, test-only commit f7de6f48617e90888983a99bd29ccda9aaf73cf1 from gabriel/hancho PR #95 into codex/eval-load-interruptions only. I verified that exact commit and fetched it, and it has parent 83bdd0b on main. Reuse it as a parent via git merge --no-ff --no-commit on our clean PR #92 branch at 44fc754, preserving its test and prompt log unmodified. Do not merge either PR on GitHub, push to main, change the other branch, or retarget #92. Before committing, append this verbatim delegated prompt and the preceding monitoring clarification I sent you to docs/prompts/20261231131301_eval-load-interruptions.md. Verify the tree, diff and test-only scope against origin/main, run mise check and mise test-release using the standard build lock, commit the integration and push only our branch. Notify me of the new head promptly, then monitor the new PR checks including the Mac mini, and fix any remaining failures. No app launches, real model runs, weight copies or report changes. Report final head, results and run URL.

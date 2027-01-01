@@ -75,6 +75,12 @@ struct MemoryCard: Identifiable {
     var subtitle: String?
     var readings: [MemoryReading]
     var details: [MemoryDetail]
+
+    func visibleReadings(expanded: Bool, pins: Set<MemoryMetric>, showsRAM: Bool) -> [MemoryReading] {
+        let candidates = readings.filter { showsRAM || $0.id != .ram }
+        let visible = candidates.filter { expanded || !$0.id.inDetails || pins.contains($0.id) }
+        return visible.isEmpty ? candidates : visible
+    }
 }
 
 struct MemoryBoard {
@@ -151,6 +157,15 @@ struct MemoryBoard {
 
     var pinned: [MemoryReading] {
         rows.filter { layout.pins.contains($0.id) && !isOnPriority($0) }
+    }
+
+    /// RAM and pressure already have a permanent place above the menu controls.
+    var highlights: [MemoryReading] {
+        var readings = priority
+        if readings.contains(where: { $0.id == .outcome }) {
+            readings += rows.filter { $0.id == .systemShortfall || $0.id == .metalShortfall }
+        }
+        return (readings + pinned).filter { $0.id != .ram && $0.id != .pressure }
     }
 
     /// Shortfalls accompany a failed attempt. They can be pinned independently

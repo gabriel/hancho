@@ -6,8 +6,8 @@ struct ConversationView: View {
     let workspace: Workspace
     let chat: Chat
     let theme: HanchoTheme
+    let openLocalModels: () -> Void
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.openWindow) private var openWindow
     @FocusState private var focused: Bool
     @State private var transcript = ChatTranscript(idType: Int64.self)
     @State private var isChoosing = false
@@ -69,7 +69,7 @@ struct ConversationView: View {
                     else { setup = SetupRequest(model: model, target: chat.id) }
                 } configure: {
                     isChoosing = false
-                    openWindow(id: "local-models")
+                    openLocalModels()
                 }
             }
         }
