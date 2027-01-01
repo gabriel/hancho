@@ -128,7 +128,7 @@ After uploading the feed, the publisher deploys the Worker and static assets
 from the same commit. This includes the automatic beta after CI passes on
 `main`. Set `HANCHO_DEPLOY_SITE=0` to skip the site for a one-off beta.
 
-On the [signing host](https://github.com/gabriel/macos-release/blob/7b20a23b48137dcc1a704c0652236e52a52511d8/docs/host-beta.md#recovery)
+On the [signing host](https://github.com/gabriel/macos-release/blob/77ef60a9a707f2a3d120d5f1338cf196af82ec23/docs/host-beta.md#recovery)
 with `recover_beta` enabled, a new commit on main during notarization skips
 publication and leaves the build number reserved. The next green commit
 can publish. GitHub timeouts trigger bounded retries. If those run out, the

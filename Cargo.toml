@@ -20,7 +20,7 @@ anyhow = "1"
 base64 = "0.23"
 clap = { version = "4.6", features = ["derive", "env"] }
 clap_complete = "4.6"
-fritz-gguf = { git = "https://github.com/gabriel/fritz.git", rev = "d2d887c2506e292580dbe852b8ee9018b77c51c5", features = ["chat-catalog"] }
+fritz-gguf = { git = "https://github.com/gabriel/fritz.git", rev = "f587e374bbf5db1add8f9240e2eacc17d9a3bab7", features = ["chat-catalog"] }
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 hex = "0.4"

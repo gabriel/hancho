@@ -42,7 +42,7 @@ one push so the mini tests the complete set of pins.
 
 ## Maintain the runner
 
-Hancho uses the [shared macos-release workflow and setup guide](https://github.com/gabriel/macos-release/blob/7b20a23b48137dcc1a704c0652236e52a52511d8/docs/runner-ci.md).
+Hancho uses the [shared macos-release workflow and setup guide](https://github.com/gabriel/macos-release/blob/77ef60a9a707f2a3d120d5f1338cf196af82ec23/docs/runner-ci.md).
 The [caller](../.github/workflows/ci.yml) supplies the repository, app name
 and screenshot directory. `mise ci-build` selects Xcode, verifies dependencies,
 builds the app and test bundle and checks the native runtime. The shared
