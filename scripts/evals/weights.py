@@ -54,14 +54,14 @@ class Remote:
         result = subprocess.run([helper, action, self.path, self.host, *args], cwd=cwd,
                                 capture_output=True, text=True)
         if result.returncode:
-            raise DownloadError(f"Tailscale {action} from {self.host}:{self.path} failed: {result.stderr.strip()}. "
+            raise DownloadError(f"Remote {action} from {self.host}:{self.path} failed: {result.stderr.strip()}. "
                                 "Check mise eval-serve --allow on the source Mac and TCP port 47423.")
-        return result.stdout
+        return result.stderr.strip() if action == "get" else result.stdout
 
     def copy(self, name, size, staging):
         if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*\.gguf", name):
             raise ValueError("Unsafe GGUF filename")
-        progress(f"Copying {name} from {self.host} over Tailscale ({size / 2**30:.2f} GiB)")
+        progress(f"Copying {name} from {self.host} ({size / 2**30:.2f} GiB)")
         started = time.monotonic()
         finished = threading.Event()
 
@@ -78,11 +78,11 @@ class Remote:
         reader = threading.Thread(target=monitor)
         reader.start()
         try:
-            self.request("get", name, str(size), cwd=staging)
+            transport = self.request("get", name, str(size), cwd=staging)
         finally:
             finished.set()
             reader.join()
-        progress(f"Copy finished in {time.monotonic() - started:.1f}s")
+        progress(f"Copy finished via {transport} in {time.monotonic() - started:.1f}s")
 
 
 def locked_catalog():

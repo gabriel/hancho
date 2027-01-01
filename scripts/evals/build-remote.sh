@@ -1,4 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 mkdir -p dist
-rustc --edition=2024 -O scripts/evals/remote.rs -o dist/eval-remote
+target="${CARGO_TARGET_DIR:-$PWD/dist/eval-build}"
+cargo build --locked --release --manifest-path scripts/evals/Cargo.toml --target-dir "$target"
+cp "$target/release/eval-remote" "dist/eval-remote.$$"
+mv -f "dist/eval-remote.$$" dist/eval-remote
