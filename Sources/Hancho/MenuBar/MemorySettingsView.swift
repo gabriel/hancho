@@ -201,6 +201,37 @@ struct MemorySettingsView: View {
     }
 
     @ViewBuilder private var display: some View {
+        group("Menu Bar") {
+            row("Style") {
+                choices("Style", $preferences.options.stripStyle, MemoryOptions.StripStyle.allCases) { $0.title }
+            }
+            Divider()
+            HStack {
+                Text("Preview").foregroundStyle(.secondary)
+                Spacer()
+                MemoryStripView(strip: MemoryStrip(menu.board, width: 240, update: menu.visibleUpdate != nil))
+            }
+            .frame(minHeight: 36)
+            note(preferences.options.stripStyle.explanation)
+            if preferences.options.stripStyle != .icon {
+                Divider()
+                row("Max Sources Shown", "Each group counts once. The first readings that fit stay visible.") {
+                    choices("Max Sources Shown", $preferences.options.maxSources, Array(1...MemorySource.allCases.count)) {
+                        $0 == MemorySource.allCases.count ? "All" : "\($0)"
+                    }
+                }
+                Divider()
+                row("Show Alerts Only", "Show pinned readings only while they need attention.") {
+                    Toggle("Show Alerts Only", isOn: $preferences.options.priorityOnly)
+                }
+            }
+            if preferences.options.stripStyle.showsSources {
+                Divider()
+                row("Show Model Name", "Include the name beside the model readings when there’s room.") {
+                    Toggle("Show Model Name", isOn: $preferences.options.showName)
+                }
+            }
+        }
         group("Usage") {
             pick("Show Usage As", $preferences.options.amount)
             Divider()
@@ -208,24 +239,6 @@ struct MemorySettingsView: View {
             Divider()
             row("Peak Marks", "Mark the highest recorded usage on bars and rings since monitoring began.") {
                 Toggle("Peak Marks", isOn: $preferences.options.peakMarks)
-            }
-        }
-        group("Menu Bar") {
-            pick("Reading Style", $preferences.options.stripStyle)
-            Divider()
-            row("Max Sources Shown", "Each group of readings counts once. The first ones that fit stay visible.") {
-                choices("Max Sources Shown", $preferences.options.maxSources, Array(0...MemorySource.allCases.count)) {
-                    if $0 == 0 { return "Icon Only" }
-                    return $0 == MemorySource.allCases.count ? "All" : "\($0)"
-                }
-            }
-            Divider()
-            row("Show Alerts Only", "Show pinned readings only while they need attention.") {
-                Toggle("Show Alerts Only", isOn: $preferences.options.priorityOnly)
-            }
-            Divider()
-            row("Show Model Name", "Include the name beside the model readings when there’s room.") {
-                Toggle("Show Model Name", isOn: $preferences.options.showName)
             }
         }
         group("Combine Readings") {

@@ -230,7 +230,7 @@ import XCTest
     }
 
     func testStripPairsWithinSourcesAndKeepsFirstFittingReadings() throws {
-        var options = MemoryOptions()
+        var options = MemoryOptions(stripStyle: .pairs)
         var layout = MemoryLayoutChoice()
         layout.pins.formUnion([.pressure, .compressed, .swap])
         let sample = MemorySample(system: MemoryFixture.system, model: try MemoryFixture.glimmer())
@@ -254,14 +254,14 @@ import XCTest
         options.stripStyle = .labels
         let labeled = strip(500)
         XCTAssertTrue(labeled.labeled)
-        XCTAssertEqual(labeled.groups.first?.columns.first?.first, "RAM")
+        XCTAssertEqual(labeled.groups.first?.columns.first?.first, "Free")
         XCTAssertEqual(labeled.groups.first?.columns.count, 3)
         layout.pins.removeAll()
         XCTAssertTrue(strip(500).groups.isEmpty)
         var alert = sample
         alert.system.pressure = .critical
         let icon = MemoryStrip(MemoryBoard(sample: alert, options: options, layout: layout), width: 500)
-        XCTAssertFalse(icon.warning)
+        XCTAssertEqual(icon.icon, "memorychip")
         XCTAssertTrue(icon.spoken.contains("Critical"))
     }
 
@@ -712,6 +712,20 @@ extension ChatWindowTests {
         workspace.status = model
         workspace.finishInference()
         try await waitFor("Model load updates the status item") { button.toolTip?.contains("Muse Glimmer") == true }
+        let compactWidth = try XCTUnwrap(button.image?.size.width)
+        XCTAssertLessThanOrEqual(compactWidth, 55)
+        let spoken = button.toolTip
+        preferences.options.stripStyle = .icon
+        try await waitFor("Icon Only keeps the model in the tooltip") {
+            button.image?.size.width == MemoryStrip.iconWidth && button.toolTip == spoken
+        }
+        preferences.options.stripStyle = .stacked
+        try await waitFor("Stacked shows the other pins in one column") {
+            (button.image?.size.width ?? 0) > compactWidth && button.toolTip == spoken
+        }
+        preferences.options.stripStyle = .compact
+        try await waitFor("Compact restores the original width") { button.image?.size.width == compactWidth }
+        XCTAssertEqual(preferences.layout, MemoryLayoutChoice())
         try await capture(panel, name: "menu-overview")
         XCTAssertLessThanOrEqual(panel.frame.height, menu.panelLimit)
         XCTAssertTrue(screen.visibleFrame.contains(panel.frame), "Resized panel frame \(panel.frame)")
@@ -839,40 +853,5 @@ extension ChatWindowTests {
         menu.stop()
         XCTAssertNil(menu.item)
         await workspace.shutdown()
-    }
-
-    func testMemoryMenuCompactStripVariants() async throws {
-        var layout = MemoryLayoutChoice()
-        let sample = MemorySample(system: MemoryFixture.system, model: try MemoryFixture.glimmer())
-        func strip(_ options: MemoryOptions) -> MemoryStrip {
-            MemoryStrip(MemoryBoard(sample: sample, options: options, layout: layout), width: 340)
-        }
-        let normal = strip(MemoryOptions())
-        layout.pins.formUnion([.pressure, .cache, .usage])
-        let pairs = strip(MemoryOptions())
-        var options = MemoryOptions()
-        options.stripStyle = .labels
-        layout = MemoryLayoutChoice()
-        let labeled = strip(options)
-        options.stripStyle = .pairs
-        options.priorityOnly = true
-        let small = strip(options)
-        let strips = [normal, pairs, labeled, small]
-        let view = VStack(spacing: 0) {
-            ForEach(strips.indices, id: \.self) { index in
-                MemoryStripView(strip: strips[index])
-                    .frame(width: 356, height: 30)
-                    .foregroundStyle(index.isMultiple(of: 2) ? Color.black : .white)
-                    .background(index.isMultiple(of: 2) ? .white : Color(white: 0.18))
-            }
-        }
-        let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 356, height: 120),
-                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        window.contentView = NSHostingView(rootView: view)
-        window.isReleasedWhenClosed = false
-        window.center()
-        window.orderFront(nil)
-        defer { window.close() }
-        try await capture(window, name: "menu-strips")
     }
 }

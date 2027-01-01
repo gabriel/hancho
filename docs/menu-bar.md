@@ -1,8 +1,8 @@
 # Hancho in the macOS menu bar
 
-Click the memory chip to open the panel, even while another app is in front.
-Click the chip again or click outside the panel to close it. You can also
-click the top edge of the screen directly above the chip. You can still
+Click Hancho’s menu bar icon to open the panel, even while another app is in front.
+Click it again or click outside the panel to close it. You can also
+click the top edge of the screen directly above the icon. You can still
 open the panel after you close the chat window. Quitting Hancho stops
 monitoring. Hide or restore the item in **Hancho → Settings → Menu Bar**.
 
@@ -34,15 +34,29 @@ the version number at the bottom.
 
 ## Reading the strip
 
-The default strip starts with the share of physical memory that is free or
-cached. When a model loads, the chip and stack icons show its allocated
-buffers and usable context window. Hover for labels and units. For example,
-**13.2G** means 13.2 GiB of buffers and **32K** means 32,768 tokens. A pair
-beside one symbol reads top to bottom. Choose **Display → Reading Style →
-Labels** for a short name above each value instead.
-A dash preserves a pin while its reading is unavailable, for example
-before the first reply. Unloading removes the model and context from the
-strip until the next load.
+Choose a style in **Hancho → Settings → Menu Bar**. Use **Preview** to
+compare the same sample readings across styles, including loading, generating,
+memory pressure and an available update. The panel’s **Settings → Display**
+shows a preview with your own pins. Switching styles keeps their order.
+
+| Style | What appears in the menu bar |
+| --- | --- |
+| Icon Only | One status symbol. Hover for readings. |
+| Compact (default) | The first pinned value, normally the percentage of RAM that’s free or cached. A down arrow and the loading percentage temporarily replace it while model buffers are pinned and loading. |
+| Stacked | The first value with up to two more beside it. With the default pins, model buffers sit above the context window. |
+| Standard | One symbol per source, with pairs of readings arranged top to bottom. |
+| Detailed | A short label above each value. |
+
+In the first three styles, the default chip fills when a model is loaded.
+A waveform indicates generation and a stop symbol indicates unloading.
+A triangle or octagon takes priority when macOS reports warning or critical
+pressure. A dot on the icon means an update is available.
+
+Hover for names and units, including pins that don’t fit. For example,
+**8.4G** means 8.4 GiB of model buffers and **32K** means 32,768 tokens.
+A dash marks an unavailable reading. Unloading removes model and context
+readings until the next load. The chat toolbar keeps its source readings
+when you choose a smaller menu bar style.
 
 The panel starts with the RAM bar, alerts and pinned readings. Click
 **Details** to see readings grouped by source. Click a card heading
@@ -142,9 +156,11 @@ Display. The back arrow returns to the same list. **Done** finishes editing.
 - Right-click a reading to pin, unpin or hide it. Hiding a reading excludes
   it from the strip, dashboard and notifications. Its pin and position
   return when you restore it in **Display → Manage Readings**.
-- Select **Icon Only**, one to five sources or **All**. A combined card
-  counts once. The first readings that fit take precedence on small screens.
-  **Show Alerts Only** filters your pins to those needing attention.
+- **Max Sources Shown** limits pins to one to five sources or **All**.
+  A combined card counts once. The first readings that fit take precedence
+  on small screens. **Show Alerts Only** filters your pins to those needing
+  attention. In Standard and Detailed, **Show Model Name** adds the name
+  when there’s room after the readings.
 - **Peak Marks** indicate session highs on capacity bars and rings. In
   **Left** mode a mark shows the least remaining space observed.
 - The footer copy button places the panel’s readings, selected model, status

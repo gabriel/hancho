@@ -55,7 +55,9 @@ final class MemoryMenuController: NSObject {
     var expanded = Set<MemorySource>()
     var recording = false
     var shortcutError: String?
-    var dismissedUpdate: String?
+    var dismissedUpdate: String? {
+        didSet { drawStrip() }
+    }
     var message: String?
     var eventLog = MemoryEventLog()
     var board: MemoryBoard
@@ -255,9 +257,9 @@ final class MemoryMenuController: NSObject {
         let edge = button.window?.frame.maxX ?? rect.maxX
         let space = rect.width > 0 && edge > rect.minX ? edge - rect.minX - 20 : 220
         let width = min(380, max(24, space), fittingWidth ?? .infinity)
-        let strip = MemoryStrip(board, width: width, update: updateVersion != nil)
+        let strip = MemoryStrip(board, width: width, update: visibleUpdate != nil)
         guard strip != lastStrip else { return }
-        if lastStrip?.groups != strip.groups || lastStrip?.warning != strip.warning ||
+        if lastStrip?.groups != strip.groups || lastStrip?.icon != strip.icon ||
             lastStrip?.update != strip.update || lastStrip?.labeled != strip.labeled {
             button.image = strip.image()
         }

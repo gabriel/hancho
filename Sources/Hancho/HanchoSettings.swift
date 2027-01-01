@@ -59,7 +59,7 @@ struct HanchoSettings: View {
                 if selection == .general {
                     GeneralSettings()
                 } else if let menu, selection == .menuBar {
-                    menuBar(menu)
+                    MemoryStripSettings(menu: menu, preferences: menu.preferences)
                 } else if let workspace, selection != .updates {
                     if selection == .localAPI {
                         LocalAPISettings(workspace: workspace)
@@ -93,26 +93,6 @@ struct HanchoSettings: View {
                 } else {
                     Text("Hancho uses this folder for catalog models and Hugging Face imports. Existing files stay in place.")
                 }
-            }
-        }
-    }
-
-    private func menuBar(_ menu: MemoryMenuController) -> some View {
-        @Bindable var preferences = menu.preferences
-        return SettingsForm {
-            Section {
-                SettingsRow("Show memory in the menu bar") {
-                    Toggle("Show memory in the menu bar", isOn: $preferences.options.enabled)
-                        .labelsHidden().toggleStyle(.switch)
-                }
-                SettingsRow("Memory panel") {
-                    Button("Customize…") { menu.openPreferences() }
-                        .disabled(!preferences.options.enabled)
-                }
-            } header: {
-                Text("Menu Bar")
-            } footer: {
-                Text("Choose the readings you see, set a keyboard shortcut and manage memory alerts.")
             }
         }
     }
