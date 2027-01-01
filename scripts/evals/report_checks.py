@@ -25,7 +25,7 @@ def validate_counts(row, *keys, minimum=0):
             raise ValueError(f"Missing or invalid {key}")
 
 
-def validate_trial(test, row):
+def validate_trial(test, row, min_context=0):
     status = row.get("status")
     stamp = row.get("tested_at")
     if not isinstance(stamp, str) or datetime.fromisoformat(stamp).tzinfo is None:
@@ -56,6 +56,8 @@ def validate_trial(test, row):
             validate_counts(row, "system_limit_bytes", "metal_limit_bytes")
         return
     validate_counts(row, "context_tokens", "microbatch_tokens", "weight_bytes", minimum=1)
+    if row["context_tokens"] < min_context:
+        raise ValueError(f"Loaded window is below the requested {min_context:,} tokens")
     validate_counts(row, "context_bytes", "compute_bytes", "mapped_bytes")
     if row.get("kv_cache") not in ("q8_0", "standard") or type(row.get("pageable")) is not bool:
         raise ValueError("Unknown buffer configuration")

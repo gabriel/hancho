@@ -82,6 +82,15 @@ class ImportTests(unittest.TestCase):
             imports.read_reports([self.input], self.validator)
         self.assertFalse(self.output.exists())
 
+    def test_import_checks_the_requested_context_before_staging_the_catalog(self):
+        self.report["run"]["min_context_tokens"] = 65536
+        self.input.write_bytes(imports.encode(self.report))
+        with self.assertRaisesRegex(ValueError, "below.*65,536"):
+            imports.read_reports([self.input], self.validator)
+        self.report["run"]["min_context_tokens"] = 32768
+        self.input.write_bytes(imports.encode(self.report))
+        self.assertEqual(imports.read_reports([self.input], self.validator)["second-run"], self.report)
+
     def test_append_and_replace_a_size_exclusion_without_rewriting_previous_trials(self):
         original = deepcopy(self.report)
         original["results"].pop()
@@ -142,12 +151,14 @@ class ImportTests(unittest.TestCase):
         def importer(reports, data):
             self.assertNotEqual(data, catalog / imports.DATA)
             [report] = reports
+            self.assertNotIn("min_context_tokens", report["run"])
             with closing(sqlite3.connect(data.parents[1] / imports.DATABASE)) as conn:
                 for table, field in (("chat_test_results", "results"), ("chat_test_exclusions", "not_run")):
                     conn.executemany(f"INSERT INTO {table} VALUES (?, ?)",
                                      [(report["run"]["id"], row["model_id"]) for row in report[field]])
                 conn.commit()
 
+        self.report["run"]["min_context_tokens"] = 32768
         reports = {"second-run": self.report}
         before = {}
         with patch.object(imports, "check_snapshot") as check:
@@ -157,6 +168,7 @@ class ImportTests(unittest.TestCase):
             updates = imports.stage_catalog(catalog, reports, before, importer)
             self.assertEqual(check.call_count, 2)
         self.assertEqual(db.read_bytes(), original)
+        self.assertEqual(self.report["run"]["min_context_tokens"], 32768)
         self.assertEqual(set(updates), {db})
         self.assertNotEqual(updates[db], original)
 

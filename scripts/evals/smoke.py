@@ -526,7 +526,7 @@ def local_id(hardware, plan):
     return public_id(path.read_text().strip())
 
 
-def resume(path, data, models, min_context=0):
+def resume(path, data, models):
     done = set()
     if path.exists():
         previous = json.loads(path.read_text(), object_pairs_hook=unique_fields)
@@ -535,6 +535,11 @@ def resume(path, data, models, min_context=0):
             raise ValueError(f"Expected an existing chat report at {path}")
         if data["run"]["id"] is None:
             data["run"]["id"] = public_id(previous["run"].get("id"))
+        minimum = data["run"].get("min_context_tokens", 0)
+        saved = previous["run"].get("min_context_tokens", 0)
+        if type(saved) is not int or saved != minimum:
+            raise ValueError("Different --min-context in the existing report. "
+                             "Use a new --output or --run-id for this minimum.")
         header = {k: v for k, v in previous.items() if k not in ("results", "not_run")}
         if header | {"results": []} != data:
             raise ValueError("Use a new output file for a different machine, build, run or test")
@@ -546,12 +551,9 @@ def resume(path, data, models, min_context=0):
                     or any(row.get(k) != v for k, v in identity(models[key]).items())):
                 raise ValueError("Duplicate, unknown or changed pin in previous results")
             try:
-                validate_trial(data["test"], row)
+                validate_trial(data["test"], row, minimum)
             except ValueError as error:
                 raise ValueError(f"Invalid trial for {key} in {path}: {error}") from error
-            if row.get("context_tokens", min_context) < min_context:
-                raise ValueError(f"Existing trial for {key} is below {min_context:,} tokens. "
-                                 "Use a new --output or --run-id for this minimum.")
             done.add(key)
         data = previous
     elif data["run"]["id"] is None:
@@ -625,13 +627,14 @@ def run(args):
     # Keep the default path stable across interruptions, including overnight.
     # New engine, test, OS or catalog revisions automatically start another file.
     mac = data["machine"]
-    # A minimum selects trials without changing the published single-turn test.
-    settings = data | {"min_context": args.min_context} if args.min_context else data
-    tag = args.run_id or fingerprint(settings)
+    # Failed loads have no measured window. Remember the request even for a named report.
+    if args.min_context:
+        data["run"]["min_context_tokens"] = args.min_context
+    tag = args.run_id or fingerprint(data)
     reports = Path("dist/evals/context" if args.context_rows else "dist/evals")
     output = args.output or reports / f"{mac['id']}-{tag}.json"
     output = output.expanduser().absolute()
-    data, done = resume(output, data, models, args.min_context)
+    data, done = resume(output, data, models)
     remote = weights.Remote(args.remote) if args.remote else None
     pending = queue(args, directory, models, data, done, remote)
     if not pending and not done:
@@ -695,7 +698,7 @@ def run(args):
             if index < len(pending):
                 wait_for_memory()
             continue
-        validate_trial(data["test"], trial)
+        validate_trial(data["test"], trial, args.min_context)
         data["results"].append(trial)
         if "not_run" in data:
             data["not_run"] = [r for r in data["not_run"] if r["model_id"] != key]

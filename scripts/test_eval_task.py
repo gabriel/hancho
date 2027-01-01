@@ -158,6 +158,28 @@ class EvalTaskTests(unittest.TestCase):
             self.assertEqual(len(list(Path("dist/evals/context").glob("*.json"))), 3)
             request.assert_not_called()
 
+    def test_named_report_does_not_reuse_a_failed_load_at_a_different_minimum(self):
+        self.install(self.fast)
+        for option, flags in (("--run-id", ("retry",)), ("--output", ("trial.json", "--context-rows", 4430))):
+            with self.subTest(option=option):
+                args = ("--model", "fast", option, *flags)
+                self.invoke(*args, "--min-context", 65536)
+                if option == "--run-id":
+                    [output] = Path("dist/evals").glob("*-retry.json")
+                else:
+                    output = Path("trial.json")
+                original = output.read_bytes()
+                self.assertEqual(json.loads(original)["results"][0]["status"], "load_error")
+                attempts = self.measure.call_count
+                self.invoke(*args, "--min-context", 65536)
+                for changes in (("--min-context", 131072), ("--min-context", 32768), ()):
+                    with self.assertRaises(SystemExit):
+                        self.invoke(*args, *changes)
+                self.assertIn("--min-context", self.errors.getvalue())
+                self.assertEqual(self.measure.call_count, attempts)
+                self.assertEqual(output.read_bytes(), original)
+                self.assertEqual(json.loads(original)["run"]["min_context_tokens"], 65536)
+
     def test_download_plan_and_trials_use_complete_models_before_higher_scores(self):
         self.install(self.fast)
         with (patch.object(smoke, "add_imports"),

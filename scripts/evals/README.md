@@ -58,6 +58,12 @@ Compare each case’s `input_tokens` with the model’s `context_tokens`.
 If a wrong code exactly matches another entry, the runner names that parcel
 so you can see which part of the directory supplied the answer.
 
+The early lookup uses the row count divided by ten, rounded down. In an
+8,799-row directory this asks for parcel 879, and the last ten parcel
+numbers all start with 879. Changing the row count changes the target and
+the number of similar labels. A three-case result at one size cannot
+establish a reliable context limit by itself.
+
 Each score is correct replies divided by scored cases. Replies must match
 exactly after trimming whitespace. If the expected number is the only
 number in a reply with extra words or punctuation, the runner explains
@@ -110,9 +116,11 @@ stays pending. A native memory refusal records a `memory` outcome with no
 accuracy scores. Use a new run ID to recheck a recorded refusal when more
 memory is free. Add `--keep` to retain a verified remote copy across attempts.
 
-The default report path includes the minimum in its fingerprint. If a
-named report already contains smaller windows, choose a new `--run-id`
-or `--output`. A large window alone does not make the input longer.
+The default report path includes the minimum in its fingerprint. Reports
+store an explicit minimum in `run.min_context_tokens`, even if loading
+fails before Hancho can measure the window. When changing or removing
+`--min-context`, choose a new `--run-id` or `--output` if using a named
+report. A large window alone does not make the input longer.
 Use the reported input counts to compare tokenizers.
 
 ### Use weights on another Mac

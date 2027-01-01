@@ -91,3 +91,7 @@ Can we push Qwen 3.5 9B to 64k and 128k context and see how far we can get befor
 ## Monitor the larger context windows
 
 Monitor the new large-context eval changes on gabriel/hancho PR #92 through all automatic checks including runner-ci. Fix any failures caused by the new changes, run relevant tests, commit and push any needed fixes, and monitor each updated head. Retry transient infrastructure failures when appropriate. Do not merge, run real models, transfer weights, alter reports, start VMs, or launch apps locally. Report the final commit, results, run URL and any blockers. This prompt is already logged.
+
+## Monitor the context resume and CI checks
+
+Monitor the resume and CI test fixes on gabriel/hancho PR #92 through all automatic checks including runner-ci. Fix failures caused by this change, run relevant tests, commit and push needed fixes, and monitor every updated head. Retry transient infrastructure failures when appropriate. Do not merge, run real models, transfer weights, alter reports, start VMs, or launch apps locally. Report the final head, results, run URL and any blockers. This prompt is already logged.
