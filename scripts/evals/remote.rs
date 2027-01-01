@@ -1,4 +1,5 @@
-// Standalone so the Mac sharing weights needs only rustc and Tailscale.
+// Built separately so sharing weights does not build Hancho or the inference engine.
+mod lan;
 #[cfg(not(target_os = "macos"))]
 compile_error!("eval-remote requires macOS (Darwin open flags)");
 
@@ -56,7 +57,8 @@ fn send(stream: &mut TcpStream, root: &str) -> io::Result<()> {
     let mut request = BufReader::new(&*stream);
     let share = line(&mut request)?;
     let name = line(&mut request)?;
-    if share != format!("hancho/1 {root}") {
+    let peers = share.strip_prefix(&format!("hancho/2 {root}\t"));
+    if peers.is_none() && share != format!("hancho/1 {root}") {
         return writeln!(stream, "ERR Check the shared directory and Hancho version");
     }
     if name.is_empty() {
@@ -93,6 +95,16 @@ fn send(stream: &mut TcpStream, root: &str) -> io::Result<()> {
     let info = file.metadata()?;
     if !info.is_file() {
         return writeln!(stream, "ERR Expected a regular file");
+    }
+    if let Some(mut data) = lan::offer(stream, peers.unwrap_or_default())? {
+        writeln!(stream, "DIRECT {}", info.len())?;
+        eprintln!("Sending GGUF over direct LAN to {}", data.sock.peer_addr()?);
+        io::copy(
+            &mut BufReader::with_capacity(256 * 1024, file.take(info.len())),
+            &mut data,
+        )?;
+        data.conn.send_close_notify();
+        return data.flush();
     }
     writeln!(stream, "OK {}", info.len())?;
     io::copy(&mut file.take(info.len()), stream)?;
@@ -134,26 +146,57 @@ fn receive(
     expected: Option<u64>,
     output: &mut impl Write,
 ) -> io::Result<()> {
-    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(15))?;
-    stream.set_write_timeout(Some(TIMEOUT))?;
-    stream.set_read_timeout(Some(TIMEOUT))?;
-    writeln!(stream, "hancho/1 {root}\n{name}")?;
-    read_response(BufReader::new(stream), name, expected, output)
+    let peers = if name.is_empty() {
+        String::new()
+    } else {
+        lan::addresses()
+    };
+    let mut direct = !peers.is_empty();
+    loop {
+        let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(15))?;
+        stream.set_write_timeout(Some(TIMEOUT))?;
+        stream.set_read_timeout(Some(TIMEOUT))?;
+        if direct {
+            writeln!(stream, "hancho/2 {root}\t{peers}\n{name}")?;
+        } else {
+            writeln!(stream, "hancho/1 {root}\n{name}")?;
+        }
+        let mut response = BufReader::new(stream);
+        let mut header = line(&mut response)?;
+        if direct && header == "ERR Check the shared directory and Hancho version" {
+            // Older servers only understand the original Tailscale request.
+            direct = false;
+            continue;
+        }
+        if direct && let Some(offer) = header.strip_prefix("LAN ") {
+            let data = lan::connect(&mut response, offer)?;
+            header = line(&mut response)?;
+            if let Some(size) = header.strip_prefix("DIRECT ") {
+                let data = data.ok_or_else(|| io::Error::other("Missing LAN connection"))?;
+                eprintln!("Direct LAN (TLS)");
+                return payload(size, data, name, expected, output);
+            }
+        }
+        let size = header
+            .strip_prefix("OK ")
+            .ok_or_else(|| io::Error::other(header.clone()))?;
+        if !name.is_empty() {
+            eprintln!("Tailscale");
+        }
+        return payload(size, response, name, expected, output);
+    }
 }
 
-fn read_response(
-    mut response: impl BufRead,
+fn payload(
+    size: &str,
+    response: impl Read,
     name: &str,
     expected: Option<u64>,
     output: &mut impl Write,
 ) -> io::Result<()> {
-    let header = line(&mut response)?;
-    let Some(size) = header
-        .strip_prefix("OK ")
-        .and_then(|s| s.parse::<u64>().ok())
-    else {
-        return Err(io::Error::other(header));
-    };
+    let size = size
+        .parse::<u64>()
+        .map_err(|_| io::Error::other("Invalid response size"))?;
     if expected.map_or(size > MAX_LIST, |pin| size != pin) {
         return Err(io::Error::other(format!(
             "Unexpected size for {name}: {size} bytes"
@@ -232,16 +275,63 @@ mod tests {
     }
 
     #[test]
+    fn direct_and_legacy_transfers() -> io::Result<()> {
+        for direct in [true, false] {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+            let mut client = BufReader::new(TcpStream::connect(listener.local_addr()?)?);
+            let server =
+                thread::spawn(move || handle(listener.accept()?.0, ROOT, Ipv4Addr::LOCALHOST));
+            let mut bytes = vec![];
+            if direct {
+                writeln!(client.get_mut(), "hancho/2 {ROOT}\t127.0.0.1\ntwo.gguf")?;
+                let header = line(&mut client)?;
+                let mut data =
+                    lan::connect(&mut client, header.strip_prefix("LAN ").unwrap())?.unwrap();
+                assert_eq!(line(&mut client)?, "DIRECT 8");
+                data.read_to_end(&mut bytes)?;
+            } else {
+                writeln!(client.get_mut(), "hancho/1 {ROOT}\ntwo.gguf")?;
+                assert_eq!(line(&mut client)?, "OK 8");
+                client.read_to_end(&mut bytes)?;
+            }
+            server.join().unwrap()?;
+            assert_eq!(bytes, b"two.gguf");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn retry_old_server_over_tailscale() -> io::Result<()> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let addr = listener.local_addr()?;
+        let server = thread::spawn(move || {
+            let mut old = BufReader::new(listener.accept()?.0);
+            assert!(line(&mut old)?.starts_with("hancho/2 "));
+            assert_eq!(line(&mut old)?, "two.gguf");
+            writeln!(
+                old.get_mut(),
+                "ERR Check the shared directory and Hancho version"
+            )?;
+            handle(listener.accept()?.0, ROOT, Ipv4Addr::LOCALHOST)
+        });
+        let mut data = vec![];
+        receive(addr, ROOT, "two.gguf", Some(8), &mut data)?;
+        server.join().unwrap()?;
+        assert_eq!(data, b"two.gguf");
+        Ok(())
+    }
+
+    #[test]
     fn reject_incomplete_and_oversized_transfers() {
         let mut data = Vec::new();
-        let partial = b"OK 8\ntwo".as_slice();
-        assert!(read_response(partial, "two.gguf", Some(8), &mut data).is_err());
+        let partial = b"two".as_slice();
+        assert!(payload("8", partial, "two.gguf", Some(8), &mut data).is_err());
         assert_eq!(data, b"two");
         data.clear();
-        let oversized = b"OK 9\ntwo.gguf!".as_slice();
-        assert!(read_response(oversized, "two.gguf", Some(8), &mut data).is_err());
-        let list = format!("OK {}\nignored", MAX_LIST + 1);
-        assert!(read_response(list.as_bytes(), "", None, &mut data).is_err());
+        let oversized = b"two.gguf!".as_slice();
+        assert!(payload("9", oversized, "two.gguf", Some(8), &mut data).is_err());
+        let list = (MAX_LIST + 1).to_string();
+        assert!(payload(&list, b"ignored".as_slice(), "", None, &mut data).is_err());
         assert!(data.is_empty());
     }
 
@@ -249,7 +339,15 @@ mod tests {
     fn share_only_regular_ggufs_with_the_selected_peer() {
         // The script test runs this binary in a private fixture directory.
         let peer = Ipv4Addr::LOCALHOST;
-        assert_eq!(request(peer, ROOT, "", None).unwrap(), b"two.gguf\n");
+        let list = String::from_utf8(request(peer, ROOT, "", None).unwrap()).unwrap();
+        let mut names: Vec<_> = list.lines().collect();
+        names.sort();
+        assert_eq!(names, ["large.gguf", "two.gguf"]);
+        let large = fs::read("large.gguf").unwrap();
+        assert_eq!(
+            request(peer, ROOT, "large.gguf", Some(large.len() as u64)).unwrap(),
+            large
+        );
         assert_eq!(
             request(peer, ROOT, "two.gguf", Some(8)).unwrap(),
             b"two.gguf"

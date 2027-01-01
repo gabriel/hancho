@@ -455,14 +455,17 @@ class StagingTests(unittest.TestCase):
         source = self.root / "Remote Models"
         source.mkdir()
         (source / "two.gguf").write_bytes(b"two.gguf")
+        (source / "large.gguf").write_bytes(bytes(range(256)) * 8193)
         (source / "folder.gguf").mkdir()
         (source / "notes.txt").write_bytes(b"two.gguf")
         private = self.root / "private.gguf"
         private.write_bytes(b"two.gguf")
         (source / "link.gguf").symlink_to(private)
-        binary = self.root / "test-remote"
-        rust = Path(weights.__file__).with_name("remote.rs")
-        subprocess.run(["rustc", "--edition=2024", "--test", rust, "-o", binary], check=True)
+        manifest = Path(weights.__file__).with_name("Cargo.toml")
+        artifacts = subprocess.check_output(["cargo", "test", "--locked", "--manifest-path", manifest,
+                                             "--no-run", "--message-format=json"], text=True)
+        [binary] = [item["executable"] for item in map(json.loads, artifacts.splitlines())
+                    if item.get("executable")]
         subprocess.run([binary], cwd=source, check=True)
 
     def test_remote_stages_and_checks_a_shard_without_a_registry(self):
@@ -479,7 +482,7 @@ class StagingTests(unittest.TestCase):
                 return SimpleNamespace(returncode=0, stdout="two.gguf\n")
             self.assertEqual([action, *args], ["get", shard.name, "8"])
             (cwd / shard.name).write_bytes(shard.read_bytes())
-            return SimpleNamespace(returncode=0, stdout="")
+            return SimpleNamespace(returncode=0, stdout="", stderr="Direct LAN (TLS)")
 
         with patch.object(subprocess, "run", side_effect=transfer):
             remote = weights.Remote(f"tester@mac:{source}")

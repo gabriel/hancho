@@ -1,0 +1,15 @@
+[package]
+name = "eval-remote"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "eval-remote"
+path = "remote.rs"
+
+[dependencies]
+if-addrs = "0.16"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
+getrandom = "0.4"

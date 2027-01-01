@@ -173,11 +173,23 @@ On **`ok`**, keep this command running in the foreground while you evaluate.
 mise eval-serve /Volumes/Builds/Models --allow mac-mini
 ~~~
 
-The standalone Rust helper listens on the Mac’s Tailscale IPv4 address,
-TCP port 47423. Your tailnet rules must allow the evaluating Mac to reach
-that port. Any process on the allowed device can list and read GGUFs in
-the shared folder. The helper skips symlinks and subdirectories and accepts
-no writes. Press Ctrl-C to stop sharing.
+Cargo builds the standalone helper separately from Hancho. It listens on
+the Mac’s Tailscale IPv4 address, TCP port 47423. Your tailnet rules must
+allow the evaluating Mac to reach that port. Any process on the allowed
+device can list and read GGUFs in the shared folder. The helper skips
+symlinks and subdirectories and accepts no writes. Press Ctrl-C to stop sharing.
+
+When both Macs have private IPv4 addresses on the same Wi-Fi or Ethernet
+subnet, the helper tries direct LAN automatically. Update both checkouts
+and restart the share to enable it. Tailscale carries the listing and file
+requests, plus a fresh TLS certificate and single-use credential for each
+file. The source briefly opens a dynamic TCP port on the matching LAN
+interface. The client checks the certificate and presents the credential
+over TLS 1.3 before the source sends any model bytes.
+
+If the subnet doesn’t match or the LAN connection is blocked, the helper
+copies over Tailscale. The completion message shows which path it used.
+A disconnect during a copy still requires a retry.
 
 On **`mac-mini`**, pass the local folder first and the same absolute folder
 as above after the peer name. Preview the queue, then run it.
@@ -236,7 +248,7 @@ mise eval /Volumes/Builds/Models --download
   temporary files after each trial. Add `--keep` to retain every verified
   download. Existing weights stay in place. Allow an extra 1 GiB free.
 - The task runs complete local models first, then models that can be completed
-  over Tailscale, then models requiring registry downloads. Within each group,
+  from the remote Mac, then models requiring registry downloads. Within each group,
   higher catalog scores run first. It includes the bundled models
   and standalone chat GGUFs from the shared catalog locked by Cargo. There’s
   no need to clone another repository. Use `--import-catalog /path/to/catalog-v2.sqlite`
