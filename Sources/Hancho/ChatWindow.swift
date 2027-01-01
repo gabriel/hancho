@@ -113,11 +113,12 @@ private final class ChatSplitController: NSSplitViewController {
 }
 
 private struct ChatMemoryButton: View {
-    @Bindable var menu: MemoryMenuController
+    let menu: MemoryMenuController
+    @State private var anchor = NSView()
 
     var body: some View {
         let strip = menu.board.chatStrip
-        Button(action: menu.toggleChatPopover) {
+        Button { menu.toggleChatPopover(from: anchor) } label: {
             MemoryStripView(strip: strip)
                 .padding(.horizontal, 8)
                 .frame(minHeight: 36)
@@ -127,12 +128,17 @@ private struct ChatMemoryButton: View {
         .accessibilityLabel("Model Status")
         .accessibilityValue(strip.spoken)
         .help(strip.spoken)
+        .background { ToolbarAnchor(view: anchor).allowsHitTesting(false) }
         .onAppear { menu.chatVisible = true }
         .onDisappear { menu.chatVisible = false }
-        .popover(isPresented: $menu.chatPresented, arrowEdge: .bottom) {
-            MemoryMenuView(menu: menu)
-                .presentationSizing(.fitted)
-        }
+    }
+
+    // Give the panel the button's live screen position without relying on
+    // the order of toolbar items or the current mouse location.
+    private struct ToolbarAnchor: NSViewRepresentable {
+        let view: NSView
+        func makeNSView(context: Context) -> NSView { view }
+        func updateNSView(_ nsView: NSView, context: Context) {}
     }
 }
 

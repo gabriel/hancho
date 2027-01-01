@@ -513,6 +513,31 @@ extension ChatWindowTests {
         await workspace.shutdown()
     }
 
+    func testMemoryPanelFitsAboveALowToolbarWithoutAStatusItem() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = MemoryPreferences(defaults: defaults)
+        preferences.options.enabled = false
+        let menu = MemoryMenuController(workspace: nil, updater: AppUpdater(), preferences: preferences,
+                                        readSystem: { MemoryFixture.system })
+        let screen = try XCTUnwrap(NSScreen.main).visibleFrame
+        let window = NSWindow(contentRect: NSRect(x: screen.midX, y: screen.minY + 20, width: 360, height: 60),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+        defer { window.close() }
+        let toolbar = try XCTUnwrap(window.contentView)
+        menu.toggleChatPopover(from: toolbar)
+        defer { menu.stop() }
+        let panel = try XCTUnwrap(menu.panel)
+        XCTAssertTrue(panel.parent === window)
+        XCTAssertNil(menu.item)
+        XCTAssertTrue(screen.contains(panel.frame))
+        XCTAssertGreaterThan(panel.frame.minY, window.frame.maxY)
+        XCTAssertFalse(preferences.options.enabled)
+    }
+
     func testMemoryStatusItemTogglesAtScreenEdge() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -781,7 +806,7 @@ extension ChatWindowTests {
         menu.show(revealingAlert: true)
         XCTAssertTrue(menu.showingDetails)
         menu.dismiss()
-        menu.toggleChatPopover()
+        menu.show()
         XCTAssertFalse(menu.showingDetails)
         menu.showingDetails = true
         menu.dismiss()

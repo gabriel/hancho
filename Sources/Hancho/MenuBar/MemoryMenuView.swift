@@ -53,10 +53,6 @@ struct MemoryMenuView: View {
                 .strokeBorder(.primary.opacity(0.13), lineWidth: 1).allowsHitTesting(false)
         }
         .environment(\.colorScheme, theme)
-        // A toolbar popover can inherit the window’s inactive appearance even
-        // while it accepts clicks. Match the key status panel in both hosts.
-        .environment(\.appearsActive, true)
-        .materialActiveAppearance(.active)
         .font(.system(size: 13))
         .buttonStyle(.plain)
         .task(id: showsRecoveryBar) {
