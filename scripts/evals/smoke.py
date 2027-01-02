@@ -28,8 +28,8 @@ else:
     import compare, context_checks, weights
     from report_checks import CRASH_SIGNALS, unique_fields, validate_trial
 
-# Bump the suite version for incompatible prompts, scoring or measurement changes.
-CONTEXT_VERSION = 2
+# Bump for incompatible changes to prompts, scoring or measurements.
+EVAL_VERSION = 1
 TEST = dict(id="addition-v1", prompt="What is 17 + 25? Reply with only the number.",
             expected="42", max_tokens=128, think=False)
 HOST = "dist/eval-host"
@@ -55,7 +55,7 @@ class TrialInterrupted(ValueError):
 
 
 def context_test(rows):
-    return dict(id=f"context-skills-v{CONTEXT_VERSION}-{rows}", rows=rows, max_tokens=TEST["max_tokens"],
+    return dict(id=f"context-skills-v2-{rows}", rows=rows, max_tokens=TEST["max_tokens"],
                 think=TEST["think"], cases=context_checks.cases(rows))
 
 
@@ -596,27 +596,28 @@ def read_report(path):
 
 
 def versioned_report(path, data):
-    version = data["test"]["id"]
     if not path.exists():
         return path, None
     previous = read_report(path)
-    old = previous["test"].get("id")
-    if old == version:
+    version = previous["run"].get("eval_version", 1)
+    if type(version) is not int or version < 1 or version > EVAL_VERSION:
+        raise ValueError(f"Invalid or newer eval version at {path}")
+    if version == EVAL_VERSION:
         return path, previous
-    if not isinstance(old, str) or profile(previous) != profile(data):
+    if profile(previous) != profile(data):
         raise ValueError("Different machine or settings. Choose another --output or --run-id.")
-    target = path.with_name(f"{path.stem}.{version}{path.suffix}")
-    # A named run must not reuse a previously published ID for a different suite.
+    target = path.with_name(f"{path.stem}.v{EVAL_VERSION}{path.suffix}")
     if run_id := data["run"]["id"]:
-        data["run"]["id"] = f"{run_id[:47]}-{fingerprint([run_id, version])}"
+        data["run"]["id"] = f"{run_id[:47]}-{fingerprint([run_id, EVAL_VERSION])}"
     if target.exists():
         return target, read_report(target)
-    print(f"Eval changed from {old} to {version}. Keeping {path} and starting {target}.", file=sys.stderr)
+    print(f"Eval changed from {version} to {EVAL_VERSION}. Keeping {path} and starting {target}.", file=sys.stderr)
     return target, None
 
 
 def protocol(report):
     run = {k: type(v) if k in BUILD_FIELDS else v for k, v in report["run"].items()}
+    run.setdefault("eval_version", 1)
     return {k: v for k, v in report.items() if k not in ("results", "not_run")} | {"run": run}
 
 
@@ -653,6 +654,43 @@ def resume(path, data, models, previous):
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
         data["run"]["id"] = f"{stamp}-{data['machine']['id'][:32]}-{secrets.token_hex(4)}"
     return data, done
+
+
+def continuation(path, current, models, previous, retry):
+    """Validate every source before reusing outcomes. Never rewrite an unversioned report."""
+    if retry and previous is None:
+        raise ValueError("--retry-load-failures needs an existing report. Select it with --output.")
+    data, done = resume(path, current, models, previous)
+    if previous is None:
+        return path, data, done
+    source_id = public_id(data["run"]["id"])
+    outcomes = {row["model_id"]: row["status"] for row in data["results"]}
+    if "eval_version" not in previous["run"]:
+        print(f"Resuming unversioned report as version 1 · preserving {path}")
+        path = path.with_name(f"{path.stem}.v1{path.suffix}")
+        current["run"]["id"] = "resume-" + fingerprint([source_id, EVAL_VERSION])
+        data, added = resume(path, current, models, read_report(path) if path.exists() else None)
+        if added & done:
+            raise ValueError(f"Duplicate results in legacy continuation {path}")
+        done.update(added)
+        outcomes.update((r["model_id"], r["status"]) for r in data["results"])
+    if not retry:
+        return path, data, done
+
+    # Each retry is a new report containing only the new measurements.
+    # Read earlier attempts in order so successful retries stay complete.
+    attempt = 1
+    while True:
+        target = path.with_name(f"{path.stem}.retry-{attempt}{path.suffix}")
+        current["run"]["id"] = "retry-" + fingerprint([source_id, EVAL_VERSION, attempt])
+        if not target.exists():
+            break
+        prior, _ = resume(target, current, models, read_report(target))
+        outcomes.update((r["model_id"], r["status"]) for r in prior["results"])
+        attempt += 1
+    retryable = {key for key, status in outcomes.items() if status in ("load_error", "load_crash")}
+    print(f"{len(retryable)} failed loads eligible for retry · preserving {path}")
+    return target, current, set(models) - retryable
 
 
 def priority(item):
@@ -706,6 +744,7 @@ def run(args):
         source = weights.locked_catalog()
     catalog = event_object(compare.output(HOST, "--catalog"))
     data = report(args.machine_id, args.run_id, catalog["version"])
+    data["run"]["eval_version"] = EVAL_VERSION
     if args.context_rows:
         # Multi-turn timings and outcomes are not single-turn catalog trials.
         data["schema_version"] = "context-skills-v1"
@@ -732,11 +771,14 @@ def run(args):
         output = reports / f"{mac['id']}-{args.run_id}.json" if args.run_id else default_report(reports, data)
     output, previous = versioned_report(output.expanduser().absolute(), data)
     current_run = data["run"]
-    data, done = resume(output, data, models, previous)
+    output, data, done = continuation(output, data, models, previous, args.retry_load_failures)
     if done and current_run != data["run"]:
         print(f"Resuming {output} · started on Hancho {data['run']['hancho_revision'][:12]}")
     remote = weights.Remote(args.remote) if args.remote else None
     pending = queue(args, directory, models, data, done, remote)
+    if args.retry_load_failures and not pending:
+        print("No eligible failed loads to retry.")
+        return
     if not pending and not done:
         if args.min_context:
             raise ValueError(f"No eligible GGUFs in this selection with at least {args.min_context:,} context tokens")
@@ -753,7 +795,10 @@ def run(args):
     elif args.min_context:
         print(f"Required window · {args.min_context:,} tokens minimum · checked after loading")
     print(f"Models in {directory}")
-    print(f"{len(pending)} queued, {len(done)} recorded, {len(data.get('not_run', []))} above RAM and absent")
+    if args.retry_load_failures:
+        print(f"{len(pending)} queued for retry")
+    else:
+        print(f"{len(pending)} queued, {len(done)} recorded, {len(data.get('not_run', []))} above RAM and absent")
     if remote or args.download:
         transfers = [(copy, download) for _, copy, download in pending if args.download or not download]
         sizes = [copy + download for copy, download in transfers]
@@ -841,7 +886,8 @@ def run(args):
 
 def main(*, preflight=False):
     parser = argparse.ArgumentParser(prog="mise eval", description=__doc__)
-    parser.add_argument("--version", required=True, help=f"Required suite version ({CONTEXT_VERSION} for context, {TEST['id'].split('-v')[-1]} for smoke)")
+    parser.add_argument("--version", required=True, help=f"Required eval version (currently {EVAL_VERSION})")
+    parser.add_argument("--retry-load-failures", action="store_true", help="Retry only load errors and crashes in a new report")
     parser.add_argument("directory", nargs="?", type=Path, default=os.environ.get("HANCHO_MODELS_DIR") or "~/Models")
     parser.add_argument("--remote", help="Read weights from a Tailscale peer running mise eval-serve at host:/absolute/folder")
     parser.add_argument("--machine-id", type=public_id, help="Override the saved public alias for this Mac")
@@ -864,7 +910,7 @@ def main(*, preflight=False):
     parser.add_argument("--download", action="store_true", help="Stage missing weights one model at a time")
     parser.add_argument("--keep", action="store_true", help="Keep downloaded weights")
     args = parser.parse_args()
-    expected = TEST["id"].removeprefix("addition-v") if args.smoke else str(CONTEXT_VERSION)
+    expected = str(EVAL_VERSION)
     if args.version != expected:
         parser.error(f"Use mise eval --version={expected}{' --smoke' if args.smoke else ''} for the current suite. "
                      "A new version starts a separate report.")

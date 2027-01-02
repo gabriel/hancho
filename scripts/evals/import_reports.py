@@ -156,6 +156,7 @@ def stage_catalog(catalog, reports, before, importer):
         batches = []
         for report in reports.values():
             run = report["run"].copy()
+            run.pop("eval_version", None)
             run.pop("min_context_tokens", None)
             run.pop("fixed_config", None)
             batches.append(report | {"run": run})

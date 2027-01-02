@@ -1,5 +1,5 @@
 #!/bin/bash
-#USAGE flag "--version <version>" help="Required suite version (2 for context checks, 1 for --smoke)"
+#USAGE flag "--version <version>" help="Required eval version (currently 1)"
 #USAGE arg "[directory]" help="Model folder (HANCHO_MODELS_DIR or ~/Models)"
 #USAGE flag "--model <id>" var=#true help="Check just this catalog ID. Repeat for multiple variants."
 #USAGE flag "--skip-model <id>" var=#true help="Leave this catalog ID out of the queue. Repeat to skip more."
@@ -8,6 +8,7 @@
 #USAGE flag "--min-context <tokens>" help="Require a loaded window of at least this many tokens (1–262144). Above 32768, request that window at load time."
 #USAGE flag "--kv-cache <mode>" help="Pin standard or q8_0 KV with --microbatch and an exact --min-context of at least 512."
 #USAGE flag "--microbatch <tokens>" help="Pin a physical batch of 128 or 512 tokens with --kv-cache. The logical batch stays at 512."
+#USAGE flag "--retry-load-failures" help="Retry only load errors and crashes in a separate report"
 #USAGE flag "--plan" help="Preview the queue and transfer size without downloading or testing weights"
 #USAGE flag "--remote <source>" help="Read weights from a Tailscale peer running mise eval-serve at host:/absolute/folder"
 #USAGE flag "--download" help="After existing models, fetch missing pins one at a time. A full sweep can transfer terabytes."
