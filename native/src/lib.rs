@@ -757,11 +757,15 @@ pub unsafe extern "C" fn hancho_request(
             .build()?;
         runtime.block_on(async {
             let send = |event| callbacks.send(event);
+            let run = session.run(request, &send);
+            // Cover GGUF metadata, initial loading and any later context resize.
+            #[cfg(feature = "eval-host")]
+            let run = fritz_gguf::storage::with_nfs_eval_reads(run);
             let mut poll = tokio::time::interval(Duration::from_millis(40));
             tokio::select! {
                 biased;
                 _ = async { while !cancelled(context) { poll.tick().await; } } => Ok(()),
-                result = session.run(request, &send) => result,
+                result = run => result,
             }
         })
     })();

@@ -21,6 +21,19 @@ Pass a model folder or set `HANCHO_MODELS_DIR` to use another drive.
 mise eval /Volumes/Builds/Models
 ~~~
 
+On macOS, pass an existing NFS mount the same way. For example, to retry
+a sweep that recorded load errors, use a fresh run ID.
+
+~~~sh
+mise eval /Volumes/Storage/Models --run-id nfs-retry
+~~~
+
+The evaluator reads the installed GGUFs in place and verifies their size
+and SHA-256 as usual. If the NFS mount returns `ENOLCK` for a shared lock,
+the host warns and continues without that lock. Keep the files unchanged
+on every machine until the run finishes. A conflicting lock still blocks
+loading. The app and CLI retain their usual locking requirements.
+
 The runner prints each model’s name, quantization, size and catalog ID.
 It shows where the weights come from, checks their size and SHA-256, then
 reports loading progress, the selected context window, memory pressure
