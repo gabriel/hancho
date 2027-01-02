@@ -34,21 +34,14 @@ the host warns and continues without that lock. Keep the files unchanged
 on every machine until the run finishes. A conflicting lock still blocks
 loading. The app and CLI retain their usual locking requirements.
 
-On first use, the evaluator checks each file’s size and SHA-256 against
-the catalog and writes a hidden file beside it, such as
-`.model.gguf.hancho-verified.json`. Later runs on any machine sharing
-that folder reuse the result if the size, modification time and catalog
-SHA-256 still match. Fresh downloads and remote copies always get a full
-check. Read-only folders can reuse existing records.
-
-Only reuse records from trusted storage. If someone edits a file in place
-and preserves its size and timestamp, the evaluator cannot detect that
-change. Delete the corresponding verification record to force a full check.
+`mise eval` loads installed, copied and downloaded weights without a
+separate size or SHA-256 verification pass. Use trusted sources. Catalog
+hashes in reports identify the expected files, not measured file contents.
+Run `hancho verify ID` for an explicit checksum check of an installed model.
 
 The runner prints each model’s name, quantization, size and catalog ID.
-It shows where the weights come from, reports new or reused checks, then
-reports loading progress, the selected context window, memory pressure
-and buffer sizes for weights, context and compute.
+It shows where the weights come from and reports loading progress, the
+selected context window, memory pressure and buffer sizes.
 Each turn shows the question, a preview of the reply, the expected answer,
 token counts and elapsed time. The final line for each model confirms that
 its result was saved. Remote copies show bytes transferred and average speed
@@ -146,7 +139,7 @@ The runner skips known smaller catalog windows before copying weights
 and checks the window actually loaded before generating. A smaller load
 stays pending. A native memory refusal records a `memory` outcome with no
 accuracy scores. Use a new run ID to recheck a recorded refusal when more
-memory is free. Add `--keep` to retain a verified remote copy across attempts.
+memory is free. Add `--keep` to retain a remote copy across attempts.
 
 The default report path includes the minimum in its fingerprint. Reports
 store an explicit minimum in `run.min_context_tokens`, even if loading
@@ -237,9 +230,8 @@ mounted volume is needed.
 
 The preview requests only filenames. When every selected model is already
 installed or recorded, the peer can be offline. During a run, Hancho stages the
-required remote files in the local folder, verifies their sizes and SHA-256
-checksums, and removes the copies after each trial. Use `--keep` to retain
-verified copies locally. If the connection fails, restore access and repeat
+required remote files in the local folder and removes the copies after each trial. Use `--keep` to retain
+copies locally. If the connection fails, restore access and repeat
 the command to resume completed trials. Interrupted files start over.
 
 ### Resume after an interrupted load
@@ -256,7 +248,7 @@ mise eval ~/Models --remote ok:/Volumes/Builds/Models --skip-model gguf-918bf98a
 ### Download a single model
 
 **Starting with an empty folder?** Try a single 508 MiB download first.
-The command below keeps the verified model. Repeat `--model ID` for a selection.
+The command below keeps the model. Repeat `--model ID` for a selection.
 
 ~~~sh
 mise eval --download --keep --model qwen3.5-0.8b-q4_k_m
@@ -277,7 +269,7 @@ mise eval /Volumes/Builds/Models --download
   the selected folders. With it, the task
   fetches missing files from Hugging Face or the Ollama registry, one model
   at a time. It stages them under the selected folder and removes its
-  temporary files after each trial. Add `--keep` to retain every verified
+  temporary files after each trial. Add `--keep` to retain every
   download. Existing weights stay in place. Allow an extra 1 GiB free.
 - The task runs complete local models first, then models that can be completed
   from the remote Mac, then models requiring registry downloads. Within each group,
@@ -294,8 +286,8 @@ mise eval /Volumes/Builds/Models --download
   still receive a load attempt. The task tries each missing file up to three
   times, resuming partial transfers when possible. It reports any remaining
   transfer failures separately, continues to other variants and exits with a
-  nonzero status if downloads remain outstanding. A missing file or checksum
-  mismatch leaves that variant pending. Check the named file before retrying.
+  nonzero status if downloads remain outstanding. A missing file
+  leaves that variant pending. Check the named file before retrying.
   Existing files are never overwritten.
 
 ### Find and resume a report
@@ -367,7 +359,7 @@ measurement, give `mise eval` a new `--run-id`.
 
 ### What counts as a pass
 
-- Each trial checks the weights as described above, waits for the native load event,
+- Each trial waits for the native load event,
   checks the API model and context, then streams each request independently. A completed stream
   must agree with the native token counts. The runner closes the host and
   saves the result before continuing.
@@ -489,8 +481,10 @@ The source models are Unsloth’s Qwen3.5
 [2B](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/blob/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf),
 [4B](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/blob/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf)
 and [9B](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/blob/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf).
-Ollama can rewrite a GGUF during import. Check the original file against
-`sourceSHA256` and the imported blob used by **both** runners against `sha256`.
+Ollama requires a SHA-256 blob name. The comparison runner reuses the
+source file’s matching verification attribute or computes the name on demand.
+Ollama can rewrite a GGUF during import. The report records the original
+blob name in `sourceSHA256` and Ollama’s manifest digest in `sha256`.
 
 The Mac was in use during the comparison. The preliminary 2B and 4B
 batches overlapped a build and started with different amounts of memory

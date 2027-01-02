@@ -48,6 +48,7 @@ time = { version = "0.3", features = ["formatting"] }
 tokio = { version = "1", features = ["macros", "rt", "time", "net", "sync", "signal"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 toml_edit = { version = "0.25", features = ["serde"] }
+xattr = { version = "1.6", default-features = false }
 
 # Keep checksum verification fast for multi-gigabyte models in Debug.
 [profile.dev.package."sha2:0.11"]

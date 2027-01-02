@@ -1,4 +1,4 @@
-"""Resolve the locked catalog and stage one verified model at a time."""
+"""Resolve the locked catalog and stage one model at a time."""
 
 from contextlib import closing, contextmanager
 from functools import cached_property
@@ -29,7 +29,7 @@ class DownloadError(RuntimeError):
 
 
 class WeightError(ValueError):
-    """Missing or corrupt files for a single pin. Do not load or overwrite them."""
+    """Files missing for a single pin."""
 
 
 class Remote:
@@ -119,53 +119,6 @@ def transfer_sizes(directory, model, remote):
     return copy, download
 
 
-def verification_stamp(path, part):
-    info = path.stat()
-    if info.st_size != part["size_bytes"]:
-        raise WeightError(f"Wrong size or SHA-256 for {path.name}")
-    return dict(size=info.st_size, mtime_ns=info.st_mtime_ns, sha256=part["sha256"])
-
-
-def cache_entry(path):
-    return path.with_name(f".{path.name}.hancho-verified.json")
-
-
-def remember(path, stamp):
-    try:
-        with tempfile.TemporaryDirectory(dir=path.parent, prefix=".hancho-eval-") as scratch:
-            temp = Path(scratch) / "stamp"
-            temp.write_text(json.dumps(stamp) + "\n")
-            temp.replace(cache_entry(path))
-    except OSError:
-        progress(f"Could not save verification for {path.name}. Future runs may recheck it.")
-
-
-def verify(directory, model, installed=None, fresh=()):
-    verified = {}
-    for part in artifacts(model):
-        name = part["filename"]
-        path = directory / name
-        local = (installed or directory) / name
-        stamp = verification_stamp(path, part)
-        if name not in fresh:
-            try:
-                if json.loads(cache_entry(local).read_bytes()) == stamp:
-                    progress(f"Reusing verified SHA-256 for {name}")
-                    continue
-            except (OSError, ValueError):
-                pass
-        progress(f"Checking size and SHA-256 of {name}")
-        if compare.digest(path) != part["sha256"]:
-            raise WeightError(f"Wrong size or SHA-256 for {name}")
-        if verification_stamp(path, part) != stamp:
-            raise WeightError(f"{name} changed during verification")
-        if name in fresh:
-            verified[name] = stamp
-        else:
-            remember(local, stamp)
-    return verified
-
-
 def download_files(path, model):
     # An alternate snapshot may add files, but cannot change a bundled pin.
     with catalog(path) as db:
@@ -205,7 +158,6 @@ def prepared(directory, model, download_from=None, keep=False, remote=None):
     copy, download = transfer_sizes(directory, model, remote)
     needed = copy + download
     if not needed:
-        verify(directory, model)
         yield directory
         return
     if download and not download_from:
@@ -229,11 +181,9 @@ def prepared(directory, model, download_from=None, keep=False, remote=None):
                     progress(f"Downloading {name} from the registry ({part['size_bytes'] / 2**30:.2f} GiB)")
                     fetch(part, staging / name)
                 fresh.append(name)
-        verified = verify(staging, model, directory, fresh)
         if keep:
-            progress("Keeping verified copies in the local model folder")
+            progress("Keeping copies in the local model folder")
             for name in fresh:
                 # A concurrent installation wins. Never overwrite its files.
                 os.link(staging / name, directory / name)
-                remember(directory / name, verified[name])
         yield staging

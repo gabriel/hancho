@@ -451,7 +451,7 @@ class ChatCheckTests(unittest.TestCase):
             with self.subTest(lines=lines), self.assertRaises(ValueError):
                 smoke.answer(lines, "tiny", 0)
 
-    def test_all_files_are_required_and_verified_in_order(self):
+    def test_all_shards_are_required_but_contents_are_not_verified(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
             files = []
@@ -459,16 +459,14 @@ class ChatCheckTests(unittest.TestCase):
                 path = directory / name
                 path.write_bytes(name.encode())
                 files.append(dict(file=name, size=path.stat().st_size, sha256=compare.digest(path)))
-            pin = files[0] | dict(shards=files, size=sum(f["size"] for f in files))
+            pin = files[0] | dict(id="split", shards=files, size=sum(f["size"] for f in files))
             self.assertEqual([p["filename"] for p in weights.artifacts(pin)], ["entry.gguf", "lookup.gguf"])
-            weights.verify(directory, pin)
-            weights.verify(directory, files[0])
-            (directory / "lookup.gguf").write_bytes(b"x" * files[1]["size"])
-            with self.assertRaisesRegex(ValueError, "lookup.gguf"):
-                weights.verify(directory, pin)
+            (directory / "lookup.gguf").write_bytes(b"changed")
+            with weights.prepared(directory, pin) as folder:
+                self.assertEqual(folder, directory)
             (directory / "lookup.gguf").unlink()
-            with self.assertRaises(FileNotFoundError):
-                weights.verify(directory, pin)
+            with self.assertRaisesRegex(weights.WeightError, "Missing files"), weights.prepared(directory, pin):
+                self.fail("Missing shard reached inference")
 
     def test_validate_existing_trials_recomputes_answers_counts_and_scores(self):
         test = smoke.context_test(64)

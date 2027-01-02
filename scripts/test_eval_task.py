@@ -291,18 +291,13 @@ class EvalTaskTests(unittest.TestCase):
         self.invoke(*args)
         self.assertEqual([c.args[1] for c in self.measure.call_args_list], ["fast", "best"])
 
-    def test_bad_checksum_does_not_load_or_overwrite_that_model_or_block_other_trials(self):
+    def test_installed_files_go_directly_to_the_host(self):
         self.install(self.fast)
-        bad = self.models / self.best["file"]
-        bad.write_bytes(b"x" * self.best["size"])
-        with self.assertRaisesRegex(SystemExit, "missing or invalid weights: best"):
+        (self.models / self.best["file"]).write_bytes(b"different weights")
+        with patch.object(compare, "digest") as digest:
             self.invoke()
-        self.assertIn("Wrong size or SHA-256", self.errors.getvalue())
-        self.assertEqual(bad.read_bytes(), b"x" * self.best["size"])
-        self.assertEqual([c.args[1] for c in self.measure.call_args_list], ["fast"])
-        self.install(self.best)
-        self.invoke()
-        self.assertEqual([c.args[1] for c in self.measure.call_args_list], ["fast", "best"])
+            digest.assert_not_called()
+        self.assertCountEqual([c.args[1] for c in self.measure.call_args_list], ["fast", "best"])
 
     def test_explicit_options_allow_a_recheck_and_reject_changed_identity(self):
         self.install(self.fast)
@@ -456,45 +451,16 @@ class StagingTests(unittest.TestCase):
         self.fetch = self.enterContext(patch.object(weights, "fetch", side_effect=lambda row, p: p.write_text(p.name)))
         self.space = self.enterContext(patch.object(weights.shutil, "disk_usage", return_value=SimpleNamespace(free=2**32)))
 
-    def test_reuse_requires_matching_size_mtime_and_catalog_hash(self):
+    def test_ollama_blob_name_reuses_matching_file_attribute(self):
         path = self.root / "one.gguf"
-        with patch.object(compare, "digest", wraps=compare.digest) as digest:
-            weights.verify(self.root, self.first)
-            weights.verify(self.root, self.first)
-            digest.assert_called_once_with(path)
-            info = path.stat()
-            os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns + 10**9))
-            weights.verify(self.root, self.first)
-            self.assertEqual(digest.call_count, 2)
-            with self.assertRaises(weights.WeightError):
-                weights.verify(self.root, self.first | dict(sha256="0" * 64))
-            self.assertEqual(digest.call_count, 3)
-            info = path.stat()
-            path.write_bytes(b"short")
-            os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
-            with self.assertRaises(weights.WeightError):
-                weights.verify(self.root, self.first)
-
-    def test_verification_travels_with_the_model(self):
-        weights.verify(self.root, self.first)
-        moved = self.root / "moved"
-        moved.mkdir()
-        path = self.root / "one.gguf"
-        for item in (path, weights.cache_entry(path)):
-            item.rename(moved / item.name)
-        with patch.object(compare, "digest") as digest:
-            weights.verify(moved, self.first)
+        info = path.stat()
+        record = dict(size=info.st_size, mtime_ns=info.st_mtime_ns, sha256=self.first["sha256"])
+        with (patch.object(subprocess, "check_output", return_value=json.dumps(record)),
+              patch.object(compare, "digest", wraps=compare.digest) as digest):
+            self.assertEqual(compare.source_digest(path), self.first["sha256"])
             digest.assert_not_called()
-
-    def test_bad_cache_falls_back_to_hashing(self):
-        path = self.root / "one.gguf"
-        entry = weights.cache_entry(path)
-        entry.write_bytes(b"broken")
-        weights.verify(self.root, self.first)
-        entry.unlink()
-        entry.mkdir()
-        with patch.object(compare, "digest", wraps=compare.digest) as digest:
-            weights.verify(self.root, self.first)
+            os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns + 10**9))
+            self.assertEqual(compare.source_digest(path), self.first["sha256"])
             digest.assert_called_once_with(path)
 
     def test_rust_model_share_over_offline_sockets(self):
@@ -514,7 +480,7 @@ class StagingTests(unittest.TestCase):
                     if item.get("executable")]
         subprocess.run([binary], cwd=source, check=True)
 
-    def test_remote_stages_and_checks_a_shard_without_a_registry(self):
+    def test_remote_stages_a_shard_without_hashing_or_using_a_registry(self):
         source = self.root / "Remote Models"
         source.mkdir()
         shard = source / "two.gguf"
@@ -536,11 +502,11 @@ class StagingTests(unittest.TestCase):
                 self.assertEqual((folder / shard.name).read_bytes(), shard.read_bytes())
             self.assertFalse(folder.exists())
             self.assertTrue(shard.exists())
-            shard.write_text("bad data")
-            with self.assertRaisesRegex(ValueError, "Wrong size or SHA-256"), weights.prepared(
-                    self.root, self.split, self.database, keep=True, remote=remote):
-                self.fail("Unverified model reached inference")
-            self.assertFalse((self.root / shard.name).exists())
+            shard.write_text("new data")
+            with (patch.object(compare, "digest") as digest,
+                  weights.prepared(self.root, self.split, self.database, keep=True, remote=remote)):
+                digest.assert_not_called()
+            self.assertEqual((self.root / shard.name).read_text(), "new data")
             self.fetch.assert_not_called()
 
     def test_remote_disconnect_discards_partial_file(self):
@@ -563,7 +529,7 @@ class StagingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 weights.Remote(address)
 
-    def test_staging_reuses_existing_shards_and_only_keeps_verified_downloads_on_request(self):
+    def test_staging_reuses_existing_shards_and_only_keeps_downloads_on_request(self):
         digest = self.enterContext(patch.object(compare, "digest", wraps=compare.digest))
         before = (self.root / "one.gguf").stat().st_ino
         with weights.prepared(self.root, self.split, self.database) as folder:
@@ -581,16 +547,13 @@ class StagingTests(unittest.TestCase):
         with weights.prepared(self.root, self.split, self.database) as folder:
             self.assertEqual(folder, self.root)
         self.fetch.assert_not_called()
-        self.assertEqual([call.args[0].name for call in digest.call_args_list],
-                         ["one.gguf", "two.gguf", "two.gguf"])
+        digest.assert_not_called()
 
-    def test_failed_checksum_and_interruption_leave_no_new_weights(self):
-        for failure, effect in [(ValueError, lambda row, p: p.write_bytes(b"bad")), (KeyboardInterrupt, KeyboardInterrupt)]:
-            self.fetch.side_effect = effect
-            with self.assertRaises(failure), weights.prepared(self.root, self.split, self.database, keep=True):
-                self.fail("Unverified model reached inference")
-            self.assertEqual(sorted(p.name for p in self.root.iterdir()),
-                             [".one.gguf.hancho-verified.json", "catalog.sqlite", "one.gguf"])
+    def test_interrupted_transfer_leaves_no_new_weights(self):
+        self.fetch.side_effect = KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt), weights.prepared(self.root, self.split, self.database, keep=True):
+            self.fail("Interrupted transfer reached inference")
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["catalog.sqlite", "one.gguf"])
 
     def test_keep_does_not_replace_a_concurrent_installation(self):
         other = self.root / "two.gguf"

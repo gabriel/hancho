@@ -130,7 +130,7 @@ def probe(host, directory, model_id, row, imported_file=None, test=TEST, begin=N
         if fixed_config:
             command["fixed_config"] = fixed_config
         weights.progress(f"Requesting a {min_context:,}-token window with memory checks enabled")
-    weights.progress("Loading verified weights into a fresh Hancho host")
+    weights.progress("Loading weights into a fresh Hancho host")
     milestone = 0
     start = clock()
     print(json.dumps(command), file=host.stdin, flush=True)
@@ -788,7 +788,7 @@ def main():
                         help="Pin the physical batch with --kv-cache. The logical batch stays at 512.")
     parser.add_argument("--plan", action="store_true", help="Preview the queue and transfer size")
     parser.add_argument("--download", action="store_true", help="Stage missing weights one model at a time")
-    parser.add_argument("--keep", action="store_true", help="Keep verified downloads")
+    parser.add_argument("--keep", action="store_true", help="Keep downloaded weights")
     args = parser.parse_args()
     if args.smoke:
         args.context_rows = None

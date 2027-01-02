@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import secrets
 import signal
 import socket
@@ -33,10 +34,26 @@ def digest(path):
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
+def source_digest(path):
+    # Ollama requires a content-addressed blob name, even for a local import.
+    info = path.stat()
+    try:
+        data = subprocess.check_output(["/usr/bin/xattr", "-p", "dev.fritz.Hancho.verified-sha256",
+                                        path.resolve()], stderr=subprocess.DEVNULL)
+        stamp = json.loads(data)
+        sha = stamp["sha256"]
+        if (stamp["size"] == info.st_size and stamp["mtime_ns"] == info.st_mtime_ns
+                and isinstance(sha, str) and re.fullmatch("[0-9a-f]{64}", sha)):
+            return sha
+    except (OSError, subprocess.CalledProcessError, KeyError, TypeError, ValueError):
+        pass
+    return digest(path)
+
+
 def weights(home, path):
     # Ollama can rewrite a GGUF on import. Both engines open the resulting
     # blob so they see exactly the same tensors, metadata and chat template.
-    source = digest(path)
+    source = source_digest(path)
     blobs = home / "models/blobs"
     blobs.mkdir(parents=True)
     # Give Ollama a private copy. Import can update the source blob's dates.
@@ -49,10 +66,10 @@ def weights(home, path):
     [layer] = [item for item in json.loads(manifest.read_text())["layers"]
                if item["mediaType"] == "application/vnd.ollama.image.model"]
     gguf = home / "model.gguf"
-    gguf.symlink_to(blobs / layer["digest"].replace(":", "-"))
-    imported = digest(gguf)
-    if "sha256:" + imported != layer["digest"]:
-        raise ValueError("GGUF differs from the imported manifest")
+    imported = layer["digest"].removeprefix("sha256:")
+    if not re.fullmatch("[0-9a-f]{64}", imported):
+        raise ValueError("Invalid Ollama blob name")
+    gguf.symlink_to(blobs / ("sha256-" + imported))
     return gguf, source, imported, version
 
 
