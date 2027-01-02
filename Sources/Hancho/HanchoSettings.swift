@@ -59,7 +59,7 @@ struct HanchoSettings: View {
                 if selection == .general {
                     GeneralSettings()
                 } else if let menu, selection == .menuBar {
-                    menuBar(menu)
+                    MemoryStripSettings(menu: menu)
                 } else if let workspace, selection != .updates {
                     if selection == .localAPI {
                         LocalAPISettings(workspace: workspace)
@@ -73,6 +73,9 @@ struct HanchoSettings: View {
                 }
             }
             .frame(minWidth: 440, maxWidth: .infinity, maxHeight: .infinity)
+            // The traffic lights sit over the sidebar, leaving the full
+            // height of the detail column available for its own header.
+            .ignoresSafeArea(.container, edges: .top)
         }
         .font(.system(size: 14))
         .frame(minWidth: 640, idealWidth: 720, minHeight: 400, idealHeight: 500)
@@ -93,26 +96,6 @@ struct HanchoSettings: View {
                 } else {
                     Text("Hancho uses this folder for catalog models and Hugging Face imports. Existing files stay in place.")
                 }
-            }
-        }
-    }
-
-    private func menuBar(_ menu: MemoryMenuController) -> some View {
-        @Bindable var preferences = menu.preferences
-        return SettingsForm {
-            Section {
-                SettingsRow("Show memory in the menu bar") {
-                    Toggle("Show memory in the menu bar", isOn: $preferences.options.enabled)
-                        .labelsHidden().toggleStyle(.switch)
-                }
-                SettingsRow("Memory panel") {
-                    Button("Customize…") { menu.openPreferences() }
-                        .disabled(!preferences.options.enabled)
-                }
-            } header: {
-                Text("Menu Bar")
-            } footer: {
-                Text("Choose the readings you see, set a keyboard shortcut and manage memory alerts.")
             }
         }
     }

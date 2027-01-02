@@ -55,7 +55,9 @@ final class MemoryMenuController: NSObject {
     var expanded = Set<MemorySource>()
     var recording = false
     var shortcutError: String?
-    var dismissedUpdate: String?
+    var dismissedUpdate: String? {
+        didSet { drawStrip() }
+    }
     var message: String?
     var eventLog = MemoryEventLog()
     var board: MemoryBoard
@@ -213,6 +215,11 @@ final class MemoryMenuController: NSObject {
             options.privacy = true
         }
         let previous = board
+        // A width learned while the old layout was occluded may be too
+        // narrow even for the first reading of a newly selected style.
+        if options.stripStyle != previous.options.stripStyle || preferences.layout != previous.layout {
+            fittingWidth = nil
+        }
         // Follow a new resident model, but keep an explicit choice while the
         // current model is still loaded and the user hasn't pressed Load.
         if let id = sample.model?.id, id != previous.sample.model?.id { pickedModelID = id }
@@ -255,9 +262,9 @@ final class MemoryMenuController: NSObject {
         let edge = button.window?.frame.maxX ?? rect.maxX
         let space = rect.width > 0 && edge > rect.minX ? edge - rect.minX - 20 : 220
         let width = min(380, max(24, space), fittingWidth ?? .infinity)
-        let strip = MemoryStrip(board, width: width, update: updateVersion != nil)
+        let strip = MemoryStrip(board, width: width, update: visibleUpdate != nil)
         guard strip != lastStrip else { return }
-        if lastStrip?.groups != strip.groups || lastStrip?.warning != strip.warning ||
+        if lastStrip?.groups != strip.groups || lastStrip?.icon != strip.icon ||
             lastStrip?.update != strip.update || lastStrip?.labeled != strip.labeled {
             button.image = strip.image()
         }

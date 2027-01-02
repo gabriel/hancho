@@ -1,8 +1,8 @@
 # Hancho in the macOS menu bar
 
-Click the memory chip to open the panel, even while another app is in front.
-Click the chip again or click outside the panel to close it. You can also
-click the top edge of the screen directly above the chip. You can still
+Click Hancho’s menu bar icon to open the panel, even while another app is in front.
+Click it again or click outside the panel to close it. You can also
+click the top edge of the screen directly above the icon. You can still
 open the panel after you close the chat window. Quitting Hancho stops
 monitoring. Hide or restore the item in **Hancho → Settings → Menu Bar**.
 
@@ -34,15 +34,41 @@ the version number at the bottom.
 
 ## Reading the strip
 
-The default strip starts with the share of physical memory that is free or
-cached. When a model loads, the chip and stack icons show its allocated
-buffers and usable context window. Hover for labels and units. For example,
-**13.2G** means 13.2 GiB of buffers and **32K** means 32,768 tokens. A pair
-beside one symbol reads top to bottom. Choose **Display → Reading Style →
-Labels** for a short name above each value instead.
-A dash preserves a pin while its reading is unavailable, for example
-before the first reply. Unloading removes the model and context from the
-strip until the next load.
+Choose a style in **Hancho → Settings → Menu Bar**. Set **Preview** to
+**Current Readings** to compare your own pins, or try a sample such as
+**Loading** or **Warning + Update**. Click any row to apply that style.
+Switching styles keeps your pins and their order. The panel’s
+**Settings → Display** also has a live preview.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/menu-bar-styles-dark.webp">
+  <img src="images/menu-bar-styles.webp" width="872" alt="Five menu bar styles across 13 states. The blue row shows a pressure warning and update with 17% free memory, 8.4 GiB of model buffers and a 32K context.">
+</picture>
+
+| Style | What appears in the menu bar |
+| --- | --- |
+| Icon Only | One status symbol. Hover for readings. |
+| Compact | The first pinned value, normally the percentage of RAM that’s free or cached. |
+| Stacked (default) | The first value with up to two more beside it. With the default pins, model buffers sit above the context window next to free RAM. |
+| Standard | One symbol per source, with pairs of readings arranged top to bottom. |
+| Detailed | A short label above each value. |
+
+With model buffers pinned, Compact and Stacked show a down arrow and
+progress while a model loads. An hourglass appears while Hancho
+prepares the context. Once the model is
+loaded, the chip fills in the first three styles. A waveform indicates
+generation and a stop symbol indicates unloading. Standard and Detailed
+show activity beside the model.
+
+A triangle or octagon replaces the first icon when macOS reports warning
+or critical pressure. A dot on the icon means an update is available.
+Neither indicator takes up extra space.
+
+Hover for names and units, including pins that don’t fit. For example,
+**8.4G** means 8.4 GiB of model buffers and **32K** means 32,768 tokens.
+A dash marks an unavailable reading. Unloading removes model and context
+readings until the next load. The chat toolbar keeps its source readings
+when you choose a smaller menu bar style.
 
 The panel starts with the RAM bar, alerts and pinned readings. Click
 **Details** to see readings grouped by source. Click a card heading
@@ -142,9 +168,11 @@ Display. The back arrow returns to the same list. **Done** finishes editing.
 - Right-click a reading to pin, unpin or hide it. Hiding a reading excludes
   it from the strip, dashboard and notifications. Its pin and position
   return when you restore it in **Display → Manage Readings**.
-- Select **Icon Only**, one to five sources or **All**. A combined card
-  counts once. The first readings that fit take precedence on small screens.
-  **Show Alerts Only** filters your pins to those needing attention.
+- **Max Sources Shown** limits pins to one to five sources or **All**.
+  A combined card counts once. The first readings that fit take precedence
+  on small screens. **Show Alerts Only** filters your pins to those needing
+  attention. In Standard and Detailed, **Show Model Name** adds the name
+  when there’s room after the readings.
 - **Peak Marks** indicate session highs on capacity bars and rings. In
   **Left** mode a mark shows the least remaining space observed.
 - The footer copy button places the panel’s readings, selected model, status

@@ -124,7 +124,21 @@ struct MemoryOptions: Equatable, Codable {
     enum Clock: String, CaseIterable, Codable { case auto = "Auto", twelve = "12-hour", twentyFour = "24-hour" }
     enum Amount: String, CaseIterable, Codable { case left = "Left", used = "Used" }
     enum Time: String, CaseIterable, Codable { case relative = "Relative", exact = "Exact" }
-    enum StripStyle: String, CaseIterable, Codable { case pairs = "Pairs", labels = "Labels" }
+    enum StripStyle: String, CaseIterable, Codable {
+        case icon = "Icon Only", compact = "Compact", stacked = "Stacked"
+        // Keep the original raw values for saved layouts.
+        case pairs = "Pairs", labels = "Labels"
+
+        var title: String {
+            switch self {
+            case .pairs: "Standard"
+            case .labels: "Detailed"
+            default: rawValue
+            }
+        }
+
+        var showsSources: Bool { self == .pairs || self == .labels }
+    }
 
     var enabled = true
     var initialTab = Tab.overview
@@ -135,7 +149,7 @@ struct MemoryOptions: Equatable, Codable {
     var time = Time.relative
     var peakMarks = false
     var maxSources = 3
-    var stripStyle = StripStyle.pairs
+    var stripStyle = StripStyle.stacked
     var priorityOnly = false
     var showName = false
     var combineModel = false
@@ -202,7 +216,7 @@ struct MemoryLayoutChoice: Equatable, Codable {
 /// keeps its pin and position. One drag or checkbox change makes one undo step.
 @MainActor @Observable
 final class MemoryPreferences {
-    private static let optionsKey = "memoryMenu.options.v1"
+    private static let optionsKey = "memoryMenu.options.v2"
     private static let layoutKey = "memoryMenu.layout.v1"
     private static let logKey = "memoryMenu.logLevel"
     private let defaults: UserDefaults
@@ -221,17 +235,33 @@ final class MemoryPreferences {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         logLevel = defaults.string(forKey: Self.logKey).flatMap(MemoryEventLog.Level.init(rawValue:)) ?? .info
-        var options = defaults.data(forKey: Self.optionsKey)
-            .flatMap { try? JSONDecoder().decode(MemoryOptions.self, from: $0) } ?? MemoryOptions()
+        let saved = defaults.data(forKey: Self.optionsKey)
+        let previous = defaults.data(forKey: "memoryMenu.options.v1")
+        let initial = MemoryOptions()
+        var options = (saved ?? previous)
+            .flatMap { try? JSONDecoder().decode(MemoryOptions.self, from: $0) } ?? initial
+        var layout = defaults.data(forKey: Self.layoutKey)
+            .flatMap { try? JSONDecoder().decode(MemoryLayoutChoice.self, from: $0) } ?? MemoryLayoutChoice()
+        if saved == nil {
+            // Adopt the new style for the old default, including people who only
+            // changed unrelated options such as alerts or the panel theme.
+            if options.maxSources == 0 {
+                options.stripStyle = .icon
+                options.maxSources = initial.maxSources
+            } else if options.stripStyle != .labels {
+                let customized = layout != MemoryLayoutChoice() || options.maxSources != initial.maxSources ||
+                    options.showName || options.priorityOnly || options.combineModel || options.combineSystem
+                options.stripStyle = customized ? .pairs : initial.stripStyle
+            }
+        }
         options.setWarning(options.warning)
         options.setCritical(options.critical)
         options.priority.formUnion([.warning, .critical])
         if ![1, 2, 5, 10, 30].contains(options.refreshSeconds) { options.refreshSeconds = 2 }
-        options.maxSources = max(0, min(MemorySource.allCases.count, options.maxSources))
+        options.maxSources = max(1, min(MemorySource.allCases.count, options.maxSources))
         self.options = options
+        if saved == nil { defaults.set(try? JSONEncoder().encode(options), forKey: Self.optionsKey) }
 
-        var layout = defaults.data(forKey: Self.layoutKey)
-            .flatMap { try? JSONDecoder().decode(MemoryLayoutChoice.self, from: $0) } ?? MemoryLayoutChoice()
         var sources = Set<MemorySource>()
         var metrics = Set<MemoryMetric>()
         layout.sources = (layout.sources + MemorySource.allCases).filter { sources.insert($0).inserted }

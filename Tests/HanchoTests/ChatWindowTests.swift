@@ -6,7 +6,7 @@ import XCTest
 @testable import Hancho
 
 @MainActor final class ChatWindowTests: XCTestCase {
-    private func showChatWindow(_ window: NSWindow) {
+    private func showWindow(_ window: NSWindow) {
         // A command-line test host can be prohibited from activating its
         // windows. Inactive windows desaturate the native glass controls.
         let takingSnapshots = ProcessInfo.processInfo.environment["HANCHO_SNAPSHOTS"] != nil
@@ -36,7 +36,7 @@ import XCTest
         defer { menu.stop() }
         let window = chatWindow(workspace, menu: menu)
         window.appearance = NSAppearance(named: .darkAqua)
-        showChatWindow(window)
+        showWindow(window)
         defer { close(window) }
         try await capture(window, name: "memory-toolbar")
         try assertCompactMemoryButton(in: window)
@@ -113,7 +113,7 @@ import XCTest
                                         readSystem: { MemoryFixture.system })
         let window = chatWindow(workspace, menu: menu)
         window.appearance = NSAppearance(named: .darkAqua)
-        showChatWindow(window)
+        showWindow(window)
         defer { close(window) }
         try await capture(window, name: "memory-before-selection")
         let popover = try await openMemoryPopover(window)
@@ -185,7 +185,7 @@ import XCTest
         let menu = MemoryMenuController(workspace: workspace, updater: AppUpdater(), preferences: preferences)
         let window = chatWindow(workspace, menu: menu)
         window.appearance = NSAppearance(named: .darkAqua)
-        showChatWindow(window)
+        showWindow(window)
         defer { if window.contentViewController != nil { close(window) } }
         try await Task.sleep(for: .milliseconds(160))
         let popover = try await openMemoryPopover(window)
@@ -227,7 +227,8 @@ import XCTest
         let progress = try XCTUnwrap(menu.board.rows.first { $0.id == .buffers })
         XCTAssertEqual(progress.fraction, 0.52)
         XCTAssertEqual(progress.compact, "52%")
-        XCTAssertEqual(menu.board.chatStrip.groups.first { $0.symbol == "cpu" }?.columns, [["52%"]])
+        XCTAssertEqual(menu.board.chatStrip.groups.first { $0.symbol == "arrow.down.circle" }?.columns, [["52%"]])
+        XCTAssertFalse(menu.board.chatStrip.groups.contains { $0.symbol == "square.stack.3d.up" })
         try await capture(window, name: "memory-toolbar-loading")
         workspace.observeLoad(ModelEvent(type: .loading, fraction: 1), model: model)
         try await waitUntil { menu.board.sample.model?.loadProgress == 1 }
@@ -370,14 +371,68 @@ import XCTest
         return try XCTUnwrap(window.childWindows?.first(where: \.isVisible))
     }
 
+    // Mirror the Settings scene's hidden title bar when hosting fixture data.
+    private func settingsWindow(_ host: NSHostingController<HanchoSettings>) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 500),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.toolbarStyle = .unified
+        window.isReleasedWhenClosed = false
+        window.contentViewController = host
+        window.center()
+        return window
+    }
+
+    func testSettingsCommandPlacesWindowControlsOverTheNativeSidebar() async throws {
+        // Exercise the app's actual Settings scene as well as the fixture windows.
+        let menu = try XCTUnwrap(NSApp.mainMenu?.items.first?.submenu)
+        let index = try XCTUnwrap(menu.items.firstIndex {
+            $0.keyEquivalent == "," && $0.keyEquivalentModifierMask.contains(.command)
+        })
+        menu.performActionForItem(at: index)
+        func settingsSidebar() -> NSTableView? {
+            for window in NSApp.windows where window.isVisible {
+                guard let content = window.contentView, let split = find(NSSplitView.self, in: content),
+                      let column = split.arrangedSubviews.first,
+                      let table = find(NSTableView.self, in: column), table.numberOfRows == 6 else { continue }
+                return table
+            }
+            return nil
+        }
+        try await waitUntil { settingsSidebar() != nil }
+        let sidebar = try XCTUnwrap(settingsSidebar())
+        let window = try XCTUnwrap(sidebar.window)
+        let frame = window.frame
+        let appearance = window.appearance
+        defer {
+            window.appearance = appearance
+            window.setFrame(frame, display: false)
+            window.close()
+        }
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.setContentSize(NSSize(width: 640, height: 400))
+        sidebar.selectRowIndexes(IndexSet(integer: 4), byExtendingSelection: false)
+        try await capture(window, name: "settings-command")
+        XCTAssertEqual(sidebar.selectedRow, 4)
+        XCTAssertTrue(window.styleMask.contains([.fullSizeContentView, .resizable]))
+        XCTAssertEqual(window.titleVisibility, .hidden)
+        let close = try XCTUnwrap(window.standardWindowButton(.closeButton))
+        let control = close.convert(close.bounds, to: nil)
+        let split = try XCTUnwrap(find(NSSplitView.self, in: try XCTUnwrap(window.contentView)))
+        let column = try XCTUnwrap(split.arrangedSubviews.first)
+        XCTAssertTrue(column.convert(column.bounds, to: nil).contains(NSPoint(x: control.midX, y: control.midY)))
+        XCTAssertLessThanOrEqual(sidebar.convert(sidebar.rect(ofRow: 0), to: nil).maxY, control.minY)
+    }
+
     func testAppearanceOverrideUpdatesOpenWindowsAndReturnsToSystem() async throws {
         let defaults = UserDefaults.standard
         let previous = defaults.object(forKey: "appearance")
         defer { defaults.set(previous, forKey: "appearance") }
 
         let settings = NSHostingController(rootView: HanchoSettings(updater: AppUpdater(), workspace: nil))
-        let window = NSWindow(contentViewController: settings)
-        window.isReleasedWhenClosed = false
+        let window = settingsWindow(settings)
         window.setContentSize(NSSize(width: 640, height: 400))
         window.makeKeyAndOrderFront(nil)
         defer { close(window) }
@@ -434,10 +489,9 @@ import XCTest
         let menu = MemoryMenuController(workspace: workspace, updater: updater,
                                         preferences: MemoryPreferences(defaults: defaults))
         let settings = NSHostingController(rootView: HanchoSettings(updater: updater, workspace: workspace, menu: menu))
-        let panel = NSWindow(contentViewController: settings)
-        panel.isReleasedWhenClosed = false
+        let panel = settingsWindow(settings)
         panel.setContentSize(NSSize(width: 720, height: 500))
-        panel.makeKeyAndOrderFront(nil)
+        showWindow(panel)
         defer { close(panel) }
         try await capture(panel, name: "settings-general")
         let split = try XCTUnwrap(find(NSSplitView.self, in: settings.view))
@@ -466,6 +520,20 @@ import XCTest
         try await capture(panel, name: "settings-menu-bar")
         XCTAssertEqual(sidebar.selectedRow, 4)
         try assertMinimumSettingsLayout(settings.view)
+        XCTAssertEqual(menu.preferences.options.stripStyle, .stacked)
+        // Click the previews at the minimum width and verify both choices persist.
+        let top = try settingsFormTop(in: split)
+        try click(NSPoint(x: 580, y: top - 200), in: panel)
+        try await waitUntil { menu.preferences.options.stripStyle == .compact }
+        XCTAssertEqual(MemoryPreferences(defaults: defaults).options.stripStyle, .compact)
+        try click(NSPoint(x: 580, y: top - 242), in: panel)
+        try await waitUntil { menu.preferences.options.stripStyle == .stacked }
+        XCTAssertEqual(MemoryPreferences(defaults: defaults).options.stripStyle, .stacked)
+        panel.appearance = NSAppearance(named: .aqua)
+        panel.setContentSize(NSSize(width: 720, height: 500))
+        try await capture(panel, name: "settings-menu-bar-light")
+        panel.appearance = NSAppearance(named: .darkAqua)
+        panel.setContentSize(NSSize(width: 640, height: 400))
         sidebar.selectRowIndexes(IndexSet(integer: 5), byExtendingSelection: false)
         try await capture(panel, name: "settings-updates")
         XCTAssertEqual(sidebar.selectedRow, 5)
@@ -492,11 +560,10 @@ import XCTest
         XCTAssertTrue(api.running)
         XCTAssertNotNil(api.modelID)
         let settings = NSHostingController(rootView: HanchoSettings(updater: AppUpdater(), workspace: workspace))
-        let panel = NSWindow(contentViewController: settings)
-        panel.isReleasedWhenClosed = false
+        let panel = settingsWindow(settings)
         panel.appearance = NSAppearance(named: .aqua)
         panel.setContentSize(NSSize(width: 720, height: 560))
-        panel.makeKeyAndOrderFront(nil)
+        showWindow(panel)
         defer { close(panel) }
         try await Task.sleep(for: .milliseconds(180))
         let split = try XCTUnwrap(find(NSSplitView.self, in: settings.view))
@@ -505,9 +572,7 @@ import XCTest
         try await capture(panel, name: "settings-api")
         XCTAssertEqual(sidebar.selectedRow, 2)
         XCTAssertNil(api.codexClient)
-        // The 720 × 560 fixture places Connect to Codex in the first
-        // trailing button of the detail pane. Window coordinates include the title bar.
-        let connect = NSPoint(x: panel.frame.width - 96, y: panel.frame.height - 254)
+        let connect = NSPoint(x: panel.frame.width - 96, y: try settingsFormTop(in: split) - 222)
         try click(connect, in: panel)
         let deadline = ContinuousClock.now + .seconds(3)
         while !api.codexConfigured, api.error == nil, ContinuousClock.now < deadline {
@@ -562,7 +627,7 @@ import XCTest
         let window = chatWindow(workspace, defaults: defaults)
         let host = try XCTUnwrap(window.contentView)
         window.appearance = NSAppearance(named: .aqua)
-        showChatWindow(window)
+        showWindow(window)
         defer { close(window) }
         try assertHiddenChatSidebar(in: host, attemptToggle: true)
         let glimmer = try XCTUnwrap(workspace.models.first { $0.id == "gguf-918bf98a2073289d" })
@@ -654,22 +719,33 @@ import XCTest
         let updater = AppUpdater()
         XCTAssertFalse(updater.isConfigured, "Local builds must stay off the production update feed")
         let settings = NSHostingController(rootView: HanchoSettings(updater: updater, workspace: workspace))
-        window.contentViewController = settings
-        window.setContentSize(NSSize(width: 720, height: 500))
-        try await capture(window, name: "settings-light")
-        window.appearance = NSAppearance(named: .darkAqua)
+        window.orderOut(nil)
+        let panel = settingsWindow(settings)
+        panel.setContentSize(NSSize(width: 720, height: 500))
+        panel.appearance = NSAppearance(named: .aqua)
+        showWindow(panel)
+        defer { close(panel) }
+        try await capture(panel, name: "settings-light")
+        panel.appearance = NSAppearance(named: .darkAqua)
         let custom = root.appending(path: "Local Models")
         try FileManager.default.createDirectory(at: custom, withIntermediateDirectories: true)
         try workspace.setModelsDirectory(custom)
-        window.setContentSize(NSSize(width: 640, height: 400))
-        try await capture(window, name: "settings-general-dark")
+        panel.setContentSize(NSSize(width: 640, height: 400))
+        try await capture(panel, name: "settings-general-dark")
         try assertMinimumSettingsLayout(settings.view)
         let split = try XCTUnwrap(find(NSSplitView.self, in: settings.view))
         let sidebar = try XCTUnwrap(find(NSTableView.self, in: try XCTUnwrap(split.arrangedSubviews.first)))
         sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
-        try await capture(window, name: "settings-dark")
+        try await capture(panel, name: "settings-dark")
         try assertMinimumSettingsLayout(settings.view)
         await workspace.shutdown()
+    }
+
+    // Measure from the form itself so clicks don't depend on the title bar height.
+    private func settingsFormTop(in split: NSSplitView) throws -> CGFloat {
+        let detail = try XCTUnwrap(split.arrangedSubviews.last)
+        let document = try XCTUnwrap(find(NSScrollView.self, in: detail)?.documentView)
+        return document.convert(document.bounds, to: nil).maxY
     }
 
     // The hosting view's fitting size reflects the ideal 720-point window.
