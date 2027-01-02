@@ -15,3 +15,11 @@ Monitor the gabriel/hancho PR for codex/compact-menu-bar-styles through every au
 ## Verify the refined previews
 
 Monitor the updated head of gabriel/hancho PR #100 on codex/compact-menu-bar-styles again through all automatic checks, including runner-ci GUI tests and the hancho-ui artifact. Check the minimum-width Settings click and the loading and activity tests. Diagnose failures and coordinate with me before edits. Fix change-related failures, commit, push and monitor any updated head. Do not merge, deploy, launch apps or run GUI tests locally. Reap monitoring processes and report the tested SHA, run URL and results. This prompt is already logged.
+
+## Retry after test host signature verification
+
+Please retry only the failed Mac mini job once now. The local signed test host passed and the initial PR run passed, so investigate whether this is a transient runner issue. Continue through the new attempt and report any failure before editing. I will log this instruction.
+
+## Verify the illustrated guide and final head
+
+Recheck PR #100 on codex/compact-menu-bar-styles after the illustrated guide update. Follow every check through completion, including runner-ci hosted app tests and the hancho-ui artifact. Diagnose failures, coordinate with me before editing, fix change-related failures and monitor any new commit after pushing. Retry a transient runner failure when justified. Do not merge, deploy or launch apps or GUI tests locally. Report the final SHA, check results and run URL. This prompt is already logged.

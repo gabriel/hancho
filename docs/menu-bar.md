@@ -36,23 +36,32 @@ the version number at the bottom.
 
 Choose a style in **Hancho → Settings → Menu Bar**. Set **Preview** to
 **Current Readings** to compare your own pins, or try a sample such as
-**Loading** or **Warning + Update**. Switching styles keeps your pins and
-their order. The panel’s **Settings → Display** also has a live preview.
+**Loading** or **Warning + Update**. Click any row to apply that style.
+Switching styles keeps your pins and their order. The panel’s
+**Settings → Display** also has a live preview.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/menu-bar-styles-dark.webp">
+  <img src="images/menu-bar-styles.webp" width="872" alt="Five menu bar styles across 13 states. The blue row shows a pressure warning and update with 17% free memory, 8.4 GiB of model buffers and a 32K context.">
+</picture>
 
 | Style | What appears in the menu bar |
 | --- | --- |
 | Icon Only | One status symbol. Hover for readings. |
-| Compact (default) | The first pinned value, normally the percentage of RAM that’s free or cached. A down arrow and the loading percentage temporarily replace it while model buffers are pinned and loading. |
+| Compact (default) | The first pinned value, normally the percentage of RAM that’s free or cached. If model buffers are pinned, loading progress temporarily takes its place. |
 | Stacked | The first value with up to two more beside it. With the default pins, model buffers sit above the context window. |
 | Standard | One symbol per source, with pairs of readings arranged top to bottom. |
 | Detailed | A short label above each value. |
 
-In the first three styles, the default chip fills when a model is loaded.
-A waveform indicates generation and a stop symbol indicates unloading.
-Standard and Detailed show activity beside the model. During loading,
-progress appears before the context window is available.
-A triangle or octagon takes priority when macOS reports warning or critical
-pressure. A dot on the icon means an update is available.
+With the default pins, a down arrow means the model is loading. An
+hourglass appears while Hancho prepares the context. Once the model is
+loaded, the chip fills in the first three styles. A waveform indicates
+generation and a stop symbol indicates unloading. Standard and Detailed
+show activity beside the model.
+
+A triangle or octagon replaces the first icon when macOS reports warning
+or critical pressure. A dot on the icon means an update is available.
+Neither indicator takes up extra space.
 
 Hover for names and units, including pins that don’t fit. For example,
 **8.4G** means 8.4 GiB of model buffers and **32K** means 32,768 tokens.
