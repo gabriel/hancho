@@ -28,6 +28,8 @@ else:
     import compare, context_checks, weights
     from report_checks import CRASH_SIGNALS, unique_fields, validate_trial
 
+# Bump the suite version for incompatible prompts, scoring or measurement changes.
+CONTEXT_VERSION = 2
 TEST = dict(id="addition-v1", prompt="What is 17 + 25? Reply with only the number.",
             expected="42", max_tokens=128, think=False)
 HOST = "dist/eval-host"
@@ -53,7 +55,7 @@ class TrialInterrupted(ValueError):
 
 
 def context_test(rows):
-    return dict(id=f"context-skills-v2-{rows}", rows=rows, max_tokens=TEST["max_tokens"],
+    return dict(id=f"context-skills-v{CONTEXT_VERSION}-{rows}", rows=rows, max_tokens=TEST["max_tokens"],
                 think=TEST["think"], cases=context_checks.cases(rows))
 
 
@@ -547,13 +549,86 @@ def local_id(hardware, plan):
     return public_id(path.read_text().strip())
 
 
-def resume(path, data, models):
+# These describe the environment at the start of a run, not the eval protocol.
+BUILD_FIELDS = {"hancho_revision", "fritz_revision", "llama_cpp_revision", "macos", "macos_build",
+                "catalog_version", "import_catalog_version", "import_catalog_sha256"}
+
+
+def profile(data):
+    run = data["run"]
+    return dict(machine=data["machine"], rows=data["test"].get("rows"),
+                minimum=run.get("min_context_tokens", 0), fixed=run.get("fixed_config"),
+                shared="import_catalog_version" in run)
+
+
+def default_report(folder, data):
+    # Older default names fingerprinted the entire build. Recognize those names
+    # without accidentally adopting a user's named recheck.
+    prefix = data["machine"]["id"] + "-"
+    key = profile(data)
+    output = folder / f"{prefix}{fingerprint(key)}.json"
+    if output.exists():
+        return output
+    legacy = []
+    for path in folder.glob(f"{prefix}*.json"):
+        if not re.fullmatch("[0-9a-f]{16}", path.stem[len(prefix):]):
+            continue
+        try:
+            old = json.loads(path.read_bytes(), object_pairs_hook=unique_fields)
+            if profile(old) != key:
+                continue
+            original = {k: v for k, v in old.items() if k not in ("results", "not_run")}
+            original["run"] = old["run"] | {"id": None}
+            if path.name == f"{prefix}{fingerprint(original | {'results': []})}.json":
+                legacy.append(path)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return max(legacy, key=lambda p: p.stat().st_mtime_ns, default=output)
+
+
+def read_report(path):
+    previous = json.loads(path.read_bytes(), object_pairs_hook=unique_fields)
+    if (not isinstance(previous, dict) or not isinstance(previous.get("run"), dict)
+            or not isinstance(previous.get("machine"), dict) or not isinstance(previous.get("test"), dict)
+            or not isinstance(previous.get("results"), list) or not previous["results"]):
+        raise ValueError(f"Expected an existing chat report at {path}")
+    return previous
+
+
+def versioned_report(path, data, confirmation, plan):
+    version = data["test"]["id"]
+    if confirmation is not None and confirmation != version:
+        raise ValueError(f"Expected --confirm-version {version}")
+    if not path.exists():
+        return path, None
+    previous = read_report(path)
+    old = previous["test"].get("id")
+    if old == version:
+        return path, previous
+    if not isinstance(old, str) or profile(previous) != profile(data):
+        raise ValueError("Different machine or settings. Choose another --output or --run-id.")
+    target = path.with_name(f"{path.stem}.{version}{path.suffix}")
+    # A named run must not reuse a previously published ID for a different suite.
+    if run_id := data["run"]["id"]:
+        data["run"]["id"] = f"{run_id[:47]}-{fingerprint([run_id, version])}"
+    if target.exists():
+        return target, read_report(target)
+    message = (f"Eval changed from {old} to {version}. Keep {path} and start a new report "
+               f"with --confirm-version {version}")
+    if not plan and confirmation is None:
+        raise ValueError(message)
+    print(message, file=sys.stderr)
+    return target, None
+
+
+def protocol(report):
+    run = {k: type(v) if k in BUILD_FIELDS else v for k, v in report["run"].items()}
+    return {k: v for k, v in report.items() if k not in ("results", "not_run")} | {"run": run}
+
+
+def resume(path, data, models, previous):
     done = set()
-    if path.exists():
-        previous = json.loads(path.read_text(), object_pairs_hook=unique_fields)
-        if (not isinstance(previous, dict) or not isinstance(previous.get("run"), dict)
-                or not isinstance(previous.get("results"), list) or not previous["results"]):
-            raise ValueError(f"Expected an existing chat report at {path}")
+    if previous is not None:
         if data["run"]["id"] is None:
             data["run"]["id"] = public_id(previous["run"].get("id"))
         minimum = data["run"].get("min_context_tokens", 0)
@@ -565,9 +640,8 @@ def resume(path, data, models):
         if previous["run"].get("fixed_config") != fixed_config:
             raise ValueError("Different --kv-cache or --microbatch in the existing report. "
                              "Use a new --output or --run-id for this configuration.")
-        header = {k: v for k, v in previous.items() if k not in ("results", "not_run")}
-        if header | {"results": []} != data:
-            raise ValueError("Use a new output file for a different machine, build, run or test")
+        if profile(previous) != profile(data) or protocol(previous) != protocol(data):
+            raise ValueError("Use a new output file for a different machine, run or test")
         for row in previous["results"]:
             if not isinstance(row, dict) or not row.get("status"):
                 raise ValueError("Missing trial outcome in previous results")
@@ -650,7 +724,6 @@ def run(args):
         add_imports(models, data["run"], source)
 
     # Keep the default path stable across interruptions, including overnight.
-    # New engine, test, OS or catalog revisions automatically start another file.
     mac = data["machine"]
     # Failed loads have no measured window. Remember the request even for a named report.
     if args.min_context:
@@ -659,11 +732,15 @@ def run(args):
     if args.kv_cache:
         fixed_config = dict(kv_cache=args.kv_cache, microbatch_tokens=args.microbatch)
         data["run"]["fixed_config"] = fixed_config
-    tag = args.run_id or fingerprint(data)
     reports = Path("dist/evals/context" if args.context_rows else "dist/evals")
-    output = args.output or reports / f"{mac['id']}-{tag}.json"
-    output = output.expanduser().absolute()
-    data, done = resume(output, data, models)
+    output = args.output
+    if not output:
+        output = reports / f"{mac['id']}-{args.run_id}.json" if args.run_id else default_report(reports, data)
+    output, previous = versioned_report(output.expanduser().absolute(), data, args.confirm_version, args.plan)
+    current_run = data["run"]
+    data, done = resume(output, data, models, previous)
+    if done and current_run != data["run"]:
+        print(f"Resuming {output} · started on Hancho {data['run']['hancho_revision'][:12]}")
     remote = weights.Remote(args.remote) if args.remote else None
     pending = queue(args, directory, models, data, done, remote)
     if not pending and not done:
@@ -672,7 +749,7 @@ def run(args):
         raise ValueError(f"No matching GGUFs in {directory}. Pass a model folder or try "
                          "mise eval --download --model qwen3.5-0.8b-q4_k_m")
     print(f"{mac['id']} · {mac['chip']} · {mac['memory_bytes'] / 2**30:g} GiB · "
-          f"Hancho {data['run']['hancho_revision'][:12]} · {data['test']['id']}")
+          f"Hancho {current_run['hancho_revision'][:12]} · {data['test']['id']}")
     if args.context_rows:
         print(f"Independent checks · conversation recall, retrieval from {args.context_rows:,} parcel records, "
               "multi-step reasoning, information extraction, scheduling and debugging · 3 cases each")
@@ -732,6 +809,8 @@ def run(args):
                 wait_for_memory()
             continue
         validate_trial(data["test"], trial, args.min_context, fixed_config)
+        if args.context_rows and current_run != data["run"]:
+            trial["environment"] = {k: current_run[k] for k in sorted(BUILD_FIELDS) if k in current_run}
         data["results"].append(trial)
         if "not_run" in data:
             data["not_run"] = [r for r in data["not_run"] if r["model_id"] != key]
@@ -772,6 +851,7 @@ def main():
     parser.add_argument("--remote", help="Read weights from a Tailscale peer running mise eval-serve at host:/absolute/folder")
     parser.add_argument("--machine-id", type=public_id, help="Override the saved public alias for this Mac")
     parser.add_argument("--run-id", type=public_id, help="Use a separate run ID for a recheck")
+    parser.add_argument("--confirm-version", help="Confirm starting over with the exact new eval ID shown by --plan")
     parser.add_argument("--output", type=Path, help="Write or resume a JSON report (default under dist/evals)")
     parser.add_argument("--shared", action="store_true", help="Include standalone pins from the locked catalog")
     parser.add_argument("--import-catalog", type=Path, help="Use a trusted catalog-v2.sqlite for standalone files")

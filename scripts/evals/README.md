@@ -292,15 +292,40 @@ mise eval /Volumes/Builds/Models --download
 
 ### Find and resume a report
 
-The task prints the absolute JSON report
-path under `dist/evals/` and saves after each trial. Repeat the command to
-resume, retry a missing download or add newly installed variants. A new build,
-test, catalog, macOS version or hardware configuration gets a separate report.
-Use `--output /path/to/checks.json` to choose a file. The runner checks an
-existing report’s identity, model pins and answers before appending.
-For context runs it checks each case against the original test and
-recomputes all six scores. If validation fails, the file stays untouched.
-Use a new `--output` to recheck the model while preserving the old results.
+Repeat the command after an interruption. The runner saves each completed
+trial atomically, skips recorded models and retries unfinished work. It can
+also pick up newly installed models. The first run needs no confirmation.
+Use `--plan` to see the version and queue without starting trials.
+
+A rebuild, OS update or new catalog alone does not restart a sweep.
+The default report is selected by machine, suite, retrieval size, context
+settings and whether standalone catalog models are included. The runner
+also recognizes older build-specific filenames and selects the most
+recent matching report. It checks saved pins and trial outcomes before
+appending. Invalid results, changed pins and changed prompts under the
+same version stop the run and leave the report untouched.
+
+When a suite version changes, the runner stops before staging weights.
+Repeat the command with the exact ID it prints. For example, when upgrading
+an older suite to the current 64-row checks, run
+
+~~~sh
+mise eval --plan
+mise eval --confirm-version context-skills-v2-64
+~~~
+
+The new version starts from zero in a separate file alongside the original.
+After the first saved trial, the ordinary command resumes it. A stale
+confirmation fails. Use `--output /path/to/checks.json` or a new `--run-id`
+to start an independent recheck. For a named run, a version change also
+derives a distinct report ID so both versions can be retained.
+
+The report header records the starting environment. Context trials added
+on a different build record the later environment on the result. Smoke
+reports retain their original import format. For a single-build comparison,
+use a new run ID. When changing prompts, scoring or measurement semantics
+in incompatible ways, bump `CONTEXT_VERSION` or the smoke test ID in
+`smoke.py` so users can explicitly confirm the new version.
 
 Each Mac gets a random public alias saved under
 `~/Library/Application Support/Hancho/Evals/` (or `$HANCHO_DATA_DIR/Evals/`).

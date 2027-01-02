@@ -63,7 +63,7 @@ class EvalTaskTests(unittest.TestCase):
     def install(self, model):
         (self.models / model["file"]).write_text(model["file"])
 
-    def test_auto_alias_and_default_report_resume_across_batches_and_isolate_new_hardware_and_builds(self):
+    def test_auto_alias_resumes_across_builds_and_isolates_new_hardware(self):
         self.install(self.fast)
         self.invoke()
         [path] = Path("dist/evals/context").glob("*.json")
@@ -82,14 +82,73 @@ class EvalTaskTests(unittest.TestCase):
 
         self.revision = "b" * 40
         self.invoke("--model", "best")
+        self.assertEqual(self.measure.call_count, 2)
         self.chip = "Second chip"
         self.invoke("--model", "fast")
         runs = [json.loads(p.read_text()) for p in path.parent.glob("*.json")]
-        self.assertEqual(len({r["run"]["id"] for r in runs}), 3)
+        self.assertEqual(len({r["run"]["id"] for r in runs}), 2)
         self.assertEqual({r["machine"]["id"] for r in runs if r["machine"]["chip"] == "First chip"}, {machine})
         [other] = [r for r in runs if r["machine"]["chip"] == "Second chip"]
         self.assertNotEqual(other["machine"]["id"], machine)
         self.assertEqual(path.read_bytes(), both)
+
+    def test_legacy_report_continues_on_a_new_build_and_catalog(self):
+        self.install(self.fast)
+        self.invoke()
+        [path] = Path("dist/evals/context").glob("*.json")
+        original = json.loads(path.read_text())
+        header = original | {"results": [], "run": original["run"] | {"id": None}}
+        legacy = path.with_name(f"{original['machine']['id']}-{smoke.fingerprint(header)}.json")
+        path.rename(legacy)
+        self.revision = "b" * 40
+        self.install(self.best)
+        with patch.object(compare, "output", return_value=json.dumps(dict(version=8, models=[self.fast, self.best]))):
+            self.invoke()
+            self.invoke()
+        self.assertEqual([call.args[1] for call in self.measure.call_args_list], ["fast", "best"])
+        resumed = json.loads(legacy.read_text())
+        self.assertEqual(resumed["run"], original["run"])
+        self.assertEqual(resumed["results"][0], original["results"][0])
+        self.assertEqual(len(resumed["results"]), 2)
+        self.assertEqual(resumed["results"][1]["environment"]["hancho_revision"], self.revision)
+        self.assertFalse(path.exists())
+
+    def test_changed_suite_requires_exact_confirmation_once_and_preserves_old_report(self):
+        self.install(self.fast)
+        self.invoke()
+        [old] = Path("dist/evals/context").glob("*.json")
+        original = old.read_bytes()
+        with patch.object(smoke, "CONTEXT_VERSION", 3):
+            self.invoke("--plan")
+            self.assertIn("--confirm-version context-skills-v3-64", self.errors.getvalue())
+            for flags in ((), ("--confirm-version", "context-skills-v2-64")):
+                with self.assertRaises(SystemExit):
+                    self.invoke(*flags)
+            self.measure.assert_called_once()
+            self.assertEqual(list(old.parent.glob("*.json")), [old])
+            self.invoke("--confirm-version", "context-skills-v3-64")
+            self.invoke()
+            self.invoke("--confirm-version", "context-skills-v3-64")
+            self.assertEqual(self.measure.call_count, 2)
+            [new] = [path for path in old.parent.glob("*.json") if path != old]
+            self.assertEqual(json.loads(new.read_text())["test"]["id"], "context-skills-v3-64")
+            self.assertEqual(old.read_bytes(), original)
+
+    def test_named_smoke_upgrade_keeps_a_distinct_resumable_run_id(self):
+        self.install(self.fast)
+        args = ("--smoke", "--output", "check.json", "--run-id", "named")
+        self.invoke(*args)
+        original = Path("check.json").read_bytes()
+        with patch.object(smoke, "TEST", smoke.TEST | {"id": "addition-v2"}):
+            with self.assertRaises(SystemExit):
+                self.invoke(*args)
+            self.invoke(*args, "--confirm-version", "addition-v2")
+            self.invoke(*args)
+        self.assertEqual(self.measure.call_count, 2)
+        self.assertEqual(Path("check.json").read_bytes(), original)
+        updated = json.loads(Path("check.addition-v2.json").read_text())
+        self.assertNotEqual(updated["run"]["id"], "named")
+        self.assertEqual(updated["test"]["id"], "addition-v2")
 
     def test_plan_and_model_selection_do_not_start_trials_or_create_state(self):
         self.install(self.fast)
