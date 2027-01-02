@@ -172,7 +172,10 @@ done
 ~~~
 
 The eval host checks system memory, memory pressure and Metal against the
-bounded pageable budget. A refusal produces a load outcome without scores.
+bounded pageable budget. At normal pressure, exact configurations and
+automatic fitting retries can use the full recommended Metal working set
+less current allocations. The [system reserve and pressure checks](../../docs/unified-memory.md)
+still apply. A refusal produces a load outcome without scores.
 Before asking the first question, the runner checks the actual window, KV
 mode and both batch sizes. Every reply must report zero cached input
 tokens. The runner stops on any discrepancy. Without the two
@@ -454,8 +457,8 @@ Hancho checks both unified memory and Metal at the minimum context.
 The two budgets overlap. The report includes both and identifies the first
 one Hancho flagged. All 21 remaining refusals required at least 21.39 GiB
 of Metal memory at 4,096 tokens. Even with no competing allocations, this
-build's [expanded Metal budget](https://github.com/gabriel/fritz/blob/af18fd4d367c4dcb0c19d3e1692fe7953594b4df/native/chat-fit.h#L69-L78)
-allows at most 21.22 GiB on this Mac.
+historical build's [expanded Metal budget](https://github.com/gabriel/fritz/blob/af18fd4d367c4dcb0c19d3e1692fe7953594b4df/native/chat-fit.h#L69-L78)
+allowed at most 21.22 GiB on this Mac.
 
 MedGemma 4.3B Q4_K_M and Notux 46.7B Q4_0 failed to load as standalone
 files. Hancho returned a loader error for each without a memory refusal.

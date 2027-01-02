@@ -12,7 +12,7 @@ packages:
     exactVersion: 0.1.9
   Fritz:
     url: https://github.com/gabriel/fritz.git
-    revision: ef8721ce2930a7854d2569b4078a778857593ead
+    revision: 9544bb9c9761f0a56c791111f8d1154874c51b3b
 settings:
   base:
     SWIFT_VERSION: "6.0"

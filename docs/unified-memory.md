@@ -96,7 +96,7 @@ On this Mac, `sysctl hw.memsize hw.memsize_usable` gave 24.00 and
 23.48 GiB. Dividing 17.49 by 23.48 gives about 74.5%. The 528 MiB
 difference between the RAM totals also explains most of the gap between
 the host estimate (7.54 GiB, based on installed RAM) and Free+cache.
-The higher Metal allowance uses the smaller of the two estimates.
+Optional context growth uses the smaller of the two estimates.
 
 [Mach includes speculative pages in free_count](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/osfmk/kern/host.c#L816-L874)
 and [also counts them as file-backed](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/osfmk/vm/vm_resident.c#L5937-L5940).
@@ -139,7 +139,7 @@ in both checks and occupies the shared pool once.
 | Metal recommended working set | 17.76 | Apple's [performance estimate](https://developer.apple.com/documentation/metal/mtldevice/recommendedmaxworkingsetsize), 74% of RAM here. |
 | Maximum individual Metal buffer | 13.32 | [One buffer](https://developer.apple.com/documentation/metal/mtldevice/maxbufferlength). Larger models can span several. |
 | Ordinary device budget | 13.32 | Reserve 25% of the recommendation or 4 GiB, whichever is greater. |
-| Foreground retry ceiling | 15.10 | Reserve 15% of the recommendation or 2 GiB, whichever is greater, under the conditions below. |
+| Foreground retry ceiling | 17.76 | Use the full recommendation at normal pressure, subject to the system budget. |
 
 These budgets assume no existing allocations. [llama.cpp subtracts current Metal allocations](https://github.com/ggml-org/llama.cpp/blob/2bbde6cd123cb9e344cb7fe4f58746c7f28a204d/ggml/src/ggml-metal/ggml-metal-device.m#L1519-L1525).
 Its [overlapping views](https://github.com/ggml-org/llama.cpp/blob/2bbde6cd123cb9e344cb7fe4f58746c7f28a204d/ggml/src/ggml-metal/ggml-metal-device.m#L2402-L2451)
@@ -157,9 +157,11 @@ if supported. Two checks must pass.
 
 1. The combined estimate must fit within the smaller of Available and
    Host est. + 25% of RAM, with 2 GiB subtracted for the host.
-2. To exceed the ordinary Metal budget, pressure must be normal and
-   Free+cache must cover the entire device estimate. The ceiling applies
-   to that estimate. The same system reserve still applies.
+2. At normal pressure the retry can use the full recommended Metal
+   working set less existing allocations. Free+cache can be smaller than
+   the device estimate. At warning pressure the ordinary Metal limit
+   applies. Critical or unknown pressure blocks the retry. Exact GGUF
+   evaluations use these same checks for their requested configuration.
 
 Once weights are loaded, Hancho checks whether the context can grow
 before allocating it. The additional buffers must fit within **Free+cache**
@@ -225,13 +227,13 @@ varied. All sizes below are GiB.
 | Qwen4 35B IQ3, 32K | 18.06 | 15.68 | 14.92 | 15.42 | 2.29 | −0.46 | Warning | 8 |
 | Qwen4 35B IQ3, 32K standard | 18.97 | 13.20 | 15.28 | 15.78 | 2.00 | +0.88 | Critical | 0 |
 
-The 85% ceiling falls between the two 32K estimates (84.00% and 86.04%).
-It is a policy choice for foreground retries. A fresh chat still tries to
-reduce context before using this allowance. The first successful
-32K trial lacked enough free and cached pages to qualify for the higher
-limit under the new policy. The second had enough. The standard-cache
-trial stopped on the first decode. Both the cache choice and starting
-memory differed, so these numbers cannot identify a universal cutoff.
+The former 85% ceiling fell between the two 32K estimates (84.00% and
+86.04%). It also required enough free and cached pages to cover the
+device estimate, which would have excluded the first successful 32K
+trial. Both estimates fall within the current normal-pressure Metal
+ceiling. The standard-cache trial stopped on the first decode. Both
+cache choice and starting memory differed, so the figures cannot
+identify a universal cutoff.
 
 ### Reproduce the conversation
 

@@ -150,9 +150,11 @@ counter did not increase. Existing swap was already in use.
   128 and 8-bit cache first. At normal or warning pressure, the retry may
   count up to a quarter of installed RAM in additional pageable memory.
   Total availability stays within the sum of free, active and inactive pages.
-  Keep the 2 GiB host reserve. At normal pressure only,
-  if free and reclaimable pages cover the estimated device buffers, the
-  retry can reduce the Metal reserve to 15% or 2 GiB, whichever is greater.
+  Keep the 2 GiB host reserve. At normal pressure, allow the full
+  recommended Metal working set less current allocations, even when the
+  device estimate exceeds free and cached memory. At warning pressure
+  keep the ordinary Metal reserve. Critical or unknown pressure blocks
+  this retry. Exact GGUF evals apply the same limits.
   See [unified memory measurements](unified-memory.md) for the limits,
   failed loads and larger-model trials. The catalog and first pass
   continue to exclude pageable app memory.
