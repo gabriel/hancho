@@ -125,9 +125,9 @@ Only in-process chat weights appear in its catalog. No model files ship in the a
 - `mise check` checks the shared macos-release workflow and CLI pins, the Swift
   component revision, the Fritz and model catalog pins, the chat-only Rust
   feature, formatting and Clippy.
-- [`mise eval --version=2`](../scripts/evals/README.md) checks installed GGUFs on this Mac
+- [`mise eval --version=1`](../scripts/evals/README.md) checks installed GGUFs on this Mac
   with the release library and saves hardware-linked reports under `dist/evals/`.
-  Use `mise eval --version=2 --download --plan` to preview a full sweep before downloading weights.
+  Use `mise eval --version=1 --download --plan` to preview a full sweep before downloading weights.
 - [`mise eval-import /path/to/reports`](../scripts/evals/README.md#import-reports-from-another-mac)
   imports another Mac’s JSON reports into the evals page and the sibling
   `model-catalog` checkout. Add `--dry-run` to preview changes to both.

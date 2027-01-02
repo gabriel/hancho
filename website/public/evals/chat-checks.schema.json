@@ -50,6 +50,7 @@
         "id": { "$ref": "#/$defs/id" },
         "test_id": { "$ref": "#/$defs/id" },
         "machine_id": { "$ref": "#/$defs/id" },
+        "eval_version": { "$ref": "#/$defs/positive" },
         "catalog_version": { "$ref": "#/$defs/positive" },
         "import_catalog_version": { "$ref": "#/$defs/positive" },
         "import_catalog_sha256": { "$ref": "#/$defs/sha256" },
