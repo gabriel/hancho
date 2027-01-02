@@ -56,8 +56,10 @@ class EvalTaskTests(unittest.TestCase):
                     memory=dict(samples=2, startAvailable=4, minAvailable=2, startFreeAndCached=3,
                                 minFreeAndCached=1, peakPressure="normal"))
 
-    def invoke(self, *args):
-        with patch("sys.argv", ["smoke", *map(str, args)]):
+    def invoke(self, *args, version=None):
+        if version is None:
+            version = "1" if "--smoke" in args else "2"
+        with patch("sys.argv", ["smoke", version, *map(str, args)]):
             smoke.main()
 
     def install(self, model):
@@ -113,22 +115,32 @@ class EvalTaskTests(unittest.TestCase):
         self.assertEqual(resumed["results"][1]["environment"]["hancho_revision"], self.revision)
         self.assertFalse(path.exists())
 
-    def test_changed_suite_requires_exact_confirmation_once_and_preserves_old_report(self):
+    def test_version_required_before_first_run_plan_or_resume(self):
+        with patch("sys.argv", ["smoke"]), self.assertRaises(SystemExit):
+            smoke.main()
+        for flags in ((), ("--plan",), ("--smoke",)):
+            with self.assertRaises(SystemExit):
+                self.invoke(*flags, version="99")
+        self.assertFalse(Path("state").exists())
+        self.assertFalse(Path("dist").exists())
+        self.measure.assert_not_called()
+
+    def test_changed_suite_requires_current_version_and_preserves_old_report(self):
         self.install(self.fast)
         self.invoke()
         [old] = Path("dist/evals/context").glob("*.json")
         original = old.read_bytes()
         with patch.object(smoke, "CONTEXT_VERSION", 3):
-            self.invoke("--plan")
-            self.assertIn("--confirm-version context-skills-v3-64", self.errors.getvalue())
-            for flags in ((), ("--confirm-version", "context-skills-v2-64")):
-                with self.assertRaises(SystemExit):
-                    self.invoke(*flags)
+            self.invoke("--plan", version="3")
+            with self.assertRaises(SystemExit):
+                self.invoke(version="2")
+            self.assertIn("mise eval 3", self.errors.getvalue())
             self.measure.assert_called_once()
             self.assertEqual(list(old.parent.glob("*.json")), [old])
-            self.invoke("--confirm-version", "context-skills-v3-64")
-            self.invoke()
-            self.invoke("--confirm-version", "context-skills-v3-64")
+            self.invoke(version="3")
+            self.invoke(version="3")
+            with self.assertRaises(SystemExit):
+                self.invoke(version="2")
             self.assertEqual(self.measure.call_count, 2)
             [new] = [path for path in old.parent.glob("*.json") if path != old]
             self.assertEqual(json.loads(new.read_text())["test"]["id"], "context-skills-v3-64")
@@ -142,8 +154,8 @@ class EvalTaskTests(unittest.TestCase):
         with patch.object(smoke, "TEST", smoke.TEST | {"id": "addition-v2"}):
             with self.assertRaises(SystemExit):
                 self.invoke(*args)
-            self.invoke(*args, "--confirm-version", "addition-v2")
-            self.invoke(*args)
+            self.invoke(*args, version="2")
+            self.invoke(*args, version="2")
         self.assertEqual(self.measure.call_count, 2)
         self.assertEqual(Path("check.json").read_bytes(), original)
         updated = json.loads(Path("check.addition-v2.json").read_text())

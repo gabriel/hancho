@@ -595,10 +595,8 @@ def read_report(path):
     return previous
 
 
-def versioned_report(path, data, confirmation, plan):
+def versioned_report(path, data):
     version = data["test"]["id"]
-    if confirmation is not None and confirmation != version:
-        raise ValueError(f"Expected --confirm-version {version}")
     if not path.exists():
         return path, None
     previous = read_report(path)
@@ -613,11 +611,7 @@ def versioned_report(path, data, confirmation, plan):
         data["run"]["id"] = f"{run_id[:47]}-{fingerprint([run_id, version])}"
     if target.exists():
         return target, read_report(target)
-    message = (f"Eval changed from {old} to {version}. Keep {path} and start a new report "
-               f"with --confirm-version {version}")
-    if not plan and confirmation is None:
-        raise ValueError(message)
-    print(message, file=sys.stderr)
+    print(f"Eval changed from {old} to {version}. Keeping {path} and starting {target}.", file=sys.stderr)
     return target, None
 
 
@@ -736,7 +730,7 @@ def run(args):
     output = args.output
     if not output:
         output = reports / f"{mac['id']}-{args.run_id}.json" if args.run_id else default_report(reports, data)
-    output, previous = versioned_report(output.expanduser().absolute(), data, args.confirm_version, args.plan)
+    output, previous = versioned_report(output.expanduser().absolute(), data)
     current_run = data["run"]
     data, done = resume(output, data, models, previous)
     if done and current_run != data["run"]:
@@ -747,7 +741,7 @@ def run(args):
         if args.min_context:
             raise ValueError(f"No eligible GGUFs in this selection with at least {args.min_context:,} context tokens")
         raise ValueError(f"No matching GGUFs in {directory}. Pass a model folder or try "
-                         "mise eval --download --model qwen3.5-0.8b-q4_k_m")
+                         f"mise eval {args.version}{' --smoke' if args.smoke else ''} --download --model qwen3.5-0.8b-q4_k_m")
     print(f"{mac['id']} · {mac['chip']} · {mac['memory_bytes'] / 2**30:g} GiB · "
           f"Hancho {current_run['hancho_revision'][:12]} · {data['test']['id']}")
     if args.context_rows:
@@ -845,13 +839,13 @@ def run(args):
         raise SystemExit("Repeat the command to retry " + " and ".join(retries))
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(*, preflight=False):
+    parser = argparse.ArgumentParser(prog="mise eval", description=__doc__)
+    parser.add_argument("version", help=f"Required suite version ({CONTEXT_VERSION} for context, {TEST['id'].split('-v')[-1]} for smoke)")
     parser.add_argument("directory", nargs="?", type=Path, default=os.environ.get("HANCHO_MODELS_DIR") or "~/Models")
     parser.add_argument("--remote", help="Read weights from a Tailscale peer running mise eval-serve at host:/absolute/folder")
     parser.add_argument("--machine-id", type=public_id, help="Override the saved public alias for this Mac")
     parser.add_argument("--run-id", type=public_id, help="Use a separate run ID for a recheck")
-    parser.add_argument("--confirm-version", help="Confirm starting over with the exact new eval ID shown by --plan")
     parser.add_argument("--output", type=Path, help="Write or resume a JSON report (default under dist/evals)")
     parser.add_argument("--shared", action="store_true", help="Include standalone pins from the locked catalog")
     parser.add_argument("--import-catalog", type=Path, help="Use a trusted catalog-v2.sqlite for standalone files")
@@ -870,6 +864,10 @@ def main():
     parser.add_argument("--download", action="store_true", help="Stage missing weights one model at a time")
     parser.add_argument("--keep", action="store_true", help="Keep downloaded weights")
     args = parser.parse_args()
+    expected = TEST["id"].removeprefix("addition-v") if args.smoke else str(CONTEXT_VERSION)
+    if args.version != expected:
+        parser.error(f"Use mise eval {expected}{' --smoke' if args.smoke else ''} for the current suite. "
+                     "A new version starts a separate report.")
     if args.smoke:
         args.context_rows = None
     elif not 64 <= args.context_rows <= MAX_ROWS:
@@ -884,6 +882,8 @@ def main():
         parser.error("--keep requires --download or --remote")
     if args.download and not (args.shared or args.import_catalog):
         parser.error("--download requires --shared or --import-catalog")
+    if preflight:
+        return
     try:
         run(args)
     except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as error:
