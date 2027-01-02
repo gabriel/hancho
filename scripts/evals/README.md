@@ -5,12 +5,12 @@
 Use an Apple silicon Mac with macOS 15 or later, full Xcode with Swift 6.3+
 and [mise](https://mise.jdx.dev/). From a clean Hancho checkout, run the
 first two commands once, then run the task from the repository root.
-Pass `--version=2` for context checks or `--version=1 --smoke` for the addition check.
+Pass `--version=1` for either suite. Add `--smoke` for the addition check.
 
 ~~~sh
 mise trust mise.toml
 mise install
-mise eval --version=2
+mise eval --version=1
 ~~~
 
 `mise eval` builds this checkout’s release library and checks the installed
@@ -19,14 +19,14 @@ with one load per variant in a fresh process, with no app window or Ollama insta
 Pass a model folder or set `HANCHO_MODELS_DIR` to use another drive.
 
 ~~~sh
-mise eval --version=2 /Volumes/Builds/Models
+mise eval --version=1 /Volumes/Builds/Models
 ~~~
 
 On macOS, pass an existing NFS mount the same way. For example, to retry
-a sweep that recorded load errors, use a fresh run ID.
+only the models that failed to load, use the same settings as the original sweep.
 
 ~~~sh
-mise eval --version=2 /Volumes/Storage/Models --run-id nfs-retry
+mise eval --version=1 /Volumes/Storage/Models --retry-load-failures
 ~~~
 
 The evaluator reads installed GGUFs in place. If the NFS mount returns
@@ -60,8 +60,8 @@ To compare a short and a longer directory with the
 same small model, try the following commands.
 
 ~~~sh
-mise eval --version=2 ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-0.8b-q4_k_m --context-rows 64 --keep
-mise eval --version=2 ~/Models --model qwen3.5-0.8b-q4_k_m --context-rows 512
+mise eval --version=1 ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-0.8b-q4_k_m --context-rows 64 --keep
+mise eval --version=1 ~/Models --model qwen3.5-0.8b-q4_k_m --context-rows 512
 ~~~
 
 Each case sends a fresh, fixed conversation history and scores only the
@@ -119,7 +119,7 @@ models at 32K, use `--min-context 32768`. For example, these lookups use
 about 32,470 input tokens with Qwen 3 8B.
 
 ~~~sh
-mise eval --version=2 ~/Models --remote ok:/Volumes/Builds/Models --model qwen3-8b-q4_k_m --min-context 32768 --context-rows 2235
+mise eval --version=1 ~/Models --remote ok:/Volumes/Builds/Models --model qwen3-8b-q4_k_m --min-context 32768 --context-rows 2235
 ~~~
 
 The minimum applies to either test. At up to 32,768 tokens, Hancho uses
@@ -132,8 +132,8 @@ For example, try Qwen 3.5 9B at 64K and 128K. The row counts below leave
 space for the 128-token reply allowance with this model's tokenizer.
 
 ~~~sh
-mise eval --version=2 ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-9b-q4_k_m --min-context 65536 --context-rows 4430
-mise eval --version=2 ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-9b-q4_k_m --min-context 131072 --context-rows 8799
+mise eval --version=1 ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-9b-q4_k_m --min-context 65536 --context-rows 4430
+mise eval --version=1 ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-9b-q4_k_m --min-context 131072 --context-rows 8799
 ~~~
 
 The runner skips known smaller catalog windows before copying weights
@@ -165,7 +165,7 @@ for output. Run the commands from the same checkout without changing builds.
 ~~~sh
 for cache in standard q8_0; do
   for batch in 512 128; do
-    mise eval --version=2 ~/Models --model qwen3.5-9b-q4_k_m --min-context 73728 \
+    mise eval --version=1 ~/Models --model qwen3.5-9b-q4_k_m --min-context 73728 \
       --context-rows 4976 --kv-cache "$cache" --microbatch "$batch"
   done
 done
@@ -221,8 +221,8 @@ On **`mac-mini`**, pass the local folder first and the same absolute folder
 as above after the peer name. Preview the queue, then run it.
 
 ~~~sh
-mise eval --version=2 ~/Models --remote ok:/Volumes/Builds/Models --plan
-mise eval --version=2 ~/Models --remote ok:/Volumes/Builds/Models
+mise eval --version=1 ~/Models --remote ok:/Volumes/Builds/Models --plan
+mise eval --version=1 ~/Models --remote ok:/Volumes/Builds/Models
 ~~~
 
 Existing `user@host:/folder` arguments still work. The username is ignored.
@@ -243,7 +243,7 @@ variant and avoid copying its weights again, pass its catalog ID with
 trial result and are eligible again when you remove the flag.
 
 ~~~sh
-mise eval --version=2 ~/Models --remote ok:/Volumes/Builds/Models --skip-model gguf-918bf98a2073289d
+mise eval --version=1 ~/Models --remote ok:/Volumes/Builds/Models --skip-model gguf-918bf98a2073289d
 ~~~
 
 ### Download a single model
@@ -252,7 +252,7 @@ mise eval --version=2 ~/Models --remote ok:/Volumes/Builds/Models --skip-model g
 The command below keeps the model. Repeat `--model ID` for a selection.
 
 ~~~sh
-mise eval --version=2 --download --keep --model qwen3.5-0.8b-q4_k_m
+mise eval --version=1 --download --keep --model qwen3.5-0.8b-q4_k_m
 ~~~
 
 ### Preview or run a full sweep
@@ -262,8 +262,8 @@ IDs, total transfer and peak space for new weights first. The preview builds
 the tools without fetching weights, running inference or writing a report.
 
 ~~~sh
-mise eval --version=2 /Volumes/Builds/Models --download --plan
-mise eval --version=2 /Volumes/Builds/Models --download
+mise eval --version=1 /Volumes/Builds/Models --download --plan
+mise eval --version=1 /Volumes/Builds/Models --download
 ~~~
 
 - Without `--download`, automatic sweeps skip models with files missing from
@@ -297,7 +297,7 @@ Repeat the command after an interruption. The runner saves each completed
 trial atomically, skips recorded models and retries unfinished work. It can
 also pick up newly installed models. Always pass `--version`,
 including on retries and previews. Use `mise eval --help` to see current
-versions. Use `mise eval --version=2 --plan` to preview the default queue.
+versions. Use `mise eval --version=1 --plan` to preview the default queue.
 
 A rebuild, OS update or new catalog alone does not restart a sweep.
 The default report is selected by machine, suite, retrieval size, context
@@ -307,26 +307,35 @@ recent matching report. It checks saved pins and trial outcomes before
 appending. Invalid results, changed pins and changed prompts under the
 same version stop the run and leave the report untouched.
 
-A missing or stale version stops the command before building the host.
-To accept a new version, update `--version`. For example, to
-preview and run the current context checks, use
+Reports without `run.eval_version` count as version 1. The `v2` in
+`context-skills-v2-64` identifies the questions, independently of this
+version. The runner reads the old JSON without changing it and saves only
+new trials in a sibling file such as `checks.v1.json`. Keep both files
+and keep using the original command or original `--output` path.
+
+To retry only load errors and native load crashes, first preview the
+selection. Use the same machine, suite and context settings as before.
+Omit `--output` to find the latest matching default report automatically.
 
 ~~~sh
-mise eval --version=2 --plan
-mise eval --version=2
+mise eval --version=1 /Volumes/Storage/Models --output checks.json --retry-load-failures --plan
+mise eval --version=1 /Volumes/Storage/Models --output checks.json --retry-load-failures
 ~~~
 
-The new version starts from zero in a separate file alongside the original.
-After the first saved trial, repeating the same command resumes it. Use `--output /path/to/checks.json` or a new `--run-id`
-to start an independent recheck. For a named run, a version change also
-derives a distinct report ID so both versions can be retained.
+Each attempt writes only new results in a numbered file such as
+`checks.v1.retry-1.json`. Repeating the command considers the latest
+outcome for each model. Memory refusals, answer errors, completed trials
+and models never attempted are excluded. Omit the retry flag to continue
+unfinished work. Use a new `--run-id` for an independent recheck.
+
+A missing or stale version stops the command before building the host.
+Accept a new version by updating `--version`. This starts a separate report
+from zero and keeps prior versions intact. Bump `EVAL_VERSION` in `smoke.py`
+when prompts, scoring or measurement semantics become incompatible.
 
 The report header records the starting environment. Context trials added
-on a different build record the later environment on the result. Smoke
-reports retain their original import format. For a single-build comparison,
-use a new run ID. When changing prompts, scoring or measurement semantics
-in incompatible ways, bump `CONTEXT_VERSION` or the smoke test ID in
-`smoke.py` so users can explicitly confirm the new version.
+on a different build record the later environment on the result. For a
+single-build comparison, use a new run ID.
 
 Each Mac gets a random public alias saved under
 `~/Library/Application Support/Hancho/Evals/` (or `$HANCHO_DATA_DIR/Evals/`).
@@ -337,7 +346,7 @@ and `--run-id` for a distinct recheck. Choose globally unique IDs using up to
 64 lowercase letters, digits and hyphens. See `mise eval --help` for all options.
 
 ~~~sh
-mise eval --version=2 --machine-id lab-mac-02 --run-id lab-mac-02-recheck --model qwen3.5-0.8b-q4_k_m
+mise eval --version=1 --machine-id lab-mac-02 --run-id lab-mac-02-recheck --model qwen3.5-0.8b-q4_k_m
 ~~~
 
 ### Import reports from another Mac

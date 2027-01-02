@@ -56,9 +56,7 @@ class EvalTaskTests(unittest.TestCase):
                     memory=dict(samples=2, startAvailable=4, minAvailable=2, startFreeAndCached=3,
                                 minFreeAndCached=1, peakPressure="normal"))
 
-    def invoke(self, *args, version=None):
-        if version is None:
-            version = "1" if "--smoke" in args else "2"
+    def invoke(self, *args, version="1"):
         with patch("sys.argv", ["smoke", f"--version={version}", *map(str, args)]):
             smoke.main()
 
@@ -99,21 +97,55 @@ class EvalTaskTests(unittest.TestCase):
         self.invoke()
         [path] = Path("dist/evals/context").glob("*.json")
         original = json.loads(path.read_text())
+        del original["run"]["eval_version"]
         header = original | {"results": [], "run": original["run"] | {"id": None}}
         legacy = path.with_name(f"{original['machine']['id']}-{smoke.fingerprint(header)}.json")
-        path.rename(legacy)
+        path.unlink()
+        smoke.save(legacy, original)
+        before = legacy.read_bytes()
         self.revision = "b" * 40
         self.install(self.best)
         with patch.object(compare, "output", return_value=json.dumps(dict(version=8, models=[self.fast, self.best]))):
             self.invoke()
             self.invoke()
         self.assertEqual([call.args[1] for call in self.measure.call_args_list], ["fast", "best"])
-        resumed = json.loads(legacy.read_text())
-        self.assertEqual(resumed["run"], original["run"])
-        self.assertEqual(resumed["results"][0], original["results"][0])
-        self.assertEqual(len(resumed["results"]), 2)
-        self.assertEqual(resumed["results"][1]["environment"]["hancho_revision"], self.revision)
-        self.assertFalse(path.exists())
+        self.assertEqual(legacy.read_bytes(), before)
+        [continuation] = legacy.parent.glob("*.v1.json")
+        resumed = json.loads(continuation.read_text())
+        self.assertNotEqual(resumed["run"]["id"], original["run"]["id"])
+        self.assertEqual(resumed["run"]["eval_version"], 1)
+        self.assertEqual(resumed["run"]["hancho_revision"], self.revision)
+        self.assertEqual([r["model_id"] for r in resumed["results"]], ["best"])
+
+    def test_retry_only_load_failures_preserves_legacy_and_all_attempts(self):
+        self.install(self.fast)
+        self.install(self.best)
+        path = self.root / "old.json"
+        args = ("--output", path, "--smoke")
+        self.invoke(*args)
+        prior = json.loads(path.read_text())
+        del prior["run"]["eval_version"]
+        prior["results"][0].update(status="memory", resource="pressure")
+        smoke.save(path, prior)
+        original = path.read_bytes()
+        self.measure.reset_mock()
+        retry = (*args, "--retry-load-failures")
+        self.invoke(*retry, "--plan")
+        self.measure.assert_not_called()
+        self.assertFalse(list(self.root.glob("*.retry-*.json")))
+        self.invoke(*retry)
+        [first] = self.root.glob("*.retry-*.json")
+        snapshot = first.read_bytes()
+        self.assertEqual([r["model_id"] for r in json.loads(snapshot)["results"]], ["fast"])
+        def loaded(*args):
+            return self.probe(*args) | dict(status="memory", failure={"reason": "pressure"})
+        self.measure.side_effect = loaded
+        self.invoke(*retry)
+        self.invoke(*retry)
+        self.assertEqual([call.args[1] for call in self.measure.call_args_list], ["fast", "fast"])
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(first.read_bytes(), snapshot)
+        self.assertEqual(len(list(self.root.glob("*.retry-*.json"))), 2)
 
     def test_version_required_before_first_run_plan_or_resume(self):
         with patch("sys.argv", ["smoke"]), self.assertRaises(SystemExit):
@@ -130,7 +162,7 @@ class EvalTaskTests(unittest.TestCase):
         self.invoke()
         [old] = Path("dist/evals/context").glob("*.json")
         original = old.read_bytes()
-        with patch.object(smoke, "CONTEXT_VERSION", 3):
+        with patch.object(smoke, "EVAL_VERSION", 3):
             self.invoke("--plan", version="3")
             with self.assertRaises(SystemExit):
                 self.invoke(version="2")
@@ -143,7 +175,7 @@ class EvalTaskTests(unittest.TestCase):
                 self.invoke(version="2")
             self.assertEqual(self.measure.call_count, 2)
             [new] = [path for path in old.parent.glob("*.json") if path != old]
-            self.assertEqual(json.loads(new.read_text())["test"]["id"], "context-skills-v3-64")
+            self.assertEqual(json.loads(new.read_text())["run"]["eval_version"], 3)
             self.assertEqual(old.read_bytes(), original)
 
     def test_named_smoke_upgrade_keeps_a_distinct_resumable_run_id(self):
@@ -151,16 +183,16 @@ class EvalTaskTests(unittest.TestCase):
         args = ("--smoke", "--output", "check.json", "--run-id", "named")
         self.invoke(*args)
         original = Path("check.json").read_bytes()
-        with patch.object(smoke, "TEST", smoke.TEST | {"id": "addition-v2"}):
+        with patch.object(smoke, "EVAL_VERSION", 2):
             with self.assertRaises(SystemExit):
                 self.invoke(*args)
             self.invoke(*args, version="2")
             self.invoke(*args, version="2")
         self.assertEqual(self.measure.call_count, 2)
         self.assertEqual(Path("check.json").read_bytes(), original)
-        updated = json.loads(Path("check.addition-v2.json").read_text())
+        updated = json.loads(Path("check.v2.json").read_text())
         self.assertNotEqual(updated["run"]["id"], "named")
-        self.assertEqual(updated["test"]["id"], "addition-v2")
+        self.assertEqual(updated["run"]["eval_version"], 2)
 
     def test_plan_and_model_selection_do_not_start_trials_or_create_state(self):
         self.install(self.fast)
