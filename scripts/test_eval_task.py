@@ -59,7 +59,7 @@ class EvalTaskTests(unittest.TestCase):
     def invoke(self, *args, version=None):
         if version is None:
             version = "1" if "--smoke" in args else "2"
-        with patch("sys.argv", ["smoke", version, *map(str, args)]):
+        with patch("sys.argv", ["smoke", f"--version={version}", *map(str, args)]):
             smoke.main()
 
     def install(self, model):
@@ -134,7 +134,7 @@ class EvalTaskTests(unittest.TestCase):
             self.invoke("--plan", version="3")
             with self.assertRaises(SystemExit):
                 self.invoke(version="2")
-            self.assertIn("mise eval 3", self.errors.getvalue())
+            self.assertIn("mise eval --version=3", self.errors.getvalue())
             self.measure.assert_called_once()
             self.assertEqual(list(old.parent.glob("*.json")), [old])
             self.invoke(version="3")

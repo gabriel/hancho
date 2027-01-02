@@ -741,7 +741,7 @@ def run(args):
         if args.min_context:
             raise ValueError(f"No eligible GGUFs in this selection with at least {args.min_context:,} context tokens")
         raise ValueError(f"No matching GGUFs in {directory}. Pass a model folder or try "
-                         f"mise eval {args.version}{' --smoke' if args.smoke else ''} --download --model qwen3.5-0.8b-q4_k_m")
+                         f"mise eval --version={args.version}{' --smoke' if args.smoke else ''} --download --model qwen3.5-0.8b-q4_k_m")
     print(f"{mac['id']} · {mac['chip']} · {mac['memory_bytes'] / 2**30:g} GiB · "
           f"Hancho {current_run['hancho_revision'][:12]} · {data['test']['id']}")
     if args.context_rows:
@@ -841,7 +841,7 @@ def run(args):
 
 def main(*, preflight=False):
     parser = argparse.ArgumentParser(prog="mise eval", description=__doc__)
-    parser.add_argument("version", help=f"Required suite version ({CONTEXT_VERSION} for context, {TEST['id'].split('-v')[-1]} for smoke)")
+    parser.add_argument("--version", required=True, help=f"Required suite version ({CONTEXT_VERSION} for context, {TEST['id'].split('-v')[-1]} for smoke)")
     parser.add_argument("directory", nargs="?", type=Path, default=os.environ.get("HANCHO_MODELS_DIR") or "~/Models")
     parser.add_argument("--remote", help="Read weights from a Tailscale peer running mise eval-serve at host:/absolute/folder")
     parser.add_argument("--machine-id", type=public_id, help="Override the saved public alias for this Mac")
@@ -866,7 +866,7 @@ def main(*, preflight=False):
     args = parser.parse_args()
     expected = TEST["id"].removeprefix("addition-v") if args.smoke else str(CONTEXT_VERSION)
     if args.version != expected:
-        parser.error(f"Use mise eval {expected}{' --smoke' if args.smoke else ''} for the current suite. "
+        parser.error(f"Use mise eval --version={expected}{' --smoke' if args.smoke else ''} for the current suite. "
                      "A new version starts a separate report.")
     if args.smoke:
         args.context_rows = None

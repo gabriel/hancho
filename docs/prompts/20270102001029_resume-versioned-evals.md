@@ -8,9 +8,14 @@ always specify version
 
 make it an arg not a param i guess?
 
+nevermind.. make it param like --version=1
+
 ## Delegated PR monitoring
 
 Monitor the versioned-resume head of Hancho PR #102 through completion. Follow AGENTS.md, fix and push failures caused by this change, and report final checks and commit. Do not merge.
 
 
 Monitor the positional version update to Hancho PR #102 through completion. Follow AGENTS.md, fix and push failures caused by this change, and report final checks and commit. Do not merge.
+
+
+Monitor the --version flag update to Hancho PR #102 through completion. Follow AGENTS.md, fix and push failures caused by this change, and report final checks and commit. Do not merge.

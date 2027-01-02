@@ -1,5 +1,5 @@
 #!/bin/bash
-#USAGE arg "<version>" help="Required suite version (2 for context checks, 1 for --smoke)"
+#USAGE flag "--version <version>" help="Required suite version (2 for context checks, 1 for --smoke)"
 #USAGE arg "[directory]" help="Model folder (HANCHO_MODELS_DIR or ~/Models)"
 #USAGE flag "--model <id>" var=#true help="Check just this catalog ID. Repeat for multiple variants."
 #USAGE flag "--skip-model <id>" var=#true help="Leave this catalog ID out of the queue. Repeat to skip more."

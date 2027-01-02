@@ -546,7 +546,7 @@ class ChatCheckTests(unittest.TestCase):
             prior = dict(test=smoke.TEST, machine=dict(id="mac-01", chip="Test", memory_bytes=2**30),
                          run=dict(id="test", hancho_revision="a" * 40), results=[trial])
             smoke.save(report, prior)
-            args = ["smoke", "1", tmp, "--smoke", "--machine-id", "mac-01", "--run-id", "test", "--model", "tiny",
+            args = ["smoke", "--version=1", tmp, "--smoke", "--machine-id", "mac-01", "--run-id", "test", "--model", "tiny",
                     "--output", str(report)]
             catalog = dict(version=10, models=[pin])
             header = copy.deepcopy(prior) | dict(results=[])
