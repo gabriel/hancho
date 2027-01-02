@@ -132,7 +132,8 @@ With no model loaded, the chat toolbar shows the percentage of RAM that’s
 free or cached. While a model loads, the toolbar shows its progress.
 Once loaded, the toolbar shows your pinned readings, even if the menu bar
 item is off. By default it shows free RAM, model buffers and context size.
-The menu bar starts with just one reading. Choose the [menu bar style](menu-bar.md#reading-the-strip)
+The menu bar defaults to **Stacked**, with model buffers above the context
+size beside free RAM. Choose a different [menu bar style](menu-bar.md#reading-the-strip)
 in **Hancho → Settings → Menu Bar**.
 
 Click to open the same panel as the menu bar. Expand **Details** to see

@@ -712,19 +712,23 @@ extension ChatWindowTests {
         workspace.status = model
         workspace.finishInference()
         try await waitFor("Model load updates the status item") { button.toolTip?.contains("Muse Glimmer") == true }
-        let compactWidth = try XCTUnwrap(button.image?.size.width)
-        XCTAssertLessThanOrEqual(compactWidth, 55)
+        let stackedWidth = try XCTUnwrap(button.image?.size.width)
+        XCTAssertGreaterThan(stackedWidth, 55)
+        XCTAssertLessThanOrEqual(stackedWidth, 90)
         let spoken = button.toolTip
+        preferences.options.stripStyle = .compact
+        try await waitFor("Compact keeps the first pin and the full tooltip") {
+            guard let width = button.image?.size.width else { return false }
+            return width > MemoryStrip.iconWidth && width <= 55 && button.toolTip == spoken
+        }
         preferences.options.stripStyle = .icon
         try await waitFor("Icon Only keeps the model in the tooltip") {
             button.image?.size.width == MemoryStrip.iconWidth && button.toolTip == spoken
         }
         preferences.options.stripStyle = .stacked
-        try await waitFor("Stacked shows the other pins in one column") {
-            (button.image?.size.width ?? 0) > compactWidth && button.toolTip == spoken
+        try await waitFor("Stacked restores the default readings") {
+            button.image?.size.width == stackedWidth && button.toolTip == spoken
         }
-        preferences.options.stripStyle = .compact
-        try await waitFor("Compact restores the original width") { button.image?.size.width == compactWidth }
         XCTAssertEqual(preferences.layout, MemoryLayoutChoice())
         try await capture(panel, name: "menu-overview")
         XCTAssertLessThanOrEqual(panel.frame.height, menu.panelLimit)

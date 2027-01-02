@@ -73,6 +73,9 @@ struct HanchoSettings: View {
                 }
             }
             .frame(minWidth: 440, maxWidth: .infinity, maxHeight: .infinity)
+            // The traffic lights sit over the sidebar, leaving the full
+            // height of the detail column available for its own header.
+            .ignoresSafeArea(.container, edges: .top)
         }
         .font(.system(size: 14))
         .frame(minWidth: 640, idealWidth: 720, minHeight: 400, idealHeight: 500)

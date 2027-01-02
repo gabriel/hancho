@@ -149,7 +149,7 @@ struct MemoryOptions: Equatable, Codable {
     var time = Time.relative
     var peakMarks = false
     var maxSources = 3
-    var stripStyle = StripStyle.compact
+    var stripStyle = StripStyle.stacked
     var priorityOnly = false
     var showName = false
     var combineModel = false
@@ -237,20 +237,21 @@ final class MemoryPreferences {
         logLevel = defaults.string(forKey: Self.logKey).flatMap(MemoryEventLog.Level.init(rawValue:)) ?? .info
         let saved = defaults.data(forKey: Self.optionsKey)
         let previous = defaults.data(forKey: "memoryMenu.options.v1")
+        let initial = MemoryOptions()
         var options = (saved ?? previous)
-            .flatMap { try? JSONDecoder().decode(MemoryOptions.self, from: $0) } ?? MemoryOptions()
+            .flatMap { try? JSONDecoder().decode(MemoryOptions.self, from: $0) } ?? initial
         var layout = defaults.data(forKey: Self.layoutKey)
             .flatMap { try? JSONDecoder().decode(MemoryLayoutChoice.self, from: $0) } ?? MemoryLayoutChoice()
         if saved == nil {
-            // Adopt Compact for the old default, including people who only
+            // Adopt the new style for the old default, including people who only
             // changed unrelated options such as alerts or the panel theme.
             if options.maxSources == 0 {
                 options.stripStyle = .icon
-                options.maxSources = MemoryOptions().maxSources
+                options.maxSources = initial.maxSources
             } else if options.stripStyle != .labels {
-                let customized = layout != MemoryLayoutChoice() || options.maxSources != MemoryOptions().maxSources ||
+                let customized = layout != MemoryLayoutChoice() || options.maxSources != initial.maxSources ||
                     options.showName || options.priorityOnly || options.combineModel || options.combineSystem
-                options.stripStyle = customized ? .pairs : .compact
+                options.stripStyle = customized ? .pairs : initial.stripStyle
             }
         }
         options.setWarning(options.warning)

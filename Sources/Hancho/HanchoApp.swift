@@ -95,6 +95,7 @@ struct HanchoApp: App {
         }
         .defaultSize(width: 720, height: 500)
         .windowResizability(.contentMinSize)
+        .windowStyle(.hiddenTitleBar)
         .fritzWindowStyle()
 
         Window("Memory Recovery", id: "memory-recovery") {

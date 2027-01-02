@@ -16,9 +16,10 @@ import XCTest
             return MemoryPreferences(defaults: defaults)
         }
 
+        XCTAssertEqual(MemoryPreferences(defaults: defaults).options.stripStyle, .stacked)
         let original = MemoryOptions(theme: .dark, stripStyle: .pairs, warning: 45, notify: [.pressure])
         let migrated = try upgrade(original)
-        XCTAssertEqual(migrated.options.stripStyle, .compact)
+        XCTAssertEqual(migrated.options.stripStyle, .stacked)
         XCTAssertEqual(migrated.options.warning, 45)
         XCTAssertEqual(migrated.options.theme, .dark)
         XCTAssertEqual(migrated.options.notify, [.pressure])
@@ -37,22 +38,24 @@ import XCTest
         }
     }
 
-    func testCompactKeepsTheFirstPinAndExposesTheRestOnHover() throws {
+    func testDefaultStacksThreePinsAndCompactKeepsTheOthersOnHover() throws {
         let sample = MemorySample(system: MemoryFixture.system, model: try MemoryFixture.glimmer())
         var layout = MemoryLayoutChoice()
         var options = MemoryOptions()
         func board() -> MemoryBoard { MemoryBoard(sample: sample, options: options, layout: layout) }
         func strip() -> MemoryStrip { MemoryStrip(board(), width: 380) }
 
+        let stacked = strip()
+        let ram = try XCTUnwrap(board().rows.first?.compact)
+        XCTAssertEqual(stacked.groups.count, 1)
+        XCTAssertEqual(stacked.groups.first?.columns, [[ram], [MemoryReading.bytes(14_206_761_984, compact: true), "32K"]])
+        options.stripStyle = .compact
         let compact = strip()
         XCTAssertEqual(compact.groups.count, 1)
-        XCTAssertEqual(compact.groups.first?.columns, [[try XCTUnwrap(board().rows.first?.compact)]])
+        XCTAssertEqual(compact.groups.first?.columns, [[ram]])
         XCTAssertTrue(compact.spoken.contains("Model buffers"))
         XCTAssertTrue(compact.spoken.contains("Window"))
         XCTAssertEqual(board().chatStrip.groups.count, 3)
-        options.stripStyle = .stacked
-        let stacked = strip()
-        XCTAssertEqual(stacked.groups.first?.columns.last, [MemoryReading.bytes(14_206_761_984, compact: true), "32K"])
         XCTAssertEqual(stacked.spoken, compact.spoken)
         options.stripStyle = .icon
         XCTAssertTrue(strip().groups.isEmpty)

@@ -48,13 +48,14 @@ Switching styles keeps your pins and their order. The panel’s
 | Style | What appears in the menu bar |
 | --- | --- |
 | Icon Only | One status symbol. Hover for readings. |
-| Compact (default) | The first pinned value, normally the percentage of RAM that’s free or cached. If model buffers are pinned, loading progress temporarily takes its place. |
-| Stacked | The first value with up to two more beside it. With the default pins, model buffers sit above the context window. |
+| Compact | The first pinned value, normally the percentage of RAM that’s free or cached. |
+| Stacked (default) | The first value with up to two more beside it. With the default pins, model buffers sit above the context window next to free RAM. |
 | Standard | One symbol per source, with pairs of readings arranged top to bottom. |
 | Detailed | A short label above each value. |
 
-With the default pins, a down arrow means the model is loading. An
-hourglass appears while Hancho prepares the context. Once the model is
+With model buffers pinned, Compact and Stacked show a down arrow and
+progress while a model loads. An hourglass appears while Hancho
+prepares the context. Once the model is
 loaded, the chip fills in the first three styles. A waveform indicates
 generation and a stop symbol indicates unloading. Standard and Detailed
 show activity beside the model.

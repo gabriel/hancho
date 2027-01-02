@@ -23,3 +23,15 @@ Please retry only the failed Mac mini job once now. The local signed test host p
 ## Verify the illustrated guide and final head
 
 Recheck PR #100 on codex/compact-menu-bar-styles after the illustrated guide update. Follow every check through completion, including runner-ci hosted app tests and the hancho-ui artifact. Diagnose failures, coordinate with me before editing, fix change-related failures and monitor any new commit after pushing. Retry a transient runner failure when justified. Do not merge, deploy or launch apps or GUI tests locally. Report the final SHA, check results and run URL. This prompt is already logged.
+
+## Follow-up requests
+
+let’s make stacked the default and merge once checks pass.
+
+What is this bar at top of settings... are we using a native sidebar window view like skills suggest? if not we should
+
+The second screenshot shows a full-width title bar above the Settings sidebar and detail pane.
+
+## Verify the Stacked default and native Settings window
+
+Monitor the new Stacked default and native Settings window revision of gabriel/hancho PR #100 on codex/compact-menu-bar-styles through every automatic check. Verify runner-ci hosted tests, the Settings command and minimum-width interactions, and the hancho-ui artifact. Diagnose failures, coordinate with me before editing, fix any change-related failures and monitor each new push. Retry a transient infrastructure failure when justified. Do not merge or deploy. Keep app launches and GUI tests on the Mac mini. Report the tested SHA, results and run URL. This prompt is already logged.
