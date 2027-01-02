@@ -56,14 +56,16 @@ class EvalTaskTests(unittest.TestCase):
                     memory=dict(samples=2, startAvailable=4, minAvailable=2, startFreeAndCached=3,
                                 minFreeAndCached=1, peakPressure="normal"))
 
-    def invoke(self, *args):
-        with patch("sys.argv", ["smoke", *map(str, args)]):
+    def invoke(self, *args, version=None):
+        if version is None:
+            version = "1" if "--smoke" in args else "2"
+        with patch("sys.argv", ["smoke", f"--version={version}", *map(str, args)]):
             smoke.main()
 
     def install(self, model):
         (self.models / model["file"]).write_text(model["file"])
 
-    def test_auto_alias_and_default_report_resume_across_batches_and_isolate_new_hardware_and_builds(self):
+    def test_auto_alias_resumes_across_builds_and_isolates_new_hardware(self):
         self.install(self.fast)
         self.invoke()
         [path] = Path("dist/evals/context").glob("*.json")
@@ -82,14 +84,83 @@ class EvalTaskTests(unittest.TestCase):
 
         self.revision = "b" * 40
         self.invoke("--model", "best")
+        self.assertEqual(self.measure.call_count, 2)
         self.chip = "Second chip"
         self.invoke("--model", "fast")
         runs = [json.loads(p.read_text()) for p in path.parent.glob("*.json")]
-        self.assertEqual(len({r["run"]["id"] for r in runs}), 3)
+        self.assertEqual(len({r["run"]["id"] for r in runs}), 2)
         self.assertEqual({r["machine"]["id"] for r in runs if r["machine"]["chip"] == "First chip"}, {machine})
         [other] = [r for r in runs if r["machine"]["chip"] == "Second chip"]
         self.assertNotEqual(other["machine"]["id"], machine)
         self.assertEqual(path.read_bytes(), both)
+
+    def test_legacy_report_continues_on_a_new_build_and_catalog(self):
+        self.install(self.fast)
+        self.invoke()
+        [path] = Path("dist/evals/context").glob("*.json")
+        original = json.loads(path.read_text())
+        header = original | {"results": [], "run": original["run"] | {"id": None}}
+        legacy = path.with_name(f"{original['machine']['id']}-{smoke.fingerprint(header)}.json")
+        path.rename(legacy)
+        self.revision = "b" * 40
+        self.install(self.best)
+        with patch.object(compare, "output", return_value=json.dumps(dict(version=8, models=[self.fast, self.best]))):
+            self.invoke()
+            self.invoke()
+        self.assertEqual([call.args[1] for call in self.measure.call_args_list], ["fast", "best"])
+        resumed = json.loads(legacy.read_text())
+        self.assertEqual(resumed["run"], original["run"])
+        self.assertEqual(resumed["results"][0], original["results"][0])
+        self.assertEqual(len(resumed["results"]), 2)
+        self.assertEqual(resumed["results"][1]["environment"]["hancho_revision"], self.revision)
+        self.assertFalse(path.exists())
+
+    def test_version_required_before_first_run_plan_or_resume(self):
+        with patch("sys.argv", ["smoke"]), self.assertRaises(SystemExit):
+            smoke.main()
+        for flags in ((), ("--plan",), ("--smoke",)):
+            with self.assertRaises(SystemExit):
+                self.invoke(*flags, version="99")
+        self.assertFalse(Path("state").exists())
+        self.assertFalse(Path("dist").exists())
+        self.measure.assert_not_called()
+
+    def test_changed_suite_requires_current_version_and_preserves_old_report(self):
+        self.install(self.fast)
+        self.invoke()
+        [old] = Path("dist/evals/context").glob("*.json")
+        original = old.read_bytes()
+        with patch.object(smoke, "CONTEXT_VERSION", 3):
+            self.invoke("--plan", version="3")
+            with self.assertRaises(SystemExit):
+                self.invoke(version="2")
+            self.assertIn("mise eval --version=3", self.errors.getvalue())
+            self.measure.assert_called_once()
+            self.assertEqual(list(old.parent.glob("*.json")), [old])
+            self.invoke(version="3")
+            self.invoke(version="3")
+            with self.assertRaises(SystemExit):
+                self.invoke(version="2")
+            self.assertEqual(self.measure.call_count, 2)
+            [new] = [path for path in old.parent.glob("*.json") if path != old]
+            self.assertEqual(json.loads(new.read_text())["test"]["id"], "context-skills-v3-64")
+            self.assertEqual(old.read_bytes(), original)
+
+    def test_named_smoke_upgrade_keeps_a_distinct_resumable_run_id(self):
+        self.install(self.fast)
+        args = ("--smoke", "--output", "check.json", "--run-id", "named")
+        self.invoke(*args)
+        original = Path("check.json").read_bytes()
+        with patch.object(smoke, "TEST", smoke.TEST | {"id": "addition-v2"}):
+            with self.assertRaises(SystemExit):
+                self.invoke(*args)
+            self.invoke(*args, version="2")
+            self.invoke(*args, version="2")
+        self.assertEqual(self.measure.call_count, 2)
+        self.assertEqual(Path("check.json").read_bytes(), original)
+        updated = json.loads(Path("check.addition-v2.json").read_text())
+        self.assertNotEqual(updated["run"]["id"], "named")
+        self.assertEqual(updated["test"]["id"], "addition-v2")
 
     def test_plan_and_model_selection_do_not_start_trials_or_create_state(self):
         self.install(self.fast)
@@ -291,18 +362,13 @@ class EvalTaskTests(unittest.TestCase):
         self.invoke(*args)
         self.assertEqual([c.args[1] for c in self.measure.call_args_list], ["fast", "best"])
 
-    def test_bad_checksum_does_not_load_or_overwrite_that_model_or_block_other_trials(self):
+    def test_installed_files_go_directly_to_the_host(self):
         self.install(self.fast)
-        bad = self.models / self.best["file"]
-        bad.write_bytes(b"x" * self.best["size"])
-        with self.assertRaisesRegex(SystemExit, "missing or invalid weights: best"):
+        (self.models / self.best["file"]).write_bytes(b"different weights")
+        with patch.object(compare, "digest") as digest:
             self.invoke()
-        self.assertIn("Wrong size or SHA-256", self.errors.getvalue())
-        self.assertEqual(bad.read_bytes(), b"x" * self.best["size"])
-        self.assertEqual([c.args[1] for c in self.measure.call_args_list], ["fast"])
-        self.install(self.best)
-        self.invoke()
-        self.assertEqual([c.args[1] for c in self.measure.call_args_list], ["fast", "best"])
+            digest.assert_not_called()
+        self.assertCountEqual([c.args[1] for c in self.measure.call_args_list], ["fast", "best"])
 
     def test_explicit_options_allow_a_recheck_and_reject_changed_identity(self):
         self.install(self.fast)
@@ -456,6 +522,19 @@ class StagingTests(unittest.TestCase):
         self.fetch = self.enterContext(patch.object(weights, "fetch", side_effect=lambda row, p: p.write_text(p.name)))
         self.space = self.enterContext(patch.object(weights.shutil, "disk_usage", return_value=SimpleNamespace(free=2**32)))
 
+    def test_ollama_blob_name_reuses_matching_file_attribute(self):
+        path = self.root / "one.gguf"
+        info = path.stat()
+        record = dict(size=info.st_size, mtime_ns=info.st_mtime_ns, sha256=self.first["sha256"])
+        with (patch.object(subprocess, "check_output", return_value=json.dumps(record)),
+              patch.object(compare, "digest", wraps=compare.digest) as digest):
+            self.assertEqual(compare.source_digest(path), self.first["sha256"])
+            digest.assert_not_called()
+            os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns + 10**9))
+            with self.assertRaisesRegex(ValueError, "hancho verify"):
+                compare.source_digest(path)
+            digest.assert_not_called()
+
     def test_rust_model_share_over_offline_sockets(self):
         source = self.root / "Remote Models"
         source.mkdir()
@@ -473,7 +552,7 @@ class StagingTests(unittest.TestCase):
                     if item.get("executable")]
         subprocess.run([binary], cwd=source, check=True)
 
-    def test_remote_stages_and_checks_a_shard_without_a_registry(self):
+    def test_remote_stages_a_shard_without_hashing_or_using_a_registry(self):
         source = self.root / "Remote Models"
         source.mkdir()
         shard = source / "two.gguf"
@@ -495,11 +574,11 @@ class StagingTests(unittest.TestCase):
                 self.assertEqual((folder / shard.name).read_bytes(), shard.read_bytes())
             self.assertFalse(folder.exists())
             self.assertTrue(shard.exists())
-            shard.write_text("bad data")
-            with self.assertRaisesRegex(ValueError, "Wrong size or SHA-256"), weights.prepared(
-                    self.root, self.split, self.database, keep=True, remote=remote):
-                self.fail("Unverified model reached inference")
-            self.assertFalse((self.root / shard.name).exists())
+            shard.write_text("new data")
+            with (patch.object(compare, "digest") as digest,
+                  weights.prepared(self.root, self.split, self.database, keep=True, remote=remote)):
+                digest.assert_not_called()
+            self.assertEqual((self.root / shard.name).read_text(), "new data")
             self.fetch.assert_not_called()
 
     def test_remote_disconnect_discards_partial_file(self):
@@ -522,7 +601,8 @@ class StagingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 weights.Remote(address)
 
-    def test_staging_reuses_existing_shards_and_only_keeps_verified_downloads_on_request(self):
+    def test_staging_reuses_existing_shards_and_only_keeps_downloads_on_request(self):
+        digest = self.enterContext(patch.object(compare, "digest", wraps=compare.digest))
         before = (self.root / "one.gguf").stat().st_ino
         with weights.prepared(self.root, self.split, self.database) as folder:
             self.assertEqual(folder.parent, self.root)
@@ -539,13 +619,13 @@ class StagingTests(unittest.TestCase):
         with weights.prepared(self.root, self.split, self.database) as folder:
             self.assertEqual(folder, self.root)
         self.fetch.assert_not_called()
+        digest.assert_not_called()
 
-    def test_failed_checksum_and_interruption_leave_no_new_weights(self):
-        for failure, effect in [(ValueError, lambda row, p: p.write_bytes(b"bad")), (KeyboardInterrupt, KeyboardInterrupt)]:
-            self.fetch.side_effect = effect
-            with self.assertRaises(failure), weights.prepared(self.root, self.split, self.database, keep=True):
-                self.fail("Unverified model reached inference")
-            self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["catalog.sqlite", "one.gguf"])
+    def test_interrupted_transfer_leaves_no_new_weights(self):
+        self.fetch.side_effect = KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt), weights.prepared(self.root, self.split, self.database, keep=True):
+            self.fail("Interrupted transfer reached inference")
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["catalog.sqlite", "one.gguf"])
 
     def test_keep_does_not_replace_a_concurrent_installation(self):
         other = self.root / "two.gguf"

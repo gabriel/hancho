@@ -61,7 +61,7 @@ enum Action {
     Local(LocalAction),
     /// List downloadable single-file GGUFs from a public Hugging Face repository
     Lookup { repository: String },
-    /// Download and verify a GGUF from a public Hugging Face repository
+    /// Download a GGUF from a public Hugging Face repository
     Import {
         repository: String,
         /// Exact path from 'hancho lookup'
@@ -112,7 +112,7 @@ enum LocalAction {
     /// Show details for a catalog ID or inspect a GGUF or Safetensors model
     #[command(visible_alias = "inspect")]
     Show { model: String },
-    /// Download or resume a catalog model and check its SHA-256
+    /// Download or resume a catalog model
     #[command(visible_alias = "download")]
     Pull { model: String },
     /// Check the size and SHA-256 of installed weights, including every shard

@@ -24,7 +24,7 @@ anyhow = "1"
 base64 = "0.23"
 clap = { version = "4.6", features = ["derive", "env"] }
 clap_complete = "4.6"
-fritz-gguf = { git = "https://github.com/gabriel/fritz.git", rev = "b4a6de30cf9bcee199f210b37c2619cd9cc3f0b0", features = ["chat-catalog"] }
+fritz-gguf = { git = "https://github.com/gabriel/fritz.git", rev = "9544bb9c9761f0a56c791111f8d1154874c51b3b", features = ["chat-catalog"] }
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 hex = "0.4"
@@ -48,6 +48,7 @@ time = { version = "0.3", features = ["formatting"] }
 tokio = { version = "1", features = ["macros", "rt", "time", "net", "sync", "signal"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 toml_edit = { version = "0.25", features = ["serde"] }
+xattr = { version = "1.6", default-features = false }
 
 # Keep checksum verification fast for multi-gigabyte models in Debug.
 [profile.dev.package."sha2:0.11"]

@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import secrets
 import signal
 import socket
@@ -33,10 +34,25 @@ def digest(path):
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
-def weights(home, path):
+def source_digest(path):
+    # Ollama requires a content-addressed blob name, even for a local import.
+    info = path.stat()
+    try:
+        data = subprocess.check_output(["/usr/bin/xattr", "-p", "dev.fritz.Hancho.verified-sha256",
+                                        path.resolve()], stderr=subprocess.DEVNULL)
+        stamp = json.loads(data)
+        sha = stamp["sha256"]
+        if (stamp["size"] == info.st_size and stamp["mtime_ns"] == info.st_mtime_ns
+                and isinstance(sha, str) and re.fullmatch("[0-9a-f]{64}", sha)):
+            return sha
+    except (OSError, subprocess.CalledProcessError, KeyError, TypeError, ValueError):
+        pass
+    raise ValueError("Ollama requires a blob digest. Run hancho verify ID or supply --source-sha256.")
+
+
+def weights(home, path, source):
     # Ollama can rewrite a GGUF on import. Both engines open the resulting
     # blob so they see exactly the same tensors, metadata and chat template.
-    source = digest(path)
     blobs = home / "models/blobs"
     blobs.mkdir(parents=True)
     # Give Ollama a private copy. Import can update the source blob's dates.
@@ -49,10 +65,10 @@ def weights(home, path):
     [layer] = [item for item in json.loads(manifest.read_text())["layers"]
                if item["mediaType"] == "application/vnd.ollama.image.model"]
     gguf = home / "model.gguf"
-    gguf.symlink_to(blobs / layer["digest"].replace(":", "-"))
-    imported = digest(gguf)
-    if "sha256:" + imported != layer["digest"]:
-        raise ValueError("GGUF differs from the imported manifest")
+    imported = layer["digest"].removeprefix("sha256:")
+    if not re.fullmatch("[0-9a-f]{64}", imported):
+        raise ValueError("Invalid Ollama blob name")
+    gguf.symlink_to(blobs / ("sha256-" + imported))
     return gguf, source, imported, version
 
 
@@ -195,12 +211,19 @@ def output(*args, timeout=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pairs", type=int, default=10)
+    parser.add_argument("--source-sha256", help="Known SHA-256 for the Ollama source blob")
     parser.add_argument("model", type=Path)
     args = parser.parse_args()
     if args.pairs <= 0:
         parser.error("Use a positive number of pairs")
+    try:
+        source = args.source_sha256 or source_digest(args.model)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    if not re.fullmatch("[0-9a-fA-F]{64}", source):
+        parser.error("--source-sha256 requires 64 hexadecimal digits")
     with tempfile.TemporaryDirectory() as folder:
-        gguf, source, imported, version = weights(Path(folder), args.model)
+        gguf, source, imported, version = weights(Path(folder), args.model, source.lower())
         [gpu] = json.loads(output("system_profiler", "SPDisplaysDataType", "-json"))["SPDisplaysDataType"]
         report = dict(date=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                       chip=gpu["sppci_model"], gpuCores=int(gpu["sppci_cores"]),

@@ -5,11 +5,12 @@
 Use an Apple silicon Mac with macOS 15 or later, full Xcode with Swift 6.3+
 and [mise](https://mise.jdx.dev/). From a clean Hancho checkout, run the
 first two commands once, then run the task from the repository root.
+Pass `--version=2` for context checks or `--version=1 --smoke` for the addition check.
 
 ~~~sh
 mise trust mise.toml
 mise install
-mise eval
+mise eval --version=2
 ~~~
 
 `mise eval` builds this checkout’s release library and checks the installed
@@ -18,26 +19,30 @@ with one load per variant in a fresh process, with no app window or Ollama insta
 Pass a model folder or set `HANCHO_MODELS_DIR` to use another drive.
 
 ~~~sh
-mise eval /Volumes/Builds/Models
+mise eval --version=2 /Volumes/Builds/Models
 ~~~
 
 On macOS, pass an existing NFS mount the same way. For example, to retry
 a sweep that recorded load errors, use a fresh run ID.
 
 ~~~sh
-mise eval /Volumes/Storage/Models --run-id nfs-retry
+mise eval --version=2 /Volumes/Storage/Models --run-id nfs-retry
 ~~~
 
-The evaluator reads the installed GGUFs in place and verifies their size
-and SHA-256 as usual. If the NFS mount returns `ENOLCK` for a shared lock,
+The evaluator reads installed GGUFs in place. If the NFS mount returns
+`ENOLCK` for a shared lock,
 the host warns and continues without that lock. Keep the files unchanged
 on every machine until the run finishes. A conflicting lock still blocks
 loading. The app and CLI retain their usual locking requirements.
 
+`mise eval` loads installed, copied and downloaded weights without a
+separate size or SHA-256 verification pass. Use trusted sources. Catalog
+hashes in reports identify the expected files, not measured file contents.
+Run `hancho verify ID` for an explicit checksum check of an installed model.
+
 The runner prints each model’s name, quantization, size and catalog ID.
-It shows where the weights come from, checks their size and SHA-256, then
-reports loading progress, the selected context window, memory pressure
-and buffer sizes for weights, context and compute.
+It shows where the weights come from and reports loading progress, the
+selected context window, memory pressure and buffer sizes.
 Each turn shows the question, a preview of the reply, the expected answer,
 token counts and elapsed time. The final line for each model confirms that
 its result was saved. Remote copies show bytes transferred and average speed
@@ -48,15 +53,15 @@ every ten seconds. Long-running hosts print memory readings every 15 seconds.
 The default suite combines nine conversation checks with nine practical tasks.
 Retrieval uses 64 parcel records by default. Set `--context-rows` to change
 only the directory size. For a quick load and streaming test or a report for
-`mise eval-import`, run `mise eval --smoke` to ask only the
+`mise eval-import`, run `mise eval --version=1 --smoke` to ask only the
 [addition question](https://hancho.app/evals#checks).
 
 To compare a short and a longer directory with the
 same small model, try the following commands.
 
 ~~~sh
-mise eval ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-0.8b-q4_k_m --context-rows 64 --keep
-mise eval ~/Models --model qwen3.5-0.8b-q4_k_m --context-rows 512
+mise eval --version=2 ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-0.8b-q4_k_m --context-rows 64 --keep
+mise eval --version=2 ~/Models --model qwen3.5-0.8b-q4_k_m --context-rows 512
 ~~~
 
 Each case sends a fresh, fixed conversation history and scores only the
@@ -114,7 +119,7 @@ models at 32K, use `--min-context 32768`. For example, these lookups use
 about 32,470 input tokens with Qwen 3 8B.
 
 ~~~sh
-mise eval ~/Models --remote ok:/Volumes/Builds/Models --model qwen3-8b-q4_k_m --min-context 32768 --context-rows 2235
+mise eval --version=2 ~/Models --remote ok:/Volumes/Builds/Models --model qwen3-8b-q4_k_m --min-context 32768 --context-rows 2235
 ~~~
 
 The minimum applies to either test. At up to 32,768 tokens, Hancho uses
@@ -127,15 +132,15 @@ For example, try Qwen 3.5 9B at 64K and 128K. The row counts below leave
 space for the 128-token reply allowance with this model's tokenizer.
 
 ~~~sh
-mise eval ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-9b-q4_k_m --min-context 65536 --context-rows 4430
-mise eval ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-9b-q4_k_m --min-context 131072 --context-rows 8799
+mise eval --version=2 ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-9b-q4_k_m --min-context 65536 --context-rows 4430
+mise eval --version=2 ~/Models --remote ok:/Volumes/Builds/Models --model qwen3.5-9b-q4_k_m --min-context 131072 --context-rows 8799
 ~~~
 
 The runner skips known smaller catalog windows before copying weights
 and checks the window actually loaded before generating. A smaller load
 stays pending. A native memory refusal records a `memory` outcome with no
 accuracy scores. Use a new run ID to recheck a recorded refusal when more
-memory is free. Add `--keep` to retain a verified remote copy across attempts.
+memory is free. Add `--keep` to retain a remote copy across attempts.
 
 The default report path includes the minimum in its fingerprint. Reports
 store an explicit minimum in `run.min_context_tokens`, even if loading
@@ -160,7 +165,7 @@ for output. Run the commands from the same checkout without changing builds.
 ~~~sh
 for cache in standard q8_0; do
   for batch in 512 128; do
-    mise eval ~/Models --model qwen3.5-9b-q4_k_m --min-context 73728 \
+    mise eval --version=2 ~/Models --model qwen3.5-9b-q4_k_m --min-context 73728 \
       --context-rows 4976 --kv-cache "$cache" --microbatch "$batch"
   done
 done
@@ -219,8 +224,8 @@ On **`mac-mini`**, pass the local folder first and the same absolute folder
 as above after the peer name. Preview the queue, then run it.
 
 ~~~sh
-mise eval ~/Models --remote ok:/Volumes/Builds/Models --plan
-mise eval ~/Models --remote ok:/Volumes/Builds/Models
+mise eval --version=2 ~/Models --remote ok:/Volumes/Builds/Models --plan
+mise eval --version=2 ~/Models --remote ok:/Volumes/Builds/Models
 ~~~
 
 Existing `user@host:/folder` arguments still work. The username is ignored.
@@ -229,9 +234,8 @@ mounted volume is needed.
 
 The preview requests only filenames. When every selected model is already
 installed or recorded, the peer can be offline. During a run, Hancho stages the
-required remote files in the local folder, verifies their sizes and SHA-256
-checksums, and removes the copies after each trial. Use `--keep` to retain
-verified copies locally. If the connection fails, restore access and repeat
+required remote files in the local folder and removes the copies after each trial. Use `--keep` to retain
+copies locally. If the connection fails, restore access and repeat
 the command to resume completed trials. Interrupted files start over.
 
 ### Resume after an interrupted load
@@ -242,16 +246,16 @@ variant and avoid copying its weights again, pass its catalog ID with
 trial result and are eligible again when you remove the flag.
 
 ~~~sh
-mise eval ~/Models --remote ok:/Volumes/Builds/Models --skip-model gguf-918bf98a2073289d
+mise eval --version=2 ~/Models --remote ok:/Volumes/Builds/Models --skip-model gguf-918bf98a2073289d
 ~~~
 
 ### Download a single model
 
 **Starting with an empty folder?** Try a single 508 MiB download first.
-The command below keeps the verified model. Repeat `--model ID` for a selection.
+The command below keeps the model. Repeat `--model ID` for a selection.
 
 ~~~sh
-mise eval --download --keep --model qwen3.5-0.8b-q4_k_m
+mise eval --version=2 --download --keep --model qwen3.5-0.8b-q4_k_m
 ~~~
 
 ### Preview or run a full sweep
@@ -261,15 +265,15 @@ IDs, total transfer and peak space for new weights first. The preview builds
 the tools without fetching weights, running inference or writing a report.
 
 ~~~sh
-mise eval /Volumes/Builds/Models --download --plan
-mise eval /Volumes/Builds/Models --download
+mise eval --version=2 /Volumes/Builds/Models --download --plan
+mise eval --version=2 /Volumes/Builds/Models --download
 ~~~
 
 - Without `--download`, automatic sweeps skip models with files missing from
   the selected folders. With it, the task
   fetches missing files from Hugging Face or the Ollama registry, one model
   at a time. It stages them under the selected folder and removes its
-  temporary files after each trial. Add `--keep` to retain every verified
+  temporary files after each trial. Add `--keep` to retain every
   download. Existing weights stay in place. Allow an extra 1 GiB free.
 - The task runs complete local models first, then models that can be completed
   from the remote Mac, then models requiring registry downloads. Within each group,
@@ -286,21 +290,46 @@ mise eval /Volumes/Builds/Models --download
   still receive a load attempt. The task tries each missing file up to three
   times, resuming partial transfers when possible. It reports any remaining
   transfer failures separately, continues to other variants and exits with a
-  nonzero status if downloads remain outstanding. A missing file or checksum
-  mismatch leaves that variant pending. Check the named file before retrying.
+  nonzero status if downloads remain outstanding. A missing file
+  leaves that variant pending. Check the named file before retrying.
   Existing files are never overwritten.
 
 ### Find and resume a report
 
-The task prints the absolute JSON report
-path under `dist/evals/` and saves after each trial. Repeat the command to
-resume, retry a missing download or add newly installed variants. A new build,
-test, catalog, macOS version or hardware configuration gets a separate report.
-Use `--output /path/to/checks.json` to choose a file. The runner checks an
-existing report’s identity, model pins and answers before appending.
-For context runs it checks each case against the original test and
-recomputes all six scores. If validation fails, the file stays untouched.
-Use a new `--output` to recheck the model while preserving the old results.
+Repeat the command after an interruption. The runner saves each completed
+trial atomically, skips recorded models and retries unfinished work. It can
+also pick up newly installed models. Always pass `--version`,
+including on retries and previews. Use `mise eval --help` to see current
+versions. Use `mise eval --version=2 --plan` to preview the default queue.
+
+A rebuild, OS update or new catalog alone does not restart a sweep.
+The default report is selected by machine, suite, retrieval size, context
+settings and whether standalone catalog models are included. The runner
+also recognizes older build-specific filenames and selects the most
+recent matching report. It checks saved pins and trial outcomes before
+appending. Invalid results, changed pins and changed prompts under the
+same version stop the run and leave the report untouched.
+
+A missing or stale version stops the command before building the host.
+To accept a new version, update `--version`. For example, to
+preview and run the current context checks, use
+
+~~~sh
+mise eval --version=2 --plan
+mise eval --version=2
+~~~
+
+The new version starts from zero in a separate file alongside the original.
+After the first saved trial, repeating the same command resumes it. Use `--output /path/to/checks.json` or a new `--run-id`
+to start an independent recheck. For a named run, a version change also
+derives a distinct report ID so both versions can be retained.
+
+The report header records the starting environment. Context trials added
+on a different build record the later environment on the result. Smoke
+reports retain their original import format. For a single-build comparison,
+use a new run ID. When changing prompts, scoring or measurement semantics
+in incompatible ways, bump `CONTEXT_VERSION` or the smoke test ID in
+`smoke.py` so users can explicitly confirm the new version.
 
 Each Mac gets a random public alias saved under
 `~/Library/Application Support/Hancho/Evals/` (or `$HANCHO_DATA_DIR/Evals/`).
@@ -311,13 +340,13 @@ and `--run-id` for a distinct recheck. Choose globally unique IDs using up to
 64 lowercase letters, digits and hyphens. See `mise eval --help` for all options.
 
 ~~~sh
-mise eval --machine-id lab-mac-02 --run-id lab-mac-02-recheck --model qwen3.5-0.8b-q4_k_m
+mise eval --version=2 --machine-id lab-mac-02 --run-id lab-mac-02-recheck --model qwen3.5-0.8b-q4_k_m
 ~~~
 
 ### Import reports from another Mac
 
 Only [single-turn reports](../../website/public/evals/chat-checks.schema.json)
-from `mise eval --smoke` can be imported. The importer skips the `context/` subdirectory.
+from `mise eval --version=1 --smoke` can be imported. The importer skips the `context/` subdirectory.
 
 Copy the other Mac’s `dist/evals/` folder or individual JSON reports to the
 computer where you maintain the two repositories. You only need the reports.
@@ -352,14 +381,14 @@ working trees locally without committing or publishing anything.
   `catalog/data/` and rebuilds `Sources/ModelCatalog/catalog-v2.sqlite`.
   Each catalog check links back to its run.
 
-Importing the same report again makes no changes. After resuming `mise eval --smoke`,
+Importing the same report again makes no changes. After resuming `mise eval --version=1 --smoke`,
 import the updated file to add trials, including newly installed models
 previously screened out by size. Existing trials must match. For a fresh
 measurement, give `mise eval` a new `--run-id`.
 
 ### What counts as a pass
 
-- Each trial verifies file sizes and SHA-256s, waits for the native load event,
+- Each trial waits for the native load event,
   checks the API model and context, then streams each request independently. A completed stream
   must agree with the native token counts. The runner closes the host and
   saves the result before continuing.
@@ -481,8 +510,12 @@ The source models are Unsloth’s Qwen3.5
 [2B](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/blob/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf),
 [4B](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/blob/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf)
 and [9B](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/blob/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf).
-Ollama can rewrite a GGUF during import. Check the original file against
-`sourceSHA256` and the imported blob used by **both** runners against `sha256`.
+Ollama requires a SHA-256 blob name. The comparison runner reuses the
+source file’s verification attribute when size and modification time match.
+Otherwise, provide the known digest with `--source-sha256 HEX` or run
+`hancho verify ID` before starting the comparison.
+Ollama can rewrite a GGUF during import. The report records the original
+blob name in `sourceSHA256` and Ollama’s manifest digest in `sha256`.
 
 The Mac was in use during the comparison. The preliminary 2B and 4B
 batches overlapped a build and started with different amounts of memory
