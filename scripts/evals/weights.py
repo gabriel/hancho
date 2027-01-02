@@ -1,4 +1,4 @@
-"""Resolve the locked catalog and stage one verified model at a time."""
+"""Resolve the locked catalog and stage one model at a time."""
 
 from contextlib import closing, contextmanager
 from functools import cached_property
@@ -29,7 +29,7 @@ class DownloadError(RuntimeError):
 
 
 class WeightError(ValueError):
-    """Missing or corrupt files for a single pin. Do not load or overwrite them."""
+    """Files missing for a single pin."""
 
 
 class Remote:
@@ -119,14 +119,6 @@ def transfer_sizes(directory, model, remote):
     return copy, download
 
 
-def verify(directory, model):
-    for part in artifacts(model):
-        path = directory / part["filename"]
-        progress(f"Checking size and SHA-256 of {path.name}")
-        if path.stat().st_size != part["size_bytes"] or compare.digest(path) != part["sha256"]:
-            raise WeightError(f"Wrong size or SHA-256 for {path.name}")
-
-
 def download_files(path, model):
     # An alternate snapshot may add files, but cannot change a bundled pin.
     with catalog(path) as db:
@@ -166,7 +158,6 @@ def prepared(directory, model, download_from=None, keep=False, remote=None):
     copy, download = transfer_sizes(directory, model, remote)
     needed = copy + download
     if not needed:
-        verify(directory, model)
         yield directory
         return
     if download and not download_from:
@@ -190,9 +181,8 @@ def prepared(directory, model, download_from=None, keep=False, remote=None):
                     progress(f"Downloading {name} from the registry ({part['size_bytes'] / 2**30:.2f} GiB)")
                     fetch(part, staging / name)
                 fresh.append(name)
-        verify(staging, model)
         if keep:
-            progress("Keeping verified copies in the local model folder")
+            progress("Keeping copies in the local model folder")
             for name in fresh:
                 # A concurrent installation wins. Never overwrite its files.
                 os.link(staging / name, directory / name)

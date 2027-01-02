@@ -11,6 +11,7 @@ use anyhow::{Context, Result, ensure};
 use fritz_gguf::{
     catalog::{BUNDLED_VERSION, CHAT_MODELS, ChatCatalog, MAX_BYTES},
     chat::{ChatTiming, ChatWindow},
+    download::Verification,
     hugging_face, literal_text,
     native::{ContextFit, ContextOverflow, LocalMemoryWarning, Model, ModelMemory, gguf_metadata},
 };
@@ -551,7 +552,7 @@ impl Session {
                 }
                 self.catalog
                     .find(&model)?
-                    .download(&directory, emit)
+                    .download_with_verification(&directory, Verification::SizeOnly, emit)
                     .await?;
             }
             Request::Lookup { repository } => {
@@ -569,7 +570,9 @@ impl Session {
                     "Choose an absolute model directory."
                 );
                 let pin = hugging_face::resolve(&repository, &revision, &file).await?;
-                let (_, context) = pin.install(&directory, emit).await?;
+                let (_, context) = pin
+                    .install_with_verification(&directory, Verification::SizeOnly, emit)
+                    .await?;
                 emit(json!({"type":"imported","file":{
                     "path":directory.join(pin.filename()),"name":pin.name,
                     "size":pin.size,"context":context,"repository":pin.repository

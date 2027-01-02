@@ -396,7 +396,13 @@ pub async fn import(
     };
     let pin = hugging_face::resolve(repo, &revision, file).await?;
     let progress = Progress::new(out);
-    let (architecture, context) = pin.install(dir, &|event| progress.event(&event)).await?;
+    let (architecture, context) = pin
+        .install_with_verification(
+            dir,
+            fritz_gguf::download::Verification::SizeOnly,
+            &|event| progress.event(&event),
+        )
+        .await?;
     let path = dir.join(pin.filename());
     out.result(&json!({"id":pin.id,"path":path,"name":pin.name,"repository":pin.repository,
         "revision":pin.revision,"size":pin.size,"sha256":pin.sha256,"architecture":architecture,"context":context}),

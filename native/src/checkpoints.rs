@@ -1,6 +1,8 @@
 //! Session-owned directory downloads from the shared, signed chat catalog.
 use anyhow::{Result, ensure};
-use fritz_gguf::download::{Shard, download_shards, shards_present};
+use fritz_gguf::download::{
+    Shard, Verification, download_shards_with_verification, shards_present,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -85,13 +87,14 @@ impl Checkpoint {
             path.symlink_metadata()?.is_dir(),
             "Choose a model folder without a symbolic link at the download destination."
         );
-        // The downloader publishes the first weight last, after verifying
+        // The downloader publishes the first weight last, after staging
         // every companion, and resumes interrupted files on the next try.
-        download_shards(
+        download_shards_with_verification(
             &path,
             &self.repository,
             &self.revision,
             &self.shards(),
+            Verification::SizeOnly,
             emit,
         )
         .await
@@ -158,7 +161,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn checkpoint_requires_every_file_and_rechecks_existing_bytes() {
+    async fn checkpoint_requires_every_file_and_accepts_matching_sizes() {
         use sha2::{Digest, Sha256};
         let root = tempfile::tempdir().unwrap();
         let mut pin: Checkpoint = serde_json::from_value(json!({
@@ -181,13 +184,10 @@ mod tests {
             .await
             .unwrap();
         fs::write(folder.join("config.json"), b"bad").unwrap();
-        assert!(
-            pin.download(root.path(), &|_| {})
-                .await
-                .unwrap_err()
-                .to_string()
-                .contains("checksum")
-        );
+        pin.download(root.path(), &|_| {}).await.unwrap();
+        fs::write(folder.join("config.json"), b"shorter than expected").unwrap();
+        assert!(pin.download(root.path(), &|_| {}).await.is_err());
+        fs::write(folder.join("config.json"), b"abc").unwrap();
         let linked = root.path().join("linked");
         fs::create_dir(&linked).unwrap();
         std::os::unix::fs::symlink(&folder, linked.join(&pin.id)).unwrap();

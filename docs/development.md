@@ -116,7 +116,7 @@ A sibling checkout is unnecessary.
 | `FritzUpdates` | Sparkle lifecycle and update policy |
 | `FritzUpdateUI` | Channel picker, automatic-check switch and menu command |
 | `swift-settings-ui` | Native macOS Settings sidebar, forms and rows |
-| `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, verified downloads and public GGUF imports |
+| `fritz-gguf` with `chat-catalog` | In-process inference, memory fitting, resumable downloads and public GGUF imports |
 
 Keep common presentation in the [component package](https://github.com/gabriel/swift-component-catalog/tree/02d7fc790c0522fa386e3d15660ef0aa62b133f7/Sources).
 Hancho owns its scenes, app state, schema and narrow Swift-to-Rust interface.
@@ -125,9 +125,9 @@ Only in-process chat weights appear in its catalog. No model files ship in the a
 - `mise check` checks the shared macos-release workflow and CLI pins, the Swift
   component revision, the Fritz and model catalog pins, the chat-only Rust
   feature, formatting and Clippy.
-- [`mise eval`](../scripts/evals/README.md) checks installed GGUFs on this Mac
+- [`mise eval --version=2`](../scripts/evals/README.md) checks installed GGUFs on this Mac
   with the release library and saves hardware-linked reports under `dist/evals/`.
-  Use `mise eval --download --plan` to preview a full sweep before downloading weights.
+  Use `mise eval --version=2 --download --plan` to preview a full sweep before downloading weights.
 - [`mise eval-import /path/to/reports`](../scripts/evals/README.md#import-reports-from-another-mac)
   imports another Mac’s JSON reports into the evals page and the sibling
   `model-catalog` checkout. Add `--dry-run` to preview changes to both.
@@ -198,12 +198,12 @@ packages 5.3.1 and 5.3.2 respectively. Their SIL Open Font Licenses are in
 
 The shared catalog supplies [MLX and Safetensors downloads](https://github.com/gabriel/model-catalog/blob/main/docs/catalog.md#update-hancho-directory-downloads)
 alongside GGUF. Each directory pins a Hugging Face revision, file sizes and
-SHA-256 checksums. The downloader publishes the first weight last. Swift
+SHA-256 checksums. Hancho requests size-only transfers and publishes the first weight last. Swift
 checks every expected file before offering **Use Model**. Adding a compatible
 model or changing its metadata only requires publishing a new signed catalog.
 Use a new ID for changed files to preserve existing installations and chats.
 
-To exercise a real download, checksum verification and chat, run
+To exercise a real download and chat, run
 `HANCHO_TEST_PIN=mlx-qwen3-0.6b-4bit mise exec -- scripts/with-build.sh cargo test --locked --lib checkpoints::tests::download_and_chat -- --ignored --nocapture`.
 The filter matches part of an ID. Omitting it downloads all eight snapshots
 in turn (about 12 GB total). Each temporary folder is removed after its test.
