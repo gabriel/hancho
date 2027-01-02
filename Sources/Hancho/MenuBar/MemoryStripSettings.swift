@@ -12,7 +12,7 @@ enum MemoryStripExample: String, CaseIterable {
     case loaded = "Model Loaded"
     case running = "Generating"
     case stopping = "Stopping"
-    case warning = "Warning Pressure"
+    case warning = "Pressure Warning"
     case critical = "Critical Pressure"
     case update = "Update Available"
     case warningUpdate = "Warning + Update"
@@ -66,7 +66,7 @@ extension MemoryOptions.StripStyle {
     var explanation: String {
         switch self {
         case .icon: "Show only the status icon. Hover for readings."
-        case .compact: "Show the first pin or model loading progress."
+        case .compact: "Show the first pin (free RAM by default) or model loading progress."
         case .stacked: "Show the first pin with two more stacked beside it."
         case .pairs: "Group pins by source, pairing values from top to bottom."
         case .labels: "Show a short label above each pinned value."
@@ -76,23 +76,32 @@ extension MemoryOptions.StripStyle {
 
 struct MemoryStripSettings: View {
     let menu: MemoryMenuController
-    @Bindable var preferences: MemoryPreferences
-    @State private var example = MemoryStripExample.loaded
+    @State private var example: MemoryStripExample? = .loaded
 
     var body: some View {
-        SettingsForm {
+        @Bindable var preferences = menu.preferences
+        return SettingsForm {
             Section {
                 SettingsRow("Show memory in the menu bar") {
                     Toggle("Show memory in the menu bar", isOn: $preferences.options.enabled)
                         .labelsHidden().toggleStyle(.switch)
                 }
             } header: {
-                Text("Menu Bar")
+                HStack {
+                    Text("Menu Bar")
+                    Spacer()
+                    Button("Customize…") { menu.show(page: .display) }
+                        .font(.body)
+                        .controlSize(.small)
+                        .help("Choose readings, alerts and a keyboard shortcut")
+                        .disabled(!preferences.options.enabled)
+                }
             }
             Section {
                 ForEach(MemoryOptions.StripStyle.allCases, id: \.self) { style in
                     let selected = preferences.options.stripStyle == style
-                    let strip = example.strip(style)
+                    let strip = example?.strip(style) ?? MemoryStrip(menu.board, width: 240,
+                        update: menu.visibleUpdate != nil, style: style)
                     Button { preferences.options.stripStyle = style } label: {
                         HStack(spacing: 8) {
                             Image(systemName: selected ? "circle.inset.filled" : "circle")
@@ -104,6 +113,7 @@ struct MemoryStripSettings: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help(style.explanation)
                     .accessibilityLabel(style.title)
                     .accessibilityValue(strip.spoken)
                     .accessibilityHint(style.explanation)
@@ -113,22 +123,24 @@ struct MemoryStripSettings: View {
                 HStack {
                     Text("Style")
                     Spacer()
+                    Text("Preview").font(.body)
                     Picker("Preview", selection: $example) {
-                        ForEach(MemoryStripExample.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        Text("Current Readings").tag(MemoryStripExample?.none)
+                            .disabled(!preferences.options.enabled)
+                        Divider()
+                        ForEach(MemoryStripExample.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
                     }
+                    .labelsHidden()
                     .font(.body)
                     .controlSize(.small)
-                    .fixedSize()
+                    .frame(width: 154)
                 }
             } footer: {
-                Text(preferences.options.stripStyle.explanation + " Previews use sample readings.")
+                Text(preferences.options.stripStyle.explanation + (example == nil ? "" : " Previews use sample readings."))
             }
-            Section {
-                SettingsRow("Readings and alerts") {
-                    Button("Customize…") { menu.show(page: .display) }
-                        .disabled(!preferences.options.enabled)
-                }
-            }
+        }
+        .onChange(of: preferences.options.enabled) { _, enabled in
+            if !enabled, example == nil { example = .loaded }
         }
     }
 }

@@ -213,13 +213,15 @@ struct MemorySettingsView: View {
             }
             .frame(minHeight: 36)
             note(preferences.options.stripStyle.explanation)
-            if preferences.options.stripStyle != .icon {
+            if preferences.options.stripStyle.showsSources || preferences.options.stripStyle == .stacked {
                 Divider()
                 row("Max Sources Shown", "Each group counts once. The first readings that fit stay visible.") {
                     choices("Max Sources Shown", $preferences.options.maxSources, Array(1...MemorySource.allCases.count)) {
                         $0 == MemorySource.allCases.count ? "All" : "\($0)"
                     }
                 }
+            }
+            if preferences.options.stripStyle != .icon {
                 Divider()
                 row("Show Alerts Only", "Show pinned readings only while they need attention.") {
                     Toggle("Show Alerts Only", isOn: $preferences.options.priorityOnly)

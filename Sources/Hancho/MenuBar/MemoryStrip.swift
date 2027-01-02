@@ -2,11 +2,22 @@ import AppKit
 import FritzChatUI
 import SwiftUI
 
+private extension LocalModelStatus {
+    var activitySymbol: String? {
+        switch phase {
+        case .starting: (loadProgress ?? 0) >= 1 ? "hourglass" : "arrow.down.circle"
+        case .running: "waveform"
+        case .stopping: "stop.circle"
+        case .loaded: nil
+        }
+    }
+}
+
 private extension MemoryReading {
-    var shortLabel: String {
+    func shortLabel(loading: Bool) -> String {
         switch id {
-        case .ram: percent == nil || label == "Free" ? "Free" : "Used"
-        case .buffers: label == "Loading model" ? "Loading" : "Model"
+        case .ram: label
+        case .buffers: loading ? "Loading" : "Model"
         case .window: "Context"
         case .cache: "Cache"
         case .precision: "KV"
@@ -47,10 +58,20 @@ struct MemoryStrip: Equatable {
     }
 
     @MainActor
-    init(cards: [MemoryCard], model: LocalModelStatus?, pressure: DispatchSource.MemoryPressureEvent?,
+    init(cards pinned: [MemoryCard], model: LocalModelStatus?, pressure: DispatchSource.MemoryPressureEvent?,
          style: MemoryOptions.StripStyle, width: CGFloat, showName: Bool = false, update: Bool = false,
          privacy: Bool = false) {
         guard !privacy else { return }
+        var cards = pinned
+        // A load has progress but no context yet. Avoid an entire group of
+        // dashes beside progress, including when Model and Context are combined.
+        if model?.phase == .starting, model?.memory == nil,
+           cards.contains(where: { $0.readings.contains { $0.id == .buffers } }) {
+            for index in cards.indices {
+                cards[index].readings.removeAll { $0.id.source == .context }
+            }
+            cards.removeAll { $0.readings.isEmpty }
+        }
         self.update = update
         if let model { spoken += "\n\(model.toolbarName) · \(model.title)" }
         for card in cards {
@@ -67,19 +88,18 @@ struct MemoryStrip: Equatable {
         // takes a column away from the readings, even on a crowded display.
         let alert = pressure == .warning || pressure == .critical
         let loading = model?.phase == .starting ? pins.first { $0.id == .buffers } : nil
+        func symbol(_ source: MemorySource) -> String {
+            if source == .model, let activity = model?.activitySymbol { return activity }
+            return source.symbol
+        }
         if alert {
             icon = pressure == .critical ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill"
-        } else if !style.showsSources, let loading {
-            icon = loading.fraction == 1 ? "hourglass" : "arrow.down.circle"
-        } else if !style.showsSources, first.id == .ram || style == .icon {
-            switch model?.phase {
-            case .loaded: icon = "memorychip.fill"
-            case .running: icon = "waveform"
-            case .stopping: icon = "stop.circle"
-            default: break
+        } else if !style.showsSources, loading != nil || first.id == .ram || style == .icon {
+            if let model, model.phase != .starting || loading != nil {
+                icon = model.activitySymbol ?? "memorychip.fill"
             }
         } else {
-            icon = cards[0].id.symbol
+            icon = symbol(cards[0].id)
         }
         guard style != .icon else { return }
 
@@ -99,12 +119,12 @@ struct MemoryStrip: Equatable {
 
         labeled = style == .labels
         for card in cards {
-            var group = Group(symbol: card.id.symbol)
+            var group = Group(symbol: symbol(card.id))
             let count = labeled ? 1 : 2
             for start in stride(from: 0, to: card.readings.count, by: count) {
                 let first = card.readings[start]
                 let pair = card.readings[start...].prefix(count)
-                group.columns.append(labeled ? [first.shortLabel, first.compact] : pair.map(\.compact))
+                group.columns.append(labeled ? [first.shortLabel(loading: loading != nil), first.compact] : pair.map(\.compact))
             }
             if !fit(group, remaining: &remaining) { break }
         }
@@ -134,7 +154,10 @@ struct MemoryStrip: Equatable {
                         space -= single
                     }
                 }
-                if !fitting.columns.isEmpty { groups.append(fitting); remaining = space }
+                if !fitting.columns.isEmpty {
+                    groups.append(fitting)
+                    remaining = space
+                }
                 return false
             }
         }

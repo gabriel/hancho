@@ -215,6 +215,11 @@ final class MemoryMenuController: NSObject {
             options.privacy = true
         }
         let previous = board
+        // A width learned while the old layout was occluded may be too
+        // narrow even for the first reading of a newly selected style.
+        if options.stripStyle != previous.options.stripStyle || preferences.layout != previous.layout {
+            fittingWidth = nil
+        }
         // Follow a new resident model, but keep an explicit choice while the
         // current model is still loaded and the user hasn't pressed Load.
         if let id = sample.model?.id, id != previous.sample.model?.id { pickedModelID = id }

@@ -59,7 +59,7 @@ struct HanchoSettings: View {
                 if selection == .general {
                     GeneralSettings()
                 } else if let menu, selection == .menuBar {
-                    MemoryStripSettings(menu: menu, preferences: menu.preferences)
+                    MemoryStripSettings(menu: menu)
                 } else if let workspace, selection != .updates {
                     if selection == .localAPI {
                         LocalAPISettings(workspace: workspace)

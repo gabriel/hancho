@@ -34,10 +34,10 @@ the version number at the bottom.
 
 ## Reading the strip
 
-Choose a style in **Hancho → Settings → Menu Bar**. Use **Preview** to
-compare the same sample readings across styles, including loading, generating,
-memory pressure and an available update. The panel’s **Settings → Display**
-shows a preview with your own pins. Switching styles keeps their order.
+Choose a style in **Hancho → Settings → Menu Bar**. Set **Preview** to
+**Current Readings** to compare your own pins, or try a sample such as
+**Loading** or **Warning + Update**. Switching styles keeps your pins and
+their order. The panel’s **Settings → Display** also has a live preview.
 
 | Style | What appears in the menu bar |
 | --- | --- |
@@ -49,6 +49,8 @@ shows a preview with your own pins. Switching styles keeps their order.
 
 In the first three styles, the default chip fills when a model is loaded.
 A waveform indicates generation and a stop symbol indicates unloading.
+Standard and Detailed show activity beside the model. During loading,
+progress appears before the context window is available.
 A triangle or octagon takes priority when macOS reports warning or critical
 pressure. A dot on the icon means an update is available.
 

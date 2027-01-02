@@ -227,7 +227,8 @@ import XCTest
         let progress = try XCTUnwrap(menu.board.rows.first { $0.id == .buffers })
         XCTAssertEqual(progress.fraction, 0.52)
         XCTAssertEqual(progress.compact, "52%")
-        XCTAssertEqual(menu.board.chatStrip.groups.first { $0.symbol == "cpu" }?.columns, [["52%"]])
+        XCTAssertEqual(menu.board.chatStrip.groups.first { $0.symbol == "arrow.down.circle" }?.columns, [["52%"]])
+        XCTAssertFalse(menu.board.chatStrip.groups.contains { $0.symbol == "square.stack.3d.up" })
         try await capture(window, name: "memory-toolbar-loading")
         workspace.observeLoad(ModelEvent(type: .loading, fraction: 1), model: model)
         try await waitUntil { menu.board.sample.model?.loadProgress == 1 }
@@ -466,6 +467,11 @@ import XCTest
         try await capture(panel, name: "settings-menu-bar")
         XCTAssertEqual(sidebar.selectedRow, 4)
         try assertMinimumSettingsLayout(settings.view)
+        XCTAssertEqual(menu.preferences.options.stripStyle, .compact)
+        // Select Stacked from the preview end of its row at minimum width.
+        try click(NSPoint(x: 580, y: panel.frame.height - 274), in: panel)
+        try await waitUntil { menu.preferences.options.stripStyle == .stacked }
+        XCTAssertEqual(MemoryPreferences(defaults: defaults).options.stripStyle, .stacked)
         panel.appearance = NSAppearance(named: .aqua)
         panel.setContentSize(NSSize(width: 720, height: 500))
         try await capture(panel, name: "settings-menu-bar-light")

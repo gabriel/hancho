@@ -84,6 +84,14 @@ import XCTest
         layout.hidden.insert(.buffers)
         XCTAssertFalse(strip().groups.contains { $0.columns.contains(["52%"]) })
         layout.hidden.remove(.buffers)
+        options.stripStyle = .pairs
+        for combined in [false, true] {
+            options.combineModel = combined
+            XCTAssertEqual(strip().groups.map(\.symbol), ["memorychip", "arrow.down.circle"])
+            XCTAssertEqual(strip().groups.last?.columns, [["52%"]])
+            XCTAssertTrue(layout.pins.contains(.window))
+        }
+        options.stripStyle = .compact
         sample.model?.loadProgress = 1
         XCTAssertEqual(strip().icon, "hourglass")
         XCTAssertTrue(strip().spoken.contains("Preparing context"))
@@ -157,6 +165,8 @@ import XCTest
             XCTAssertEqual(combined.icon, "exclamationmark.triangle.fill")
             XCTAssertTrue(combined.update)
             XCTAssertEqual(try XCTUnwrap(combined.image()).size.width, loaded.size.width)
+            let generating = MemoryStripExample.running.strip(style)
+            XCTAssertTrue(generating.icon == "waveform" || generating.groups.contains { $0.symbol == "waveform" })
             print("Hancho \(style.title) · pressure + update · \(loaded.size.width) pt")
         }
 
