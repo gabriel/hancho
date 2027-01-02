@@ -55,7 +55,7 @@ run = "scripts/with-build.sh python3 -B scripts/benchmark-swiftdepot.py"
 
 [tasks.eval]
 alias = ["evals"]
-description = "Run the same chat check on each installed GGUF variant on this Mac"
+description = "Run 18 chat checks on each installed GGUF variant on this Mac"
 file = "scripts/evals/eval.sh"
 
 [tasks.eval-serve]

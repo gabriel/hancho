@@ -204,7 +204,7 @@ class ChatCheckTests(unittest.TestCase):
                 self.assertEqual(command.get("context"), size if size > 32768 else None)
                 self.assertEqual([m for m, _ in requests], [c["messages"] for c in test["cases"]])
                 retrieval = 3600 if size > 32768 else 600
-                self.assertEqual([t for _, t in requests], [300] * 3 + [retrieval] * 3 + [300] * 3)
+                self.assertEqual([t for _, t in requests], [300] * 3 + [retrieval] * 3 + [300] * 12)
                 self.assertLess(len(json.dumps(requests[3][0])), 1_048_576 - 1024)
 
     def test_fixed_settings_reach_the_host_and_mismatched_allocations_never_generate(self):
@@ -266,7 +266,7 @@ class ChatCheckTests(unittest.TestCase):
     def test_case_answers_follow_the_history_and_only_retrieval_scales(self):
         checks = smoke.context_test(512)["cases"]
         self.assertEqual(checks, smoke.context_test(512)["cases"])
-        self.assertEqual(len({c["id"] for c in checks}), 9)
+        self.assertEqual(len({c["id"] for c in checks}), 18)
         for check, short in zip(checks, smoke.context_test(64)["cases"], strict=True):
             turns = check["messages"]
             self.assertEqual([t["role"] for t in turns], ["user", "assistant"] * (len(turns) // 2) + ["user"])
@@ -281,7 +281,7 @@ class ChatCheckTests(unittest.TestCase):
                 self.assertEqual(short, check)
                 if check["skill"] == "conversation_recall":
                     self.assertEqual(turns[1]["content"], check["expected"])
-                else:
+                elif check["skill"] == "multi_step_reasoning":
                     parcel = turns[1]["content"].rstrip(".")
                     self.assertIn(f"{parcel} has code {check['expected']}.", turns[2]["content"])
 
@@ -313,16 +313,17 @@ class ChatCheckTests(unittest.TestCase):
         row = {}
         with patch.object(compare, "http", http), patch("sys.stderr", new_callable=io.StringIO) as log:
             smoke.probe(host, Path("/models"), "tiny", row, test=test)
-        self.assertIn("Check 9/9", log.getvalue())
+        self.assertIn("Check 18/18", log.getvalue())
         self.assertNotIn("Parcel 42 |", log.getvalue())
         self.assertEqual(requests, [c["messages"] for c in checks])
         self.assertEqual(timeouts, [smoke.WATCHDOG_SECONDS] * 3 + [smoke.RETRIEVAL_SECONDS] * 3
-                         + [smoke.WATCHDOG_SECONDS] * 3)
+                         + [smoke.WATCHDOG_SECONDS] * 12)
         self.assertEqual(row["status"], "partial")
         self.assertEqual(row["scores"], {
             "conversation_recall": dict(correct=1, scored=3, total=3, accuracy=1/3),
             "context_retrieval": dict(correct=2, scored=2, total=3, accuracy=1),
-            "multi_step_reasoning": dict(correct=3, scored=3, total=3, accuracy=1)})
+            **{skill: dict(correct=3, scored=3, total=3, accuracy=1)
+               for skill in ("multi_step_reasoning", "information_extraction", "scheduling", "debugging")}})
         self.assertEqual(row["cases"][4]["requiredTokens"], 9000)
         self.assertIn("2/2 (1 unscored)", context_checks.describe(row["scores"]))
         self.assertIn("Unscored · need 9,000 tokens", log.getvalue())
@@ -495,6 +496,7 @@ class ChatCheckTests(unittest.TestCase):
             lambda r: r["cases"][6].update(output_tokens=129),
             lambda r: r["cases"][7].update(ttft_ns=101),
             lambda r: r["cases"][8].update(input_tokens=4097),
+            lambda r: r["cases"][-1].update(answer="attempts <= 3"),
             lambda r: r["scores"]["context_retrieval"].update(correct=1234),
             lambda r: r["scores"]["conversation_recall"].update(accuracy=True),
             lambda r: r["scores"]["conversation_recall"].update(scored=1),
@@ -546,7 +548,7 @@ class ChatCheckTests(unittest.TestCase):
             prior = dict(test=smoke.TEST, machine=dict(id="mac-01", chip="Test", memory_bytes=2**30),
                          run=dict(id="test", hancho_revision="a" * 40), results=[trial])
             smoke.save(report, prior)
-            args = ["smoke", tmp, "--machine-id", "mac-01", "--run-id", "test", "--model", "tiny",
+            args = ["smoke", tmp, "--smoke", "--machine-id", "mac-01", "--run-id", "test", "--model", "tiny",
                     "--output", str(report)]
             catalog = dict(version=10, models=[pin])
             header = copy.deepcopy(prior) | dict(results=[])

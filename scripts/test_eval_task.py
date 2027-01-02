@@ -66,7 +66,7 @@ class EvalTaskTests(unittest.TestCase):
     def test_auto_alias_and_default_report_resume_across_batches_and_isolate_new_hardware_and_builds(self):
         self.install(self.fast)
         self.invoke()
-        [path] = Path("dist/evals").glob("*.json")
+        [path] = Path("dist/evals/context").glob("*.json")
         first = json.loads(path.read_text())
         machine = first["machine"]["id"]
         self.assertRegex(machine, "^mac-[0-9a-f]{16}$")
@@ -106,19 +106,24 @@ class EvalTaskTests(unittest.TestCase):
 
     def test_context_reports_resume_separately_by_size_and_leave_addition_intact(self):
         self.install(self.best)
-        self.invoke()
+        self.invoke("--smoke")
         [path] = Path("dist/evals").glob("*.json")
+        self.assertEqual(json.loads(path.read_text())["test"], smoke.TEST)
         original = path.read_bytes()
         self.invoke("--context-rows", 512, "--plan")
         self.assertIn("512 parcel records", self.log.getvalue())
         self.measure.assert_called_once()
-        self.invoke("--context-rows", 512)
+        self.invoke()
+        self.assertEqual(self.measure.call_args.args[3], smoke.context_test(64))
+        self.invoke("--context-rows", 64)
         self.invoke("--context-rows", 512)
         self.invoke("--context-rows", 1024)
-        self.assertEqual(self.measure.call_count, 3)
+        self.assertEqual(self.measure.call_count, 4)
         tests = [json.loads(p.read_text())["test"] for p in path.parent.glob("context/*.json")]
-        self.assertEqual(sorted(t["rows"] for t in tests), [512, 1024])
+        self.assertEqual(sorted(t["rows"] for t in tests), [64, 512, 1024])
         self.assertEqual(path.read_bytes(), original)
+        with self.assertRaises(SystemExit):
+            self.invoke("--smoke", "--context-rows", 64)
         for count in (0, 63, 32769):
             with self.assertRaises(SystemExit):
                 self.invoke("--context-rows", count)
@@ -140,7 +145,7 @@ class EvalTaskTests(unittest.TestCase):
             self.measure.assert_called_once()
             self.invoke("--model", "fast")
             self.assertEqual(self.measure.call_count, 2)
-            self.assertEqual(len(list(Path("dist/evals").glob("*.json"))), 2)
+            self.assertEqual(len(list(Path("dist/evals/context").glob("*.json"))), 2)
             for value in (0, -1, 262145):
                 with self.subTest(value=value), self.assertRaises(SystemExit):
                     self.invoke("--min-context", value)
@@ -202,7 +207,7 @@ class EvalTaskTests(unittest.TestCase):
                 args = ("--model", "fast", option, *flags)
                 self.invoke(*args, "--min-context", 65536)
                 if option == "--run-id":
-                    [output] = Path("dist/evals").glob("*-retry.json")
+                    [output] = Path("dist/evals/context").glob("*-retry.json")
                 else:
                     output = Path("trial.json")
                 original = output.read_bytes()
@@ -280,7 +285,7 @@ class EvalTaskTests(unittest.TestCase):
         args = ("--model", "fast", "--model", "best")
         with self.assertRaisesRegex(SystemExit, "missing or invalid weights: best"):
             self.invoke(*args)
-        [path] = Path("dist/evals").glob("*.json")
+        [path] = Path("dist/evals/context").glob("*.json")
         self.assertEqual([r["model_id"] for r in json.loads(path.read_text())["results"]], ["fast"])
         self.install(self.best)
         self.invoke(*args)
@@ -311,7 +316,7 @@ class EvalTaskTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), first)
         self.invoke("--machine-id", "known-mac", "--run-id", "retry")
         self.assertEqual(self.measure.call_count, 2)
-        [retry] = Path("dist/evals").glob("*.json")
+        [retry] = Path("dist/evals/context").glob("*.json")
         self.assertEqual(json.loads(retry.read_text())["run"]["id"], "retry")
         self.assertFalse(Path("state").exists())
 
@@ -326,7 +331,7 @@ class EvalTaskTests(unittest.TestCase):
             self.assertEqual(supplement.call_args.args[2], locked)
             with self.assertRaisesRegex(SystemExit, "retry missing downloads: best"):
                 self.invoke("--shared", "--download")
-            [path] = Path("dist/evals").glob("*.json")
+            [path] = Path("dist/evals/context").glob("*.json")
             self.assertEqual([r["model_id"] for r in json.loads(path.read_text())["results"]], ["fast"])
             self.invoke("--shared", "--download")
             self.assertEqual([r["model_id"] for r in json.loads(path.read_text())["results"]], ["fast", "best"])
@@ -346,7 +351,7 @@ class EvalTaskTests(unittest.TestCase):
             self.invoke()
         self.assertIn("SIGKILL", self.errors.getvalue())
         sleep.assert_called_once_with(1)
-        [path] = Path("dist/evals").glob("*.json")
+        [path] = Path("dist/evals/context").glob("*.json")
         self.assertEqual([r["model_id"] for r in json.loads(path.read_text())["results"]], ["fast"])
         self.invoke()
         self.assertEqual([c.args[1] for c in self.measure.call_args_list], ["best", "fast", "best"])
@@ -362,7 +367,7 @@ class EvalTaskTests(unittest.TestCase):
             self.invoke()
         self.assertIn("still critical", self.errors.getvalue())
         self.measure.assert_called_once()
-        self.assertFalse(list(Path("dist/evals").glob("*.json")))
+        self.assertFalse(list(Path("dist/evals/context").glob("*.json")))
 
     def test_interrupted_only_run_reports_zero_recorded_and_a_pending_retry(self):
         self.install(self.fast)
@@ -370,7 +375,7 @@ class EvalTaskTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "retry interrupted trials: fast"):
             self.invoke("--min-context", 32768)
         self.assertIn("Report totals · 0 recorded · 1 pending", self.log.getvalue())
-        self.assertFalse(list(Path("dist/evals").glob("*.json")))
+        self.assertFalse(list(Path("dist/evals/context").glob("*.json")))
 
     def test_skip_model_avoids_transfer_and_leaves_the_pin_pending(self):
         self.install(self.fast)
