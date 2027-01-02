@@ -460,8 +460,9 @@ class StagingTests(unittest.TestCase):
             self.assertEqual(compare.source_digest(path), self.first["sha256"])
             digest.assert_not_called()
             os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns + 10**9))
-            self.assertEqual(compare.source_digest(path), self.first["sha256"])
-            digest.assert_called_once_with(path)
+            with self.assertRaisesRegex(ValueError, "hancho verify"):
+                compare.source_digest(path)
+            digest.assert_not_called()
 
     def test_rust_model_share_over_offline_sockets(self):
         source = self.root / "Remote Models"

@@ -47,13 +47,12 @@ def source_digest(path):
             return sha
     except (OSError, subprocess.CalledProcessError, KeyError, TypeError, ValueError):
         pass
-    return digest(path)
+    raise ValueError("Ollama requires a blob digest. Run hancho verify ID or supply --source-sha256.")
 
 
-def weights(home, path):
+def weights(home, path, source):
     # Ollama can rewrite a GGUF on import. Both engines open the resulting
     # blob so they see exactly the same tensors, metadata and chat template.
-    source = source_digest(path)
     blobs = home / "models/blobs"
     blobs.mkdir(parents=True)
     # Give Ollama a private copy. Import can update the source blob's dates.
@@ -212,12 +211,19 @@ def output(*args, timeout=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pairs", type=int, default=10)
+    parser.add_argument("--source-sha256", help="Known SHA-256 for the Ollama source blob")
     parser.add_argument("model", type=Path)
     args = parser.parse_args()
     if args.pairs <= 0:
         parser.error("Use a positive number of pairs")
+    try:
+        source = args.source_sha256 or source_digest(args.model)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    if not re.fullmatch("[0-9a-fA-F]{64}", source):
+        parser.error("--source-sha256 requires 64 hexadecimal digits")
     with tempfile.TemporaryDirectory() as folder:
-        gguf, source, imported, version = weights(Path(folder), args.model)
+        gguf, source, imported, version = weights(Path(folder), args.model, source.lower())
         [gpu] = json.loads(output("system_profiler", "SPDisplaysDataType", "-json"))["SPDisplaysDataType"]
         report = dict(date=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                       chip=gpu["sppci_model"], gpuCores=int(gpu["sppci_cores"]),

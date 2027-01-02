@@ -482,7 +482,9 @@ The source models are Unsloth’s Qwen3.5
 [4B](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/blob/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf)
 and [9B](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/blob/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf).
 Ollama requires a SHA-256 blob name. The comparison runner reuses the
-source file’s matching verification attribute or computes the name on demand.
+source file’s verification attribute when size and modification time match.
+Otherwise, provide the known digest with `--source-sha256 HEX` or run
+`hancho verify ID` before starting the comparison.
 Ollama can rewrite a GGUF during import. The report records the original
 blob name in `sourceSHA256` and Ollama’s manifest digest in `sha256`.
 

@@ -40,14 +40,14 @@ hancho run qwen3.5-2b-q4_k_m "Explain the tides in two sentences."
 ~~~
 
 Use the exact ID from the last column. `pull` can resume an interrupted
-download and checks SHA-256 for new files, including split weights.
-For an installed model, `pull` reuses the `dev.fritz.Hancho.verified-sha256`
-extended attribute when size, modification time and catalog hash match.
-Use trusted storage since these attributes can be copied or edited.
-`list` recognizes installed catalog files by name and size. It also finds
-other GGUF files and MLX model folders in the model folder. Use `hancho verify ID` for a full
-checksum check of a catalog model or a Hugging Face import. This refreshes
-the attribute on filesystems that support it.
+download. `list` recognizes installed catalog files by name and size. It also
+finds other GGUF files and MLX model folders in the model folder.
+
+Hancho checks transfer sizes but does not automatically hash models. Use
+`hancho verify ID` to check every file of a catalog GGUF or Hugging Face
+import against its expected SHA-256. Each successful file check records
+the digest, size and modification time in the `dev.fritz.Hancho.verified-sha256`
+extended attribute where supported. Repeating `verify` always reads the files.
 
 `search` matches every word, ignoring case. It runs offline and sorts by
 download size. Use `--family`, `--quant`, `--installed`, `--limit` and

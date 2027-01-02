@@ -3,7 +3,10 @@ use crate::{
     output::{Output, Progress, size, terminal},
 };
 use anyhow::{Context, Result, bail, ensure};
-use fritz_gguf::{download::hash_prefix, storage};
+use fritz_gguf::{
+    download::{Verification, hash_prefix},
+    storage,
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -64,19 +67,12 @@ fn stamp(handle: &File, part: &Artifact) -> Result<Value> {
     }))
 }
 
-fn cached(handle: &File) -> Option<Value> {
-    serde_json::from_slice(&handle.get_xattr(VERIFIED).ok()??).ok()
-}
-
-async fn check(dir: &Path, parts: &[Artifact], reuse: bool) -> Result<()> {
+async fn check(dir: &Path, parts: &[Artifact]) -> Result<()> {
     for part in parts {
         let path = dir.join(&part.file);
         regular(&path, part)?;
         let handle = storage::use_file(&path)?;
         let expected = stamp(&handle, part)?;
-        if reuse && cached(&handle).as_ref() == Some(&expected) {
-            continue;
-        }
         let mut hash = Sha256::new();
         hash_prefix(&handle, part.size, &mut hash).await?;
         if !hex::encode(hash.finalize()).eq_ignore_ascii_case(&part.sha256) {
@@ -106,14 +102,13 @@ pub async fn pull(catalog: &Catalog, dir: &Path, id: &str, out: Output) -> Resul
             regular(&target, part)?;
         }
     }
-    if model.installed(dir) {
-        progress.event(&json!({"type":"progress","status":"checking","total":model.weights.size}));
-        check(dir, model.files(), true).await?;
-    } else {
+    if !model.installed(dir) {
         catalog
             .pins
             .find(id)?
-            .download(dir, &|event| progress.event(&event))
+            .download_with_verification(dir, Verification::SizeOnly, &|event| {
+                progress.event(&event)
+            })
             .await?;
     }
     drop(progress);
@@ -133,7 +128,7 @@ pub async fn pull(catalog: &Catalog, dir: &Path, id: &str, out: Output) -> Resul
 
 pub async fn verify(catalog: &Catalog, dir: &Path, id: &str, out: Output) -> Result<()> {
     let parts = managed(catalog, dir, id)?;
-    check(dir, &parts, false).await?;
+    check(dir, &parts).await?;
     out.result(
         &json!({"id":id,"files":parts,"verified":true}),
         format_args!("Verified {id} (SHA-256)."),
@@ -209,7 +204,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn pull_reuses_verification_attribute_but_explicit_verify_always_reads() {
+    async fn explicit_verify_rechecks_and_clears_a_stale_attribute() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         let parts = [part("a.gguf")];
@@ -220,9 +215,8 @@ mod tests {
         handle
             .set_xattr(VERIFIED, record.to_string().as_bytes())
             .unwrap();
-        check(dir, &parts, true).await.unwrap();
-        assert!(check(dir, &parts, false).await.is_err());
-        assert!(cached(&handle).is_none());
+        assert!(check(dir, &parts).await.is_err());
+        assert!(handle.get_xattr(VERIFIED).unwrap().is_none());
     }
 
     #[tokio::test]
@@ -232,12 +226,12 @@ mod tests {
         let parts = [part("a.gguf"), part("b.gguf")];
         fs::write(dir.join("a.gguf"), b"abc").unwrap();
         fs::write(dir.join("b.gguf"), b"abc").unwrap();
-        check(dir, &parts, true).await.unwrap();
+        check(dir, &parts).await.unwrap();
         fs::write(dir.join("b.gguf"), b"xyz").unwrap();
-        assert!(check(dir, &parts, true).await.is_err());
+        assert!(check(dir, &parts).await.is_err());
         fs::remove_file(dir.join("b.gguf")).unwrap();
         std::os::unix::fs::symlink("a.gguf", dir.join("b.gguf")).unwrap();
-        assert!(check(dir, &parts, true).await.is_err());
+        assert!(check(dir, &parts).await.is_err());
         assert!(delete(dir, &parts).is_err());
         assert!(dir.join("a.gguf").exists());
     }
