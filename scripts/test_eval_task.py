@@ -456,6 +456,47 @@ class StagingTests(unittest.TestCase):
         self.fetch = self.enterContext(patch.object(weights, "fetch", side_effect=lambda row, p: p.write_text(p.name)))
         self.space = self.enterContext(patch.object(weights.shutil, "disk_usage", return_value=SimpleNamespace(free=2**32)))
 
+    def test_reuse_requires_matching_size_mtime_and_catalog_hash(self):
+        path = self.root / "one.gguf"
+        with patch.object(compare, "digest", wraps=compare.digest) as digest:
+            weights.verify(self.root, self.first)
+            weights.verify(self.root, self.first)
+            digest.assert_called_once_with(path)
+            info = path.stat()
+            os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns + 10**9))
+            weights.verify(self.root, self.first)
+            self.assertEqual(digest.call_count, 2)
+            with self.assertRaises(weights.WeightError):
+                weights.verify(self.root, self.first | dict(sha256="0" * 64))
+            self.assertEqual(digest.call_count, 3)
+            info = path.stat()
+            path.write_bytes(b"short")
+            os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+            with self.assertRaises(weights.WeightError):
+                weights.verify(self.root, self.first)
+
+    def test_verification_travels_with_the_model(self):
+        weights.verify(self.root, self.first)
+        moved = self.root / "moved"
+        moved.mkdir()
+        path = self.root / "one.gguf"
+        for item in (path, weights.cache_entry(path)):
+            item.rename(moved / item.name)
+        with patch.object(compare, "digest") as digest:
+            weights.verify(moved, self.first)
+            digest.assert_not_called()
+
+    def test_bad_cache_falls_back_to_hashing(self):
+        path = self.root / "one.gguf"
+        entry = weights.cache_entry(path)
+        entry.write_bytes(b"broken")
+        weights.verify(self.root, self.first)
+        entry.unlink()
+        entry.mkdir()
+        with patch.object(compare, "digest", wraps=compare.digest) as digest:
+            weights.verify(self.root, self.first)
+            digest.assert_called_once_with(path)
+
     def test_rust_model_share_over_offline_sockets(self):
         source = self.root / "Remote Models"
         source.mkdir()
@@ -523,6 +564,7 @@ class StagingTests(unittest.TestCase):
                 weights.Remote(address)
 
     def test_staging_reuses_existing_shards_and_only_keeps_verified_downloads_on_request(self):
+        digest = self.enterContext(patch.object(compare, "digest", wraps=compare.digest))
         before = (self.root / "one.gguf").stat().st_ino
         with weights.prepared(self.root, self.split, self.database) as folder:
             self.assertEqual(folder.parent, self.root)
@@ -539,13 +581,16 @@ class StagingTests(unittest.TestCase):
         with weights.prepared(self.root, self.split, self.database) as folder:
             self.assertEqual(folder, self.root)
         self.fetch.assert_not_called()
+        self.assertEqual([call.args[0].name for call in digest.call_args_list],
+                         ["one.gguf", "two.gguf", "two.gguf"])
 
     def test_failed_checksum_and_interruption_leave_no_new_weights(self):
         for failure, effect in [(ValueError, lambda row, p: p.write_bytes(b"bad")), (KeyboardInterrupt, KeyboardInterrupt)]:
             self.fetch.side_effect = effect
             with self.assertRaises(failure), weights.prepared(self.root, self.split, self.database, keep=True):
                 self.fail("Unverified model reached inference")
-            self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["catalog.sqlite", "one.gguf"])
+            self.assertEqual(sorted(p.name for p in self.root.iterdir()),
+                             [".one.gguf.hancho-verified.json", "catalog.sqlite", "one.gguf"])
 
     def test_keep_does_not_replace_a_concurrent_installation(self):
         other = self.root / "two.gguf"

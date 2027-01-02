@@ -28,14 +28,25 @@ a sweep that recorded load errors, use a fresh run ID.
 mise eval /Volumes/Storage/Models --run-id nfs-retry
 ~~~
 
-The evaluator reads the installed GGUFs in place and verifies their size
-and SHA-256 as usual. If the NFS mount returns `ENOLCK` for a shared lock,
+The evaluator reads installed GGUFs in place. If the NFS mount returns
+`ENOLCK` for a shared lock,
 the host warns and continues without that lock. Keep the files unchanged
 on every machine until the run finishes. A conflicting lock still blocks
 loading. The app and CLI retain their usual locking requirements.
 
+On first use, the evaluator checks each file’s size and SHA-256 against
+the catalog and writes a hidden file beside it, such as
+`.model.gguf.hancho-verified.json`. Later runs on any machine sharing
+that folder reuse the result if the size, modification time and catalog
+SHA-256 still match. Fresh downloads and remote copies always get a full
+check. Read-only folders can reuse existing records.
+
+Only reuse records from trusted storage. If someone edits a file in place
+and preserves its size and timestamp, the evaluator cannot detect that
+change. Delete the corresponding verification record to force a full check.
+
 The runner prints each model’s name, quantization, size and catalog ID.
-It shows where the weights come from, checks their size and SHA-256, then
+It shows where the weights come from, reports new or reused checks, then
 reports loading progress, the selected context window, memory pressure
 and buffer sizes for weights, context and compute.
 Each turn shows the question, a preview of the reply, the expected answer,
@@ -356,7 +367,7 @@ measurement, give `mise eval` a new `--run-id`.
 
 ### What counts as a pass
 
-- Each trial verifies file sizes and SHA-256s, waits for the native load event,
+- Each trial checks the weights as described above, waits for the native load event,
   checks the API model and context, then streams each request independently. A completed stream
   must agree with the native token counts. The runner closes the host and
   saves the result before continuing.
